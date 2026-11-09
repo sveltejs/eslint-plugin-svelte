@@ -355,6 +355,7 @@ These rules relate to better ways of doing things to help you avoid problems:
 | [svelte/no-at-const-tags](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-at-const-tags/) | disallow the use of `{@const}` in favor of `{const ...}` declaration tags | :wrench: |
 | [svelte/no-at-debug-tags](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-at-debug-tags/) | disallow the use of `{@debug}` | :star::bulb: |
 | [svelte/no-class-directive](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-class-directive/) | disallow `class:` directives in favor of the `class` attribute | :bulb: |
+| [svelte/no-constant-derived](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-constant-derived/) | disallow `$derived()` with an argument that never changes | :bulb: |
 | [svelte/no-event-directive](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-event-directive/) | disallow `on:` directives in favor of event attributes and callback props |  |
 | [svelte/no-ignored-unsubscribe](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-ignored-unsubscribe/) | disallow ignoring the unsubscribe method returned by the `subscribe()` on Svelte stores. |  |
 | [svelte/no-immutable-reactive-statements](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-immutable-reactive-statements/) | disallow reactive statements that don't reference reactive values. | :star: |
