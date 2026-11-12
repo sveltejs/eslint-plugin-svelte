@@ -45,7 +45,12 @@ export default createRule('no-not-function-handler', {
 					return null;
 				}
 				const def = variable.defs[0];
-				if (def.type !== 'Variable' || def.parent.kind !== 'const') {
+				if (
+					def.type !== 'Variable' ||
+					(def.parent.kind !== 'const' &&
+						// `{@const h = 1}`
+						(def.parent as unknown as AST.SvelteConstTag).type !== 'SvelteConstTag')
+				) {
 					return null;
 				}
 				const { parent } = def.name;
