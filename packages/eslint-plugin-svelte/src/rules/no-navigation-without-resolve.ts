@@ -59,7 +59,7 @@ export default createRule('no-navigation-without-resolve', {
 	create(context) {
 		const tsTools = getTypeScriptTools(context);
 
-		let resolveReferences: Set<TSESTree.Identifier> = new Set<TSESTree.Identifier>();
+		let resolveReferences: Set<TSESTree.Node> = new Set<TSESTree.Node>();
 
 		const ignoreGoto = context.options[0]?.ignoreGoto ?? false;
 		const ignorePushState = context.options[0]?.ignorePushState ?? false;
@@ -127,13 +127,31 @@ export default createRule('no-navigation-without-resolve', {
 	}
 });
 
-// Extract all imports of the resolve() function
+// Extract all references to the resolve() and asset() functions
+
+function addReadReferences(
+	context: RuleContext,
+	set: Set<TSESTree.Node>,
+	identifier: TSESTree.Identifier
+): void {
+	const variable = findVariable(context, identifier);
+	if (variable === null) {
+		return;
+	}
+	// The variable may hold another function after a reassignment.
+	if (variable.references.some((reference) => reference.isWrite() && !reference.init)) {
+		return;
+	}
+	for (const reference of variable.references) {
+		if (reference.identifier.type === 'Identifier') set.add(reference.identifier);
+	}
+}
 
 function extractResolveReferences(
 	referenceTracker: ReferenceTracker,
 	context: RuleContext
-): Set<TSESTree.Identifier> {
-	const set = new Set<TSESTree.Identifier>();
+): Set<TSESTree.Node> {
+	const set = new Set<TSESTree.Node>();
 	for (const { node } of referenceTracker.iterateEsmReferences({
 		'$app/paths': {
 			[ReferenceTracker.ESM]: true,
@@ -146,19 +164,19 @@ function extractResolveReferences(
 		}
 	})) {
 		if (node.type === 'ImportSpecifier') {
-			const variable = findVariable(context, node.local);
-			if (variable === null) {
-				continue;
-			}
-			for (const reference of variable.references) {
-				if (reference.identifier.type === 'Identifier') set.add(reference.identifier);
-			}
+			addReadReferences(context, set, node.local);
+		} else if (node.type === 'MemberExpression') {
+			// `paths.resolve`, `paths.asset`, `paths['asset']`
+			set.add(node);
 		} else if (
-			node.type === 'MemberExpression' &&
-			node.property.type === 'Identifier' &&
-			node.property.name === 'resolve'
+			// `const { resolve: r } = paths`
+			node.type === 'Property' &&
+			node.value.type === 'Identifier' &&
+			node.parent.type === 'ObjectPattern' &&
+			node.parent.parent.type === 'VariableDeclarator' &&
+			node.parent.parent.init?.type === 'Identifier'
 		) {
-			set.add(node.property);
+			addReadReferences(context, set, node.value);
 		}
 	}
 	return set;
@@ -205,7 +223,7 @@ function extractFunctionCallReferences(referenceTracker: ReferenceTracker): {
 function checkGotoCall(
 	context: RuleContext,
 	call: TSESTree.CallExpression,
-	resolveReferences: Set<TSESTree.Identifier>,
+	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null
 ): void {
 	if (
@@ -223,7 +241,7 @@ function checkGotoCall(
 function checkShallowNavigationCall(
 	context: RuleContext,
 	call: TSESTree.CallExpression,
-	resolveReferences: Set<TSESTree.Identifier>,
+	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null,
 	messageId: string
 ): void {
@@ -241,7 +259,7 @@ function checkLinkAttribute(
 	context: RuleContext,
 	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute,
 	value: UrlPart[],
-	resolveReferences: Set<TSESTree.Identifier>,
+	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null
 ): void {
 	if (
@@ -337,7 +355,7 @@ type UrlPart =
 function isValueAllowed(
 	context: RuleContext,
 	value: UrlPart[],
-	resolveReferences: Set<TSESTree.Identifier>,
+	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null,
 	config: AllowedValueConfig
 ): boolean {
@@ -871,16 +889,13 @@ function expressionIsAllowedType(
 function partIsResolved(
 	context: RuleContext,
 	part: UrlPart,
-	resolveReferences: Set<TSESTree.Identifier>,
+	resolveReferences: Set<TSESTree.Node>,
 	allowNullish: boolean,
 	tsTools: TSTools | null
 ): boolean {
 	if (
 		part.type === 'CallExpression' &&
-		((part.callee.type === 'Identifier' && resolveReferences.has(part.callee)) ||
-			(part.callee.type === 'MemberExpression' &&
-				part.callee.property.type === 'Identifier' &&
-				resolveReferences.has(part.callee.property)))
+		expressionIsResolveFunction(new FindVariableContext(context), part.callee, resolveReferences)
 	) {
 		return true;
 	}
@@ -899,6 +914,33 @@ function partIsResolved(
 		variable.identifiers.length > 0 &&
 		expressionIsAllowedType(variable.identifiers[0], allowNullish, tsTools)
 	);
+}
+
+function expressionIsResolveFunction(
+	ctx: FindVariableContext,
+	node: TSESTree.Expression,
+	resolveReferences: Set<TSESTree.Node>
+): boolean {
+	if (resolveReferences.has(node)) {
+		return true;
+	}
+	if (node.type !== 'Identifier') {
+		return false;
+	}
+	// `const r = resolve;`
+	const variable = ctx.findVariable(node);
+	if (variable === null || variable.identifiers.length !== 1) {
+		return false;
+	}
+	const binding = variable.identifiers[0];
+	if (
+		binding.parent.type !== 'VariableDeclarator' ||
+		binding.parent.init === null ||
+		variable.references.some((reference) => reference.isWrite() && !reference.init)
+	) {
+		return false;
+	}
+	return expressionIsResolveFunction(ctx, binding.parent.init, resolveReferences);
 }
 
 function partIsEmpty(part: UrlPart): boolean {
