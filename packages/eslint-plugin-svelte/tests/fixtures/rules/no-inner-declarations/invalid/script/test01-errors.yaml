@@ -1,0 +1,4 @@
+- message: Move function declaration to function body root.
+  line: 3
+  column: 3
+  suggestions: null
