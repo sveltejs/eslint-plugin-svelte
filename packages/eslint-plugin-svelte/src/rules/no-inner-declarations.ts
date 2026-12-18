@@ -1,10 +1,6 @@
 import { createRule } from '../utils/index.js';
-import {
-	buildProxyListener,
-	defineWrapperListener,
-	getCoreRule,
-	getProxyNode
-} from '../utils/eslint-core.js';
+import { getCoreRule } from '../utils/eslint-core.js';
+import type { RuleContext } from '../types.js';
 
 const coreRule = getCoreRule('no-inner-declarations');
 
@@ -23,19 +19,23 @@ export default createRule('no-inner-declarations', {
 		type: coreRule.meta.type
 	},
 	create(context) {
-		return defineWrapperListener(coreRule, context, {
-			createListenerProxy(coreListener) {
-				return buildProxyListener(coreListener, (node) => {
-					return getProxyNode(node, {
-						get parent() {
-							if (node.parent?.type === 'SvelteScriptElement') {
-								return node.parent.parent;
-							}
-							return node.parent;
+		// Pass the real nodes: ESLint finds the scope of a node by its identity.
+		// ESLint's rule reports a declaration directly inside `<script>`, because its parent
+		// is `SvelteScriptElement`, not `Program`. Drop these reports.
+		// `context` is frozen, so `report` must be defined with a property descriptor.
+		return coreRule.create(
+			Object.create(context, {
+				report: {
+					value(descriptor: Parameters<RuleContext['report']>[0]) {
+						const node: { type: string; parent?: { type: string } | null } | null =
+							'node' in descriptor ? descriptor.node : null;
+						if (node?.parent?.type === 'SvelteScriptElement') {
+							return;
 						}
-					});
-				});
-			}
-		});
+						context.report(descriptor);
+					}
+				}
+			})
+		);
 	}
 });
