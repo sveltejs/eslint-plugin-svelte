@@ -1,0 +1,8 @@
+- message: Found an unnecessary children snippet.
+  line: 2
+  column: 3
+  suggestions: null
+- message: Found an unnecessary children snippet.
+  line: 9
+  column: 5
+  suggestions: null

@@ -23,6 +23,9 @@ export default createRule('no-useless-children-snippet', {
 			SvelteSnippetBlock(node) {
 				if (
 					node.parent.type === 'SvelteElement' &&
+					(node.parent.kind === 'component' ||
+						(node.parent.kind === 'special' &&
+							['svelte:component', 'svelte:self'].includes(node.parent.name.name))) &&
 					node.id.name === 'children' &&
 					node.params.length === 0
 				) {
