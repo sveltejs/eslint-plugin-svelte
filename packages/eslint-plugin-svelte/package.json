@@ -100,7 +100,7 @@
     "mocha": "~11.8.0",
     "postcss-nested": "^7.0.2",
     "postcss-selector-parser": "^7.1.0",
-    "sass": "^1.92.0",
+    "sass": "^2.0.0",
     "source-map-js": "^1.2.1",
     "stylus": "^0.64.0",
     "svelte": "^5.56.0",
