@@ -1,0 +1,5 @@
+- message: Svelte 5 components are no longer classes. Use `mount` or `hydrate`
+    from `svelte` instead.
+  line: 7
+  column: 3
+  suggestions: null
