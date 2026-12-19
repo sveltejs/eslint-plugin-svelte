@@ -1,0 +1,113 @@
+import type { TSESTree } from '@typescript-eslint/types';
+import { createRule } from '../utils/index.js';
+import { findVariable } from '../utils/ast-utils.js';
+import { prepareImport } from '../utils/import-fixer.js';
+import type { RuleContext } from '../types.js';
+
+/** Options that `mount` also accepts. */
+const MOUNT_OPTIONS = ['target', 'anchor', 'props', 'context', 'intro'];
+
+export default createRule('no-legacy-component-creation', {
+	meta: {
+		docs: {
+			description: 'disallow creating components with `new` in favor of `mount` or `hydrate`',
+			category: 'Best Practices',
+			recommended: false
+		},
+		fixable: 'code',
+		schema: [],
+		messages: {
+			unexpected:
+				'Svelte 5 components are no longer classes. Use `mount` or `hydrate` from `svelte` instead.'
+		},
+		type: 'problem',
+		conditions: [{ svelteVersions: ['5'] }]
+	},
+	create(context) {
+		const { sourceCode } = context;
+		return {
+			NewExpression(node: TSESTree.NewExpression) {
+				const { callee } = node;
+				const options = node.arguments[0];
+				if (
+					callee.type !== 'Identifier' ||
+					node.arguments.length !== 1 ||
+					options.type !== 'ObjectExpression' ||
+					!options.properties.some((property) => getKeyName(property) === 'target') ||
+					!isSvelteComponent(context, callee)
+				) {
+					return;
+				}
+				context.report({
+					node,
+					messageId: 'unexpected',
+					*fix(fixer) {
+						if (
+							!options.properties.every((property) =>
+								MOUNT_OPTIONS.includes(getKeyName(property) ?? '')
+							) ||
+							!isInstanceUnused(context, node)
+						) {
+							return;
+						}
+						const mount = prepareImport(context, {
+							source: 'svelte',
+							imported: 'mount',
+							local: 'mount'
+						});
+						if (!mount) {
+							return;
+						}
+						yield* mount.fix(fixer);
+						yield fixer.replaceTextRange(
+							[node.range[0], options.range[0]],
+							`${mount.local}(${sourceCode.getText(callee)}, `
+						);
+					}
+				});
+			}
+		};
+	}
+});
+
+function getKeyName(property: TSESTree.ObjectLiteralElement): string | null {
+	return property.type === 'Property' && !property.computed && property.key.type === 'Identifier'
+		? property.key.name
+		: null;
+}
+
+/** Checks whether the given identifier is a default import from a `.svelte` file. */
+function isSvelteComponent(context: RuleContext, node: TSESTree.Identifier): boolean {
+	const definition = findVariable(context, node)?.defs[0];
+	return (
+		definition?.type === 'ImportBinding' &&
+		definition.node.type === 'ImportDefaultSpecifier' &&
+		(definition.parent as TSESTree.ImportDeclaration).source.value.endsWith('.svelte')
+	);
+}
+
+/**
+ * Checks whether the created instance is never used in the file, except for `export default`.
+ * `mount` returns the exports of the component, without `$set`, `$on` and `$destroy`.
+ */
+function isInstanceUnused(context: RuleContext, node: TSESTree.NewExpression): boolean {
+	const { parent } = node;
+	if (parent.type === 'ExpressionStatement') {
+		return true;
+	}
+	if (
+		parent.type !== 'VariableDeclarator' ||
+		parent.id.type !== 'Identifier' ||
+		parent.parent.parent.type === 'ExportNamedDeclaration'
+	) {
+		return false;
+	}
+	const variable = findVariable(context, parent.id);
+	return Boolean(
+		variable?.references.every(
+			(reference) =>
+				reference.init ||
+				(reference.identifier as TSESTree.Identifier).parent.type === 'ExportDefaultDeclaration'
+		)
+	);
+}

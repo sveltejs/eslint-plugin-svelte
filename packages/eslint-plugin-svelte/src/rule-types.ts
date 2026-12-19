@@ -208,6 +208,11 @@ export interface RuleOptions {
    */
   'svelte/no-inspect'?: Linter.RuleEntry<[]>
   /**
+   * disallow creating components with `new` in favor of `mount` or `hydrate`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-component-creation/
+   */
+  'svelte/no-legacy-component-creation'?: Linter.RuleEntry<[]>
+  /**
    * disallow using navigation (links, goto, pushState, replaceState) without the base path
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-navigation-without-base/
    * @deprecated
