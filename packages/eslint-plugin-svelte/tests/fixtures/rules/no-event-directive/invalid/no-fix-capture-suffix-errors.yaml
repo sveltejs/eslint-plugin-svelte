@@ -1,0 +1,5 @@
+- message: "`on:mycapture` is deprecated. Use the event attribute `onmycapture`
+    instead."
+  line: 5
+  column: 6
+  suggestions: null

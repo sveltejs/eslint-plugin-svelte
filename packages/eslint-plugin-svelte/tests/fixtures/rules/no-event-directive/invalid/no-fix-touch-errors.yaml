@@ -1,0 +1,10 @@
+- message: "`on:touchstart` is deprecated. Use the event attribute `ontouchstart`
+    instead."
+  line: 5
+  column: 6
+  suggestions: null
+- message: "`on:touchmove` is deprecated. Use the event attribute `ontouchmove`
+    instead."
+  line: 5
+  column: 30
+  suggestions: null
