@@ -88,6 +88,14 @@ export default createRule('no-useless-mustaches', {
 				return;
 			}
 
+			if (
+				node.parent.type !== 'SvelteAttribute' &&
+				node.parent.type !== 'SvelteStyleDirective' &&
+				/^\s+$/u.test(rawValue)
+			) {
+				return;
+			}
+
 			let hasEscape = false;
 			if (rawValue !== strValue) {
 				// check escapes
