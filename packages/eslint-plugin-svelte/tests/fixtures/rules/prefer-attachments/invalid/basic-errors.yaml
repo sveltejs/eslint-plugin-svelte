@@ -1,0 +1,24 @@
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 6
+  column: 6
+  suggestions: null
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 7
+  column: 16
+  suggestions: null
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 8
+  column: 6
+  suggestions: null
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 9
+  column: 6
+  suggestions: null
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 10
+  column: 6
+  suggestions: null
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 10
+  column: 24
+  suggestions: null
