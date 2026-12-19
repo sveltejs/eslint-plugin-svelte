@@ -329,6 +329,11 @@ export interface RuleOptions {
    */
   'svelte/no-useless-mustaches'?: Linter.RuleEntry<SvelteNoUselessMustaches>
   /**
+   * require attachments (`{@attach}`) instead of actions (`use:`)
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/prefer-attachments/
+   */
+  'svelte/prefer-attachments'?: Linter.RuleEntry<[]>
+  /**
    * require attribute interpolation instead of template literals
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/prefer-attribute-interpolation/
    */
