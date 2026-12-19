@@ -1,0 +1,4 @@
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 5
+  column: 26
+  suggestions: null

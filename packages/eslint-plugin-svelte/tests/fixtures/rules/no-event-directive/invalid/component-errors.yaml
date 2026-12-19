@@ -1,0 +1,19 @@
+- message: Listening to component events with `on:change` is deprecated. Use a
+    callback prop instead.
+  line: 6
+  column: 6
+  suggestions: null
+- message: Forwarding events with `on:change` is deprecated. Accept a callback
+    prop such as `onchange` and pass it on instead.
+  line: 7
+  column: 6
+  suggestions: null
+- message: Listening to component events with `on:change` is deprecated. Use a
+    callback prop instead.
+  line: 8
+  column: 30
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 9
+  column: 9
+  suggestions: null
