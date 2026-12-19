@@ -1,0 +1,66 @@
+import path from 'path';
+import { createRule } from '../utils/index.js';
+import { prepareImport } from '../utils/import-fixer.js';
+
+export default createRule('no-svelte-self', {
+	meta: {
+		docs: {
+			description: 'disallow `<svelte:self>` in favor of importing the component itself',
+			category: 'Best Practices',
+			recommended: false
+		},
+		fixable: 'code',
+		schema: [],
+		messages: {
+			unexpected: '`<svelte:self>` is deprecated. Import the component into itself instead.'
+		},
+		type: 'suggestion',
+		conditions: [{ svelteVersions: ['5'] }]
+	},
+	create(context) {
+		return {
+			SvelteElement(node) {
+				if (node.kind !== 'special' || node.name.name !== 'svelte:self') {
+					return;
+				}
+				context.report({
+					node: node.startTag,
+					messageId: 'unexpected',
+					*fix(fixer) {
+						const fileName = path.basename(context.filename);
+						const componentName = getComponentName(fileName);
+						if (!componentName) {
+							return;
+						}
+						const selfImport = prepareImport(context, {
+							source: `./${fileName}`,
+							imported: 'default',
+							local: componentName
+						});
+						if (!selfImport) {
+							return;
+						}
+						yield* selfImport.fix(fixer);
+						yield fixer.replaceText(node.name, selfImport.local);
+						if (node.endTag) {
+							yield fixer.replaceText(node.endTag, `</${selfImport.local}>`);
+						}
+					}
+				});
+			}
+		};
+	}
+});
+
+/** Get the component name from the file name. e.g. `tree-node.svelte` -> `TreeNode` */
+function getComponentName(fileName: string): string | null {
+	if (!fileName.endsWith('.svelte') || /['\\]/u.test(fileName)) {
+		return null;
+	}
+	const name = fileName
+		.slice(0, -'.svelte'.length)
+		.split(/[^\w$]+/u)
+		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+		.join('');
+	return /^[A-Z]/u.test(name) ? name : null;
+}

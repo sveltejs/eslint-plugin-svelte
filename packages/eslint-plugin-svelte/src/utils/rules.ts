@@ -54,6 +54,7 @@ import noShorthandStylePropertyOverrides from '../rules/no-shorthand-style-prope
 import noSpacesAroundEqualSignsInAttribute from '../rules/no-spaces-around-equal-signs-in-attribute.js';
 import noStoreAsync from '../rules/no-store-async.js';
 import noSvelteInternal from '../rules/no-svelte-internal.js';
+import noSvelteSelf from '../rules/no-svelte-self.js';
 import noTargetBlank from '../rules/no-target-blank.js';
 import noTopLevelBrowserGlobals from '../rules/no-top-level-browser-globals.js';
 import noTrailingSpaces from '../rules/no-trailing-spaces.js';
@@ -142,6 +143,7 @@ export const rules = [
 	noSpacesAroundEqualSignsInAttribute,
 	noStoreAsync,
 	noSvelteInternal,
+	noSvelteSelf,
 	noTargetBlank,
 	noTopLevelBrowserGlobals,
 	noTrailingSpaces,
