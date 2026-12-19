@@ -1,0 +1,4 @@
+- message: '`context="module"` is deprecated. Use the `module` attribute instead.'
+  line: 1
+  column: 19
+  suggestions: null
