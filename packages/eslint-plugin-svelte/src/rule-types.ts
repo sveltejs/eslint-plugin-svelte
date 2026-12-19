@@ -259,6 +259,11 @@ export interface RuleOptions {
    */
   'svelte/no-restricted-html-elements'?: Linter.RuleEntry<SvelteNoRestrictedHtmlElements>
   /**
+   * disallow `<script context="module">` in favor of `<script module>`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-script-context-module/
+   */
+  'svelte/no-script-context-module'?: Linter.RuleEntry<[]>
+  /**
    * disallow shorthand style properties that override related longhand properties
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-shorthand-style-property-overrides/
    */
