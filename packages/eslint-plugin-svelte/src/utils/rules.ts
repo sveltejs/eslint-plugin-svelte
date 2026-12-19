@@ -53,6 +53,7 @@ import noRestrictedHtmlElements from '../rules/no-restricted-html-elements.js';
 import noShorthandStylePropertyOverrides from '../rules/no-shorthand-style-property-overrides.js';
 import noSpacesAroundEqualSignsInAttribute from '../rules/no-spaces-around-equal-signs-in-attribute.js';
 import noStoreAsync from '../rules/no-store-async.js';
+import noSvelteComponent from '../rules/no-svelte-component.js';
 import noSvelteInternal from '../rules/no-svelte-internal.js';
 import noTargetBlank from '../rules/no-target-blank.js';
 import noTopLevelBrowserGlobals from '../rules/no-top-level-browser-globals.js';
@@ -141,6 +142,7 @@ export const rules = [
 	noShorthandStylePropertyOverrides,
 	noSpacesAroundEqualSignsInAttribute,
 	noStoreAsync,
+	noSvelteComponent,
 	noSvelteInternal,
 	noTargetBlank,
 	noTopLevelBrowserGlobals,

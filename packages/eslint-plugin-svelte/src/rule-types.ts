@@ -274,6 +274,11 @@ export interface RuleOptions {
    */
   'svelte/no-store-async'?: Linter.RuleEntry<[]>
   /**
+   * disallow `<svelte:component>`, since components are dynamic in runes mode
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-component/
+   */
+  'svelte/no-svelte-component'?: Linter.RuleEntry<[]>
+  /**
    * svelte/internal will be removed in Svelte 6.
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-internal/
    */
