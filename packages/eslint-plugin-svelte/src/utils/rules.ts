@@ -64,6 +64,7 @@ import noUnusedProps from '../rules/no-unused-props.js';
 import noUnusedSvelteIgnore from '../rules/no-unused-svelte-ignore.js';
 import noUselessChildrenSnippet from '../rules/no-useless-children-snippet.js';
 import noUselessMustaches from '../rules/no-useless-mustaches.js';
+import preferAttachments from '../rules/prefer-attachments.js';
 import preferAttributeInterpolation from '../rules/prefer-attribute-interpolation.js';
 import preferClassDirective from '../rules/prefer-class-directive.js';
 import preferConst from '../rules/prefer-const.js';
@@ -152,6 +153,7 @@ export const rules = [
 	noUnusedSvelteIgnore,
 	noUselessChildrenSnippet,
 	noUselessMustaches,
+	preferAttachments,
 	preferAttributeInterpolation,
 	preferClassDirective,
 	preferConst,
