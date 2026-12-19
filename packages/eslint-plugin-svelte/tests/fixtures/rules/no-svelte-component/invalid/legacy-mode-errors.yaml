@@ -1,0 +1,5 @@
+- message: "`<svelte:component>` is deprecated. Components are dynamic by default
+    in runes mode."
+  line: 5
+  column: 1
+  suggestions: null

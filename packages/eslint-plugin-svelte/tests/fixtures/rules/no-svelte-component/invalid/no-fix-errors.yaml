@@ -1,0 +1,25 @@
+- message: "`<svelte:component>` is deprecated. Components are dynamic by default
+    in runes mode."
+  line: 7
+  column: 1
+  suggestions: null
+- message: "`<svelte:component>` is deprecated. Components are dynamic by default
+    in runes mode."
+  line: 8
+  column: 1
+  suggestions: null
+- message: "`<svelte:component>` is deprecated. Components are dynamic by default
+    in runes mode."
+  line: 9
+  column: 1
+  suggestions: null
+- message: "`<svelte:component>` is deprecated. Components are dynamic by default
+    in runes mode."
+  line: 10
+  column: 1
+  suggestions: null
+- message: "`<svelte:component>` is deprecated. Components are dynamic by default
+    in runes mode."
+  line: 11
+  column: 1
+  suggestions: null
