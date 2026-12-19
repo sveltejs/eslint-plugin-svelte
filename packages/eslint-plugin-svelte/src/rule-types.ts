@@ -279,6 +279,11 @@ export interface RuleOptions {
    */
   'svelte/no-svelte-internal'?: Linter.RuleEntry<[]>
   /**
+   * disallow `<svelte:self>` in favor of importing the component itself
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-self/
+   */
+  'svelte/no-svelte-self'?: Linter.RuleEntry<[]>
+  /**
    * disallow `target="_blank"` attribute without `rel="noopener noreferrer"`
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-target-blank/
    */
