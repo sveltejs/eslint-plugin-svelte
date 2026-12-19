@@ -1,0 +1,68 @@
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 5
+  column: 20
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value is no longer removed when its condition is falsy.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, klass, size } = $props();
+        </script>
+
+        <div class={[klass, { active }]}>a</div>
+        <div class="card {klass}" class:active>a</div>
+        <div class="card size-{size ? 1 : 2}" class:active>a</div>
+        <div class={['a', klass]} class:active>a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 6
+  column: 27
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value is no longer removed when its condition is falsy.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, klass, size } = $props();
+        </script>
+
+        <div class={klass} class:active>a</div>
+        <div class={[`card ${klass ?? ''}`, { active }]}>a</div>
+        <div class="card size-{size ? 1 : 2}" class:active>a</div>
+        <div class={['a', klass]} class:active>a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 7
+  column: 39
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value is no longer removed when its condition is falsy.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, klass, size } = $props();
+        </script>
+
+        <div class={klass} class:active>a</div>
+        <div class="card {klass}" class:active>a</div>
+        <div class={[`card size-${(size ? 1 : 2) ?? ''}`, { active }]}>a</div>
+        <div class={['a', klass]} class:active>a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 8
+  column: 27
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value is no longer removed when its condition is falsy.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, klass, size } = $props();
+        </script>
+
+        <div class={klass} class:active>a</div>
+        <div class="card {klass}" class:active>a</div>
+        <div class="card size-{size ? 1 : 2}" class:active>a</div>
+        <div class={[['a', klass], { active }]}>a</div>
