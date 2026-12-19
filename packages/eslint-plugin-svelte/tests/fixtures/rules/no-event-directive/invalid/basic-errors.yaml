@@ -1,0 +1,25 @@
+- message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
+  line: 6
+  column: 16
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 7
+  column: 9
+  suggestions: null
+- message: "`on:my-event` is deprecated. Use the event attribute `onmy-event` instead."
+  line: 7
+  column: 34
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclickcapture` instead."
+  line: 8
+  column: 9
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 8
+  column: 36
+  suggestions: null
+- message: "`on:gotpointercapture` is deprecated. Use the event attribute
+    `ongotpointercapture` instead."
+  line: 9
+  column: 28
+  suggestions: null

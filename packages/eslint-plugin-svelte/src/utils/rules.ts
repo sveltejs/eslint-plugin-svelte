@@ -32,6 +32,7 @@ import noDupeOnDirectives from '../rules/no-dupe-on-directives.js';
 import noDupeStyleProperties from '../rules/no-dupe-style-properties.js';
 import noDupeUseDirectives from '../rules/no-dupe-use-directives.js';
 import noDynamicSlotName from '../rules/no-dynamic-slot-name.js';
+import noEventDirective from '../rules/no-event-directive.js';
 import noExportLoadInSvelteModuleInKitPages from '../rules/no-export-load-in-svelte-module-in-kit-pages.js';
 import noExtraReactiveCurlies from '../rules/no-extra-reactive-curlies.js';
 import noGotoWithoutBase from '../rules/no-goto-without-base.js';
@@ -120,6 +121,7 @@ export const rules = [
 	noDupeStyleProperties,
 	noDupeUseDirectives,
 	noDynamicSlotName,
+	noEventDirective,
 	noExportLoadInSvelteModuleInKitPages,
 	noExtraReactiveCurlies,
 	noGotoWithoutBase,

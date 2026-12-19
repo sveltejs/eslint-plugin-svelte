@@ -1,0 +1,14 @@
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 5
+  column: 9
+  suggestions: null
+- message: Forwarding events with `on:click` is deprecated. Accept a callback prop
+    such as `onclick` and pass it on instead.
+  line: 6
+  column: 9
+  suggestions: null
+- message: Forwarding events with `on:click` is deprecated. Accept a callback prop
+    such as `onclickcapture` and pass it on instead.
+  line: 7
+  column: 9
+  suggestions: null
