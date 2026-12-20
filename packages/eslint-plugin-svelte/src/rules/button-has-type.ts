@@ -11,6 +11,7 @@ type Options = {
 	button: boolean;
 	submit: boolean;
 	reset: boolean;
+	requireTypeWithSpread: boolean;
 };
 
 export default createRule('button-has-type', {
@@ -32,6 +33,9 @@ export default createRule('button-has-type', {
 					},
 					reset: {
 						type: 'boolean'
+					},
+					requireTypeWithSpread: {
+						type: 'boolean'
 					}
 				},
 				additionalProperties: false
@@ -50,6 +54,7 @@ export default createRule('button-has-type', {
 			button: true,
 			submit: true,
 			reset: true,
+			requireTypeWithSpread: false,
 			...(context.options[0] ?? {})
 		};
 
@@ -122,7 +127,7 @@ export default createRule('button-has-type', {
 				}
 
 				for (const attr of node.attributes) {
-					if (attr.type === 'SvelteSpreadAttribute') {
+					if (attr.type === 'SvelteSpreadAttribute' && !configuration.requireTypeWithSpread) {
 						return;
 					}
 				}

@@ -41,7 +41,8 @@ This rule aims to warn if no type or an invalid type is used on a button type at
     {
       "button": true,
       "submit": true,
-      "reset": true
+      "reset": true,
+      "requireTypeWithSpread": false
     }
   ]
 }
@@ -56,6 +57,29 @@ This rule aims to warn if no type or an invalid type is used on a button type at
 - `reset` ... `<button type="reset"></button>`
   - `true` (default) ... allow value `reset`.
   - `false` ... disallow value `reset`.
+- `requireTypeWithSpread` ... require an explicit `type` attribute when a spread attribute is present.
+  - `false` (default) ... ignore buttons with a spread attribute, because the spread may provide `type`.
+  - `true` ... report buttons with a spread attribute unless an explicit `type` attribute is present.
+
+### Examples with `requireTypeWithSpread: true`
+
+<!--eslint-skip-->
+
+```svelte
+<script>
+  /* eslint svelte/button-has-type: ["error", { "requireTypeWithSpread": true }] */
+  const attrs = { id: 'dismiss' };
+  let type = 'button';
+</script>
+
+<!-- ✓ GOOD -->
+<button {...attrs} type="button">Cancel</button>
+<button {...attrs} type="submit">Save</button>
+<button {...attrs} {type}>Action</button>
+
+<!-- ✗ BAD -->
+<button {...attrs}>Cancel</button>
+```
 
 ## :rocket: Version
 
