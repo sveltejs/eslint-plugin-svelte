@@ -3,6 +3,11 @@ import { createRule } from '../utils/index.js';
 import type { SvelteStyleInterpolation, SvelteStyleRoot } from '../utils/css-utils/index.js';
 import { parseStyleAttributeValue } from '../utils/css-utils/index.js';
 
+/** CSS property names are ASCII case-insensitive except for custom properties. */
+function propertyKey(name: string): string {
+	return name.startsWith('--') ? name : name.replace(/[A-Z]/g, (char) => char.toLowerCase());
+}
+
 export default createRule('no-dupe-style-properties', {
 	meta: {
 		docs: {
@@ -31,7 +36,7 @@ export default createRule('no-dupe-style-properties', {
 				const beforeDeclarations = new Map<string, StyleDecl>();
 				for (const { decls } of iterateStyleDeclSetFromAttrs(node.attributes)) {
 					for (const decl of decls) {
-						const already = beforeDeclarations.get(decl.prop);
+						const already = beforeDeclarations.get(propertyKey(decl.prop));
 						if (already) {
 							for (const report of [already, decl].filter((n) => !reported.has(n))) {
 								context.report({
@@ -45,7 +50,7 @@ export default createRule('no-dupe-style-properties', {
 						}
 					}
 					for (const decl of decls) {
-						beforeDeclarations.set(decl.prop, decl);
+						beforeDeclarations.set(propertyKey(decl.prop), decl);
 					}
 				}
 			}

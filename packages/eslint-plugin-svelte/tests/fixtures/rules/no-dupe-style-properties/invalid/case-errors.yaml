@@ -1,0 +1,16 @@
+- message: Duplicate property 'COLOR'.
+  line: 1
+  column: 13
+  suggestions: null
+- message: Duplicate property 'color'.
+  line: 1
+  column: 25
+  suggestions: null
+- message: Duplicate property 'CoLoR'.
+  line: 2
+  column: 13
+  suggestions: null
+- message: Duplicate property 'color'.
+  line: 2
+  column: 31
+  suggestions: null
