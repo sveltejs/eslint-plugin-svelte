@@ -123,7 +123,10 @@ function isNameUsed(context: RuleContext, name: string): boolean {
 	return (
 		sourceCode.scopeManager.scopes.some(
 			(scope) =>
-				scope.set.has(name) ||
+				// The global scope also has the configured globals, such as the ones of browsers.
+				(scope.type === 'global'
+					? Boolean(scope.set.get(name)?.defs.length)
+					: scope.set.has(name)) ||
 				scope.references.some((reference) => reference.identifier.name === name)
 		) ||
 		// JSDoc can also declare types or use global ones, e.g. `@import { name } from './types'` or `@type {name}`.
