@@ -5,7 +5,6 @@ import semver from 'semver';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import { createRule } from '../utils/index.js';
 import { findVariable } from '../utils/ast-utils.js';
-import { getSvelteIgnoreItems } from '../shared/svelte-compile-warns/ignore-comment.js';
 import { getSvelteCompileWarnings } from '../shared/svelte-compile-warns/index.js';
 import type { RuleContext } from '../types.js';
 
@@ -34,9 +33,7 @@ export default createRule('no-svelte-component', {
 	},
 	create(context) {
 		// The fix would leave an unused `svelte-ignore` comment.
-		const isIgnored = getSvelteIgnoreItems(context).some(
-			(item) => item.code != null && item.codeForV5 === 'svelte_component_deprecated'
-		);
+		const isIgnored = /\bsvelte[-_]component[-_]deprecated\b/u.test(context.sourceCode.text);
 
 		return {
 			SvelteElement(node) {
