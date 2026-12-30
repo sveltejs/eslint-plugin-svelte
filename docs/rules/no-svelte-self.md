@@ -34,7 +34,12 @@ This rule reports `<svelte:self>`, which is deprecated in Svelte 5. A component 
 {/if}
 ```
 
-The auto-fix makes the component name from the file name and adds the import. It does nothing if that name is already used in the file, or if the element spreads `$$props` or `$$restProps`, because TypeScript would report the required props as missing.
+The auto-fix makes the component name from the file name and adds the import. It does nothing in these cases:
+
+- The name is already used in the file.
+- The element has a spread attribute, and the component uses `$$props` or `$$restProps`. TypeScript would report the required props as missing.
+- The element forwards an event, such as `on:select` without a value. The type of the component would depend on itself.
+- The file has a `svelte-ignore svelte_self_deprecated` comment. Remove the comment first.
 
 ## :wrench: Options
 

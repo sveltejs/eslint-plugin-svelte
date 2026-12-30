@@ -1,0 +1,1 @@
+{ "languageOptions": { "globals": { "ConfiguredGlobalInput": "readonly", "UsedGlobalInput": "readonly" } } }

@@ -1,5 +1,6 @@
 import path from 'path';
 import { createRule } from '../utils/index.js';
+import { getSvelteIgnoreItems } from '../shared/svelte-compile-warns/ignore-comment.js';
 import { prepareImport } from '../utils/import-fixer.js';
 
 export default createRule('no-svelte-self', {
@@ -18,6 +19,16 @@ export default createRule('no-svelte-self', {
 		conditions: [{ svelteVersions: ['5'] }]
 	},
 	create(context) {
+		// The fix would leave an unused `svelte-ignore` comment.
+		const isIgnored = getSvelteIgnoreItems(context).some(
+			(item) => item.code != null && item.codeForV5 === 'svelte_self_deprecated'
+		);
+		const usesLegacyProps = context.sourceCode.scopeManager.scopes.some((scope) =>
+			scope.references.some((reference) =>
+				['$$props', '$$restProps'].includes(reference.identifier.name)
+			)
+		);
+
 		return {
 			SvelteElement(node) {
 				if (node.kind !== 'special' || node.name.name !== 'svelte:self') {
@@ -31,12 +42,19 @@ export default createRule('no-svelte-self', {
 						const componentName = getComponentName(fileName);
 						if (
 							!componentName ||
-							// The types of these do not have the required props of the component.
+							isIgnored ||
+							// The type of the component would depend on itself.
 							node.startTag.attributes.some(
 								(attribute) =>
-									attribute.type === 'SvelteSpreadAttribute' &&
-									/\$\$(?:props|restProps)\b/u.test(context.sourceCode.getText(attribute))
-							)
+									attribute.type === 'SvelteDirective' &&
+									attribute.kind === 'EventHandler' &&
+									!attribute.expression
+							) ||
+							// The types of `$$props` and `$$restProps` do not have the required props of the component.
+							(usesLegacyProps &&
+								node.startTag.attributes.some(
+									(attribute) => attribute.type === 'SvelteSpreadAttribute'
+								))
 						) {
 							return;
 						}
