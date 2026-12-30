@@ -143,14 +143,7 @@ function extractSvelteIgnore(
 	// The last code is not followed by a separator when it ends the comment.
 	pushCode(lastSeparatorEnd, processedCodeList.length);
 	if (results.length === 0) {
-		const code = processedCodeList;
-		results.push({
-			code,
-			codeForV5: V5_REPLACEMENTS[code] || code.replace(/-/gu, '_'),
-			readInRunesMode: runesModeCodeStarts.has(0),
-			range: [start, start + code.length],
-			token
-		});
+		pushCode(0, processedCodeList.length);
 	}
 
 	return results;
