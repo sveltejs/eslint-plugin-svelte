@@ -1,11 +1,16 @@
 import type { TSESTree } from '@typescript-eslint/types';
 
 import { createRule } from '../utils/index.js';
-import { getPropertyName, ReferenceTracker, getStaticValue } from '@eslint-community/eslint-utils';
+import {
+	getInnermostScope,
+	getPropertyName,
+	ReferenceTracker,
+	getStaticValue
+} from '@eslint-community/eslint-utils';
 import { FindVariableContext, getScope } from '../utils/ast-utils.js';
 import { findVariable } from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
-import type { Variable } from '@typescript-eslint/scope-manager';
+import type { Reference, Scope, Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import type * as TS from 'typescript';
 import {
@@ -128,7 +133,7 @@ function isResolveFunction(
 	node: TSESTree.Expression,
 	visited: ReadonlySet<Variable> = new Set()
 ): boolean {
-	if (isTypeWrapper(node)) {
+	if (isTypeWrapper(node) || node.type === 'TSInstantiationExpression') {
 		return isResolveFunction(context, node.expression, visited);
 	}
 	if (node.type === 'MemberExpression') {
@@ -209,16 +214,43 @@ function findConstant(
 	if (node.type !== 'Identifier') {
 		return null;
 	}
-	const variable = findVariable(context, node);
+	const variable = findReferencedVariable(context, node);
 	return variable !== null &&
 		// `$resolve` is the value of a store, not the variable itself.
 		variable.name === node.name &&
 		!visited.has(variable) &&
 		variable.defs.length === 1 &&
-		variable.references.every((reference) => reference.init === true || reference.isReadOnly()) &&
+		variable.references.every(
+			(reference) =>
+				reference.init === true || reference.isReadOnly() || isExportReference(reference)
+		) &&
 		!isLegacyProp(variable)
 		? variable
 		: null;
+}
+
+/**
+ * Finds the variable that the scope analysis resolved an identifier to. Unlike `findVariable()`, this does not depend on the position: in `{#each [asset('/a')] as asset}`, the call refers to the outer `asset`.
+ */
+function findReferencedVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
+	for (
+		let scope: Scope | null = getInnermostScope(getScope(context, node), node);
+		scope;
+		scope = scope.upper
+	) {
+		const reference = scope.references.find(({ identifier }) => identifier === node);
+		if (reference) {
+			return reference.resolved;
+		}
+	}
+	return findVariable(context, node);
+}
+
+/**
+ * Checks for the reference that svelte-eslint-parser adds to an exported variable, because it may be a prop. It is not a write in the code: `isLegacyProp()` checks if the variable can really be set.
+ */
+function isExportReference(reference: Reference): boolean {
+	return (reference as Reference & { sveltePropReference?: true }).sveltePropReference === true;
 }
 
 /**
