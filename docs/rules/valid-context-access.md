@@ -17,11 +17,11 @@ description: 'require context functions to be called during component initializa
 
 - in event handlers, lifecycle functions such as `onMount`, timers and promise callbacks
 - in cleanup functions, e.g. the function that `onMount` or `$effect` returns
-- in the setter of a function binding, and in the getter of `bind:value` on elements and `bind:this`
-- after an `await` in an async function
+- in the setter of a function binding, in the getter of `bind:this` and of `bind:value` on `<input>` and `<textarea>`, and in the target of other bindings, e.g. `bind:value={fields[getContext('name')]}`
+- after an `await` in an async function, or in the same statement at the top level of `<script>`
 - in `<script module>`, outside of functions
 
-`setContext` is also reported in the template, in `$:` statements, in `$effect` and `$derived`, in actions and attachments, and after an `await` at the top level of `<script>`. The other functions work there, so they are not reported.
+`setContext` is also reported in the template, in `$:` statements, in `$effect` and `$derived`, in actions and attachments, and in the statements after an `await` at the top level of `<script>`. The other functions work there, so they are not reported.
 
 If a context function is called in a helper function, the rule checks where the helper function is called in the same file. It follows the function through variables, objects, arrays, classes, default values, return values, and arguments of other functions in the file.
 
@@ -68,12 +68,14 @@ If a context function is called in a helper function, the rule checks where the 
 
 This rule only checks `.svelte` files, and only reports calls that it can follow in the same file. It does not report the following cases:
 
-- Functions from other files. The rule assumes that they call their callbacks immediately.
+- Functions that are passed to functions from other files or packages. The rule only knows the functions of Svelte, timers, event listeners, promises and arrays. It assumes that other functions call a function expression in the arguments immediately, and ignores other arguments, such as `register(callback)` and `register({ callback })`.
 - Functions that are passed to a component, unless the name of the prop starts with `on`, or to a transition, an animation or an action.
 - Variables and properties that are assigned more than once, because it is unknown which function they have.
-- Properties that are only known at runtime, such as `handlers[name]`, and functions that are read from an array by its methods, such as `handlers.map((fn) => fn())`.
+- Properties that are only known at runtime, such as `handlers[name]`, and elements that are read by the methods of an array, such as `handlers.map((fn) => fn())` and `handlers.filter(Boolean)`.
+- Default values of parameters, unless the function is called directly and the rule can see that the argument is missing.
 - Methods that are called with `this`, methods of a parent class, getters, setters and generators.
 - Functions that a promise or an async function returns.
+- Code in an outer `catch` that only runs after an `await` because a function call in an inner `catch` throws. A `throw` statement is followed.
 - Context functions that are passed as a callback, such as `promise.then(getContext)`.
 - Functions that are created by `createContext`.
 

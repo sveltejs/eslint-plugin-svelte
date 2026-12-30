@@ -52,6 +52,13 @@
 		(() => getContext('b'))(); // error
 	}
 
+	async function patterns(promise) {
+		const { a = getContext('a') } = await promise; // error
+		let b;
+		({ b = getContext('b') } = await promise); // error
+		for (const { c = getContext('c') } of await promise) console.log(a, b, c); // error
+	}
+
 	const handlers = {
 		async load() {
 			await Promise.resolve();

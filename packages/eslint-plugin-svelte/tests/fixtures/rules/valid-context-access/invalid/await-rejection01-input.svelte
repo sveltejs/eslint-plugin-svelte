@@ -64,4 +64,42 @@
 			getContext('a'); // error
 		}
 	}
+
+	async function innerCatchThrows(promise) {
+		try {
+			try {
+				return await promise;
+			} catch (e) {
+				throw new Error('failed', { cause: e });
+			}
+		} catch {
+			getContext('a'); // error
+		}
+	}
+
+	async function innerCatchAwaits(promise) {
+		try {
+			try {
+				return promise();
+			} catch {
+				return await promise;
+			}
+		} catch {
+			getContext('a'); // error
+		} finally {
+			getContext('b'); // error
+		}
+	}
+
+	async function outerFinally(promise) {
+		try {
+			try {
+				return await promise;
+			} catch {
+				return null;
+			}
+		} finally {
+			getContext('a'); // error
+		}
+	}
 </script>

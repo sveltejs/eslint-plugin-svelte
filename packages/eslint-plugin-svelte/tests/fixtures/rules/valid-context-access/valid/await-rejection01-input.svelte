@@ -41,5 +41,18 @@
 			await run();
 		}
 	}
+	async function innerCatch(raw) {
+		try {
+			const url = JSON.parse(raw);
+			try {
+				return await fetch(url);
+			} catch {
+				return null;
+			}
+		} catch {
+			return getContext('a');
+		}
+	}
+	innerCatch('invalid');
 	console.log(awaitInCatch(), awaitInFunction(), returnBeforeFinally(), awaitInFinally());
 </script>

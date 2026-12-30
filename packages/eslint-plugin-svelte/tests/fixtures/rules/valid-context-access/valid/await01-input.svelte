@@ -52,6 +52,12 @@
 	}
 	select(ctx);
 
+	async function target(object) {
+		const { a = getContext('a') } = object;
+		object[getContext('b')] = await Promise.resolve(a);
+	}
+	target({});
+
 	async function iterate() {
 		for await (const item of getContext('stream')) {
 			console.log(item);
