@@ -1,8 +1,10 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
+import { isClosingBraceToken, isOpeningBraceToken } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
 import { equalTokens } from '../utils/ast-utils.js';
 import { getSvelteVersion } from '../utils/svelte-context.js';
+import type { SourceCode } from '../types.js';
 
 type LengthCheck = {
 	/** The expression whose `length` is checked. e.g. `items` in `items.length > 0` */
@@ -42,6 +44,8 @@ const FLIPPED_OPERATORS: Partial<
 	'!==': '!==',
 	'!=': '!='
 };
+// The whitespace that Svelte trims from the start and end of a block's content.
+const FORMATTING_WHITESPACE = /^[\t\n\r ]*$/u;
 
 /**
  * Get the object of the given `length` property access.
@@ -100,6 +104,42 @@ function getLengthCheck(node: TSESTree.Expression): LengthCheck | null {
 }
 
 /**
+ * Get the range of the content of the `{#if}` branch.
+ * e.g. ` A ` in `{#if a} A {:else} B {/if}`
+ */
+function getConsequentRange(
+	node: AST.SvelteIfBlock,
+	elseBlock: AST.SvelteElseBlockAlone,
+	sourceCode: SourceCode
+): AST.Range {
+	const openBlockClosingToken = sourceCode.getTokenAfter(node.expression, {
+		includeComments: false,
+		filter: isClosingBraceToken
+	})!;
+	return [openBlockClosingToken.range[1], elseBlock.range[0]];
+}
+
+/**
+ * Get the range of the content of the `{:else}` branch.
+ * e.g. ` B ` in `{#if a} A {:else} B {/if}`
+ */
+function getAlternateRange(
+	node: AST.SvelteIfBlock,
+	elseBlock: AST.SvelteElseBlockAlone,
+	sourceCode: SourceCode
+): AST.Range {
+	const elseClosingToken = sourceCode.getTokenAfter(sourceCode.getFirstToken(elseBlock), {
+		includeComments: false,
+		filter: isClosingBraceToken
+	})!;
+	const closeBlockOpeningToken = sourceCode.getTokenBefore(sourceCode.getLastToken(node), {
+		includeComments: false,
+		filter: isOpeningBraceToken
+	})!;
+	return [elseClosingToken.range[1], closeBlockOpeningToken.range[0]];
+}
+
+/**
  * Get the `{#each}` block if it is the only non-whitespace child.
  */
 function getOnlyEachBlock(
@@ -116,6 +156,22 @@ function getOnlyEachBlock(
 		eachBlock = child;
 	}
 	return eachBlock;
+}
+
+/**
+ * Check whether the given node is surrounded only by whitespace within the given range.
+ * The parser drops text such as `&nbsp;` next to the node because `trim()` removes it,
+ * but Svelte only trims spaces, tabs and line breaks, so this checks the source text.
+ */
+function isOnlyWhitespaceAround(
+	node: AST.SvelteEachBlock,
+	[start, end]: AST.Range,
+	sourceCode: SourceCode
+): boolean {
+	return (
+		FORMATTING_WHITESPACE.test(sourceCode.text.slice(start, node.range[0])) &&
+		FORMATTING_WHITESPACE.test(sourceCode.text.slice(node.range[1], end))
+	);
 }
 
 export default createRule('prefer-each-else', {
@@ -151,6 +207,12 @@ export default createRule('prefer-each-else', {
 				}
 				const eachBlock = getOnlyEachBlock(check.nonEmpty ? node.children : node.else.children);
 				if (!eachBlock || eachBlock.else) {
+					return;
+				}
+				const branchRange = check.nonEmpty
+					? getConsequentRange(node, node.else, sourceCode)
+					: getAlternateRange(node, node.else, sourceCode);
+				if (!isOnlyWhitespaceAround(eachBlock, branchRange, sourceCode)) {
 					return;
 				}
 				if (!equalTokens(check.object, eachBlock.expression, sourceCode)) {

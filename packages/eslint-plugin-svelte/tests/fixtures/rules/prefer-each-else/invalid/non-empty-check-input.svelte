@@ -65,3 +65,11 @@
 {:else}
 	<p>No items</p>
 {/if}
+
+{#if (items.length)}
+	{#each items as item}
+		<p>{item}</p>
+	{/each}
+{:else}
+	<p>No items</p>
+{/if}

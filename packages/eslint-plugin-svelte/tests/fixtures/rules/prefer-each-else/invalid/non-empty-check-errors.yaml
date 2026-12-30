@@ -38,3 +38,8 @@
   line: 61
   column: 6
   suggestions: null
+- message: Use an `{:else}` block in the `{#each}` block instead of checking its
+    length in an `{#if}` block.
+  line: 69
+  column: 7
+  suggestions: null

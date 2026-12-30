@@ -41,6 +41,36 @@
 	<p>Total: {items.length}</p>
 {/if}
 
+<!-- Whitespace that Svelte does not trim next to the `{#each}` block -->
+<p>
+	Items:{#if items.length}&nbsp;{#each items as item}<span>{item}</span>{/each}{:else}none{/if}
+</p>
+
+{#if items.length}
+	{#each items as item}
+		<p>{item}</p>
+	{/each}&nbsp;
+{:else}
+	<p>No items</p>
+{/if}
+
+{#if !items.length}
+	<p>No items</p>
+{:else}
+	&#160;{#each items as item}
+		<p>{item}</p>
+	{/each}
+{/if}
+
+{#if !items.length}
+	<p>No items</p>
+{:else}
+	{#each items as item}
+		<p>{item}</p>
+	{/each}
+	&thinsp;
+{/if}
+
 <!-- The `{#each}` block already has an `{:else}` block -->
 {#if items.length}
 	{#each items as item}
