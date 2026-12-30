@@ -1,6 +1,6 @@
 import { createRule } from '../utils/index.js';
 import type { AST } from 'svelte-eslint-parser';
-import type { AnyNode } from 'postcss';
+import type { Root } from 'postcss';
 import type { Node as SelectorNode } from 'postcss-selector-parser';
 import { findClassesInAttribute } from '../utils/ast-utils.js';
 import type { SourceCode } from '../types.js';
@@ -59,7 +59,7 @@ export default createRule('no-unused-class-name', {
 				}
 				const classesUsedInStyle =
 					styleContext.status === 'success'
-						? findClassesInPostCSSNode(styleContext.sourceAst, sourceCode.parserServices)
+						? findClassesInPostCSSRoot(styleContext.sourceAst, sourceCode.parserServices)
 						: [];
 				if (classesUsedInStyle === null) {
 					// A selector could not be parsed, so we don't know which classes are used.
@@ -85,34 +85,24 @@ export default createRule('no-unused-class-name', {
 });
 
 /**
- * Extract all class names used in a PostCSS node.
+ * Extract all class names used in a PostCSS root.
  * Returns null if a selector can't be parsed.
  */
-function findClassesInPostCSSNode(
-	node: AnyNode,
+function findClassesInPostCSSRoot(
+	root: Root,
 	parserServices: SourceCode['parserServices']
 ): string[] | null {
 	const classes: string[] = [];
-	if (node.type === 'rule') {
-		const selectorAST = parseSelector(node, parserServices.getStyleSelectorAST!);
+	const result = root.walkRules((rule) => {
+		const selectorAST = parseSelector(rule, parserServices.getStyleSelectorAST!);
 		if (selectorAST === null) {
-			return null;
+			// Stop the walk.
+			return false;
 		}
 		classes.push(...findClassesInSelector(selectorAST));
-	}
-	if (
-		(node.type === 'root' || node.type === 'rule' || node.type === 'atrule') &&
-		node.nodes !== undefined
-	) {
-		for (const child of node.nodes) {
-			const childClasses = findClassesInPostCSSNode(child, parserServices);
-			if (childClasses === null) {
-				return null;
-			}
-			classes.push(...childClasses);
-		}
-	}
-	return classes;
+		return undefined;
+	});
+	return result === false ? null : classes;
 }
 
 /**
