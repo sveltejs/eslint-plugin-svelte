@@ -26,6 +26,18 @@
     }
   }
 
+  @KEYFRAMES k4 {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @-khtml-keyframes k5 {
+    from {
+      opacity: 0;
+    }
+  }
+
   @media (min-width: 100px) {
     @keyframes k3 {
       0%,

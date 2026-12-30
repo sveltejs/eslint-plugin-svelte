@@ -13,6 +13,7 @@ import {
 } from '../utils/expression-affixes.js';
 import { createRule } from '../utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
+import { stripVendorPrefix } from '../utils/css-utils/index.js';
 
 interface Selections {
 	exact: Map<string, AST.SvelteHTMLElement[]>;
@@ -276,7 +277,7 @@ export default createRule('consistent-selector-style', {
  * Checks whether an at-rule is `@keyframes` (also with a vendor prefix). Keyframe selectors such as `from` or `50%` don't select elements.
  */
 function isKeyframesAtRule(name: string): boolean {
-	return /^(?:-(?:webkit|moz|o|ms)-)?keyframes$/iu.test(name);
+	return stripVendorPrefix(name).toLowerCase() === 'keyframes';
 }
 
 /**
