@@ -144,6 +144,18 @@ export default createRule('prefer-destructured-store-props', {
 			);
 		}
 
+		/**
+		 * Get the variable that the identifier refers to.
+		 * `{#each $foo[id] as { id }}` is in the range of the `{#each}` scope, but the first `id` is from outside.
+		 */
+		function resolveVariable(id: TSESTree.Identifier) {
+			for (const scope of context.sourceCode.scopeManager.scopes) {
+				const reference = scope.references.find((reference) => reference.identifier === id);
+				if (reference?.resolved) return reference.resolved;
+			}
+			return findVariable(context, id);
+		}
+
 		return {
 			SvelteScriptElement(node) {
 				inScriptElement = true;
@@ -181,7 +193,7 @@ export default createRule('prefer-destructured-store-props', {
 
 				for (const id of identifiers) {
 					if (!isExpressionIdentifier(id)) continue;
-					const variable = findVariable(context, id);
+					const variable = resolveVariable(id);
 					const isTopLevel =
 						!variable || variable.scope.type === 'module' || variable.scope.type === 'global';
 					if (!isTopLevel) {
@@ -222,7 +234,9 @@ export default createRule('prefer-destructured-store-props', {
 							// Avoid suggestions for:
 							//  no <script> tag
 							//  no <script> ending
-							scriptEndTag
+							scriptEndTag &&
+							//  `$foo?.bar`, because destructuring throws if the store value is nullish
+							!node.optional
 						) {
 							suggest.push({
 								messageId: runes ? 'fixUseDerivedDestructuring' : 'fixUseDestructuring',
