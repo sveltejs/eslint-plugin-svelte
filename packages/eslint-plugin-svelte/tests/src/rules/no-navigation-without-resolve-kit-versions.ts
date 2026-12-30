@@ -34,7 +34,7 @@ describe('no-navigation-without-resolve with different SvelteKit versions', () =
 		fs.rmSync(root, { recursive: true, force: true });
 	});
 
-	function lint(version: string, installed = true): Result[] {
+	function lint(version: string, installed = true, code = CODE): Result[] {
 		const project = path.join(root, `${version}-${installed}`);
 		fs.mkdirSync(project, { recursive: true });
 		fs.writeFileSync(
@@ -50,7 +50,7 @@ describe('no-navigation-without-resolve with different SvelteKit versions', () =
 		const filename = path.join(project, 'src/routes/+page.svelte');
 		const linter = new Linter({ configType: 'flat', cwd: project });
 		const messages = linter.verify(
-			CODE,
+			code,
 			{
 				files: ['**/*.svelte'],
 				plugins: { svelte: plugin as never },
@@ -64,9 +64,9 @@ describe('no-navigation-without-resolve with different SvelteKit versions', () =
 			messageId: message.messageId,
 			suggestions: (message.suggestions ?? []).map((suggestion) => {
 				const output =
-					CODE.slice(0, suggestion.fix.range[0]) +
+					code.slice(0, suggestion.fix.range[0]) +
 					suggestion.fix.text +
-					CODE.slice(suggestion.fix.range[1]);
+					code.slice(suggestion.fix.range[1]);
 				// The changed line only (the existing `$app/paths` import is reused).
 				return output.split('\n')[message.line - 1] ?? '';
 			})
@@ -127,6 +127,22 @@ describe('no-navigation-without-resolve with different SvelteKit versions', () =
 					"<a href={resolve('manual.pdf')}>Click me!</a>"
 				]
 			}
+		]);
+	});
+
+	it('checks every possible value of `preloadCode()`', () => {
+		const code = `<script>
+	import { preloadCode } from '$app/navigation';
+	import { resolve } from '$app/paths';
+
+	let { cond } = $props();
+
+	preloadCode(cond ? resolve('/foo') : '/blog/[slug]');
+	preloadCode(cond ? '/blog/[slug]' : undefined);
+	preloadCode(cond ? '/blog/[slug]' : cond);
+</script>`;
+		assert.deepStrictEqual(lint('3.1.1', true, code), [
+			{ line: 7, messageId: 'preloadCodeRouteId', suggestions: [] }
 		]);
 	});
 });

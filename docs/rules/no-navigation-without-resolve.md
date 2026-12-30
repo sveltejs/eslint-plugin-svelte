@@ -32,7 +32,7 @@ It follows values through string concatenation, template literals, `? :`, `||`, 
 
 The rule reports:
 
-- **Root-relative URLs** like `/about`. Use `resolve('/about')`. For files in `static`, use `asset()`.
+- **Root-relative URLs** like `/about`. Use `resolve('/about')`. For links to files in `static`, use `asset()`.
 - **Relative URLs** like `about`, `./about` and `../about`, only with `strict` or `allowRelativePaths: false`. They usually keep the base path, but depend on the current URL (and its trailing slash), so they may point to the wrong page or outside the base path. SvelteKit 2 `preloadCode()` requires a root-relative pathname, so relative URLs are always reported there.
 - **Anything before `resolve()`**, like `` `${page.url.origin}${resolve('/about')}` ``. During server rendering, `resolve()` can return a relative path such as `./about`, so the result breaks. `` `${base}${resolve('/about')}` `` adds the base path twice. An unknown value before `resolve()` (which may be empty) is reported only with `strict`.
 - **A path after `resolve()`**, like `resolve('/blog') + '/' + slug`. It bypasses the route type checks of `resolve()`, and `resolve('/') + '/about'` even becomes `//about` (another host) when there is no base path. Pass the whole path to `resolve()` instead: `resolve('/blog/[slug]', { slug })`. A query (`?…`) or a hash (`#…`) after `resolve()` is fine. A path after `asset()` is fine too.
@@ -152,7 +152,7 @@ The rule also checks `goto()` and other calls in plain `.js` / `.ts` files (for 
 - The rule does not know what functions return. For example, a helper that builds a localized URL without the base path is not reported. Use `strict` if you need to catch those.
 - The rule does not know your router type. On SvelteKit 3 with `router.type: 'hash'`, `goto('#foo')` is not reported, although it does not work there. On SvelteKit 2 with `router.type: 'hash'` and a base path, `resolve()` itself returns a broken URL ([sveltejs/kit#14894](https://github.com/sveltejs/kit/issues/14894)).
 - An element with a spread attribute (`<a {...props} href="/about">`) is not checked, because the spread may set `rel` or replace the URL. The same goes for a submit control in a `<form>` with a spread attribute. `strict` checks them.
-- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, or passing it to a function), its value is treated as unknown.
+- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, or passing it to a function), its value is treated as unknown. Passing only a string from it (e.g. `track(link.href)`) is fine.
 - `<svelte:element this="a">` is not checked.
 - `redirect()` is not checked yet.
 

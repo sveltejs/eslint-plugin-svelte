@@ -37,8 +37,8 @@ import type { RuleContext, RuleFixer, SuggestionReportDescriptor } from '../type
 // ---------------------------------------------------------------------------
 
 type Part =
-	/** A known piece of text. */
-	| { readonly type: 'text'; readonly value: string }
+	/** A known piece of text. `falsy` means it is a literal such as `false` or `0`, not a string. */
+	| { readonly type: 'text'; readonly value: string; readonly falsy?: true }
 	/**
 	 * The result of `resolve()` / `asset()`. Only `?…` or `#…` may follow `resolve()`; anything
 	 * may follow `asset()`.
@@ -126,7 +126,11 @@ function concat(values: Value[]): Value {
 	for (const value of values) {
 		const next: Part[][] = [];
 		// In a string concatenation, a nullish value becomes `"null"` / `"undefined"`.
-		const right = value.map((alt) => alt ?? [UNKNOWN_PART]);
+		const right = value.map((alt) =>
+			isFalsyLiteral(alt)
+				? alt.map(({ value }) => ({ type: 'text' as const, value }))
+				: (alt ?? [UNKNOWN_PART])
+		);
 		if (result.length * right.length > MAX_ALTS) {
 			// Too many combinations: keep the heads, which decide the classification.
 			for (const left of result) next.push(normalize([...left, UNKNOWN_PART]));
@@ -179,11 +183,17 @@ function whenBaseIsEmpty(value: Value): Value {
 	);
 }
 
+/** `false`, `0` or `0n` (the string `'0'` is truthy). */
+function isFalsyLiteral(alt: Alt): alt is readonly Extract<Part, { type: 'text' }>[] {
+	return alt != null && alt.length === 1 && alt[0].type === 'text' && alt[0].falsy === true;
+}
+
 /** Whether the value may be falsy. */
 function mayBeFalsy(value: Value): boolean {
 	return value.some(
 		(alt) =>
 			alt == null ||
+			isFalsyLiteral(alt) ||
 			alt.every(
 				(part) =>
 					(part.type === 'unknown' && !part.origin && !part.truncated) ||
@@ -575,9 +585,15 @@ class UrlEvaluator {
 
 	private readonly tsTools: TSTools | null;
 
-	public constructor(context: RuleContext, tsTools: TSTools | null) {
+	/** Ignore mutations, to find only what kind of values the code uses. */
+	private readonly shapesOnly: boolean;
+
+	private shapes: UrlEvaluator | null = null;
+
+	public constructor(context: RuleContext, tsTools: TSTools | null, shapesOnly = false) {
 		this.context = context;
 		this.tsTools = tsTools;
+		this.shapesOnly = shapesOnly;
 	}
 
 	/** Evaluate the URL of a sink. Gives up (unknown) on code that is too complex. */
@@ -610,7 +626,9 @@ class UrlEvaluator {
 					typeof node.value === 'boolean' ||
 					typeof node.value === 'bigint'
 				)
-					return text(String(node.value));
+					return node.value
+						? text(String(node.value))
+						: [[{ type: 'text', value: String(node.value), falsy: true }]];
 				return UNKNOWN;
 			case 'TemplateLiteral': {
 				const values: Value[] = [];
@@ -648,6 +666,8 @@ class UrlEvaluator {
 							: node.operator === '||'
 								? !value
 								: Boolean(value);
+					// `false && x`: like an unknown left side, `false` is not a URL.
+					if (node.operator === '&&' && !useRight && value !== '') return NULLISH;
 					return this.evaluate(useRight ? node.right : node.left);
 				}
 				const left = this.evaluate(node.left);
@@ -667,17 +687,21 @@ class UrlEvaluator {
 						right = whenBaseIsEmpty(right);
 					}
 					return union(
-						left.filter((alt) => alt != null && alt.length > 0),
+						left.filter((alt) => alt != null && alt.length > 0 && !isFalsyLiteral(alt)),
 						right
 					);
 				}
 				// `&&`: the right side is used only when the left side may be truthy.
+				// `let open = $state(false)` may be changed where the rule cannot see it.
 				const truthy = left.some((alt) => alt != null && alt.length > 0);
 				const right = truthy ? this.evaluate(node.right) : [];
 				return mayBeFalsy(left)
 					? union(
 							left.filter((alt) => alt != null && alt.length === 0),
-							left.some((alt) => alt == null || alt.some((part) => part.type === 'unknown'))
+							left.some(
+								(alt) =>
+									alt == null || isFalsyLiteral(alt) || alt.some((part) => part.type === 'unknown')
+							)
 								? NULLISH
 								: [],
 							right
@@ -713,7 +737,7 @@ class UrlEvaluator {
 			case 'TSAsExpression':
 			case 'TSTypeAssertion':
 				// An explicit `as ResolvedPathname` is a deliberate escape hatch.
-				return this.isResolvedPathnameAssertion(node) ? RESOLVED : this.evaluate(node.expression);
+				return this.resolvedPathnameOf(node.typeAnnotation, node) ?? this.evaluate(node.expression);
 			case 'TSNonNullExpression':
 				return withoutNullish(this.evaluate(node.expression));
 			case 'TSSatisfiesExpression':
@@ -749,11 +773,20 @@ class UrlEvaluator {
 		// `const href: ResolvedPathname = ...` is a deliberate escape hatch, like a cast.
 		const declared = variable.defs[0].name as TSESTree.Identifier;
 		const annotation = annotationOf(declared);
-		if (annotation && this.isResolvedPathnameTypeNode(annotation, declared)) {
-			return mayBeNullish(this.refine(declared)) ? union(RESOLVED, NULLISH) : RESOLVED;
+		const annotated = annotation && this.resolvedPathnameOf(annotation.type, declared);
+		if (annotation && annotated) {
+			// The default value replaces `undefined`.
+			if (annotation.default) {
+				return union(
+					annotated.filter((alt) => alt !== undefined),
+					// Its type is `ResolvedPathname` too, so only a value known from the code is added.
+					this.evaluate(annotation.default).filter((alt) => classify(alt).kind !== 'unknown')
+				);
+			}
+			return annotation.optional ? union(annotated, [undefined]) : annotated;
 		}
 		// `url.pathname = ...` changes the value.
-		if (isMutated(this.context, variable, this.holds(variable))) return this.refine(node);
+		if (this.isMutated(variable)) return this.refine(node);
 		const result = this.guard(
 			this.variableValues,
 			variable,
@@ -930,7 +963,7 @@ class UrlEvaluator {
 			const variable = findVariable(this.context, node);
 			if (variable === null || variable.name !== node.name) return [{ type: 'node', node }];
 			// Its properties or elements may be changed later.
-			if (isMutated(this.context, variable, this.holds(variable))) return [UNKNOWN_SOURCE];
+			if (this.isMutated(variable)) return [UNKNOWN_SOURCE];
 			const sources = this.guard(this.variableCandidates, variable, [], [UNKNOWN_SOURCE], () => {
 				const sources = this.variableSources(variable);
 				if (sources === null) return null;
@@ -953,13 +986,58 @@ class UrlEvaluator {
 		return [{ type: 'node', node }];
 	}
 
+	private isMutated(variable: Variable): boolean {
+		if (this.shapesOnly) return false;
+		this.shapes ??= new UrlEvaluator(this.context, null, true);
+		const shapes = this.shapes;
+		return isMutated(
+			{ context: this.context, isPrimitive: (node) => shapes.isPrimitive(node) },
+			variable,
+			this.holds(variable)
+		);
+	}
+
+	/**
+	 * Whether every value of `node` is a string or another primitive, which nothing can change. A
+	 * later assignment of an object to a property is found as a mutation on its own.
+	 */
+	private isPrimitive(node: TSESTree.Expression): boolean {
+		this.budget = MAX_COMPUTATIONS;
+		this.temporaryCaches.clear();
+		try {
+			const sources = this.candidates(node);
+			return (
+				sources.length > 0 &&
+				sources.every((source) => {
+					if (source.type !== 'node') return source.type === 'absent';
+					const target = unwrapTypeScript(source.node);
+					return (
+						target.type === 'Literal' ||
+						target.type === 'TemplateLiteral' ||
+						target.type === 'BinaryExpression' ||
+						(target.type === 'CallExpression' &&
+							this.pathsMember(target.callee, ['resolve', 'asset', 'resolveRoute']) !== null)
+					);
+				})
+			);
+		} catch (error) {
+			if (error !== OUT_OF_BUDGET) throw error;
+			return false;
+		}
+	}
+
 	/** What the variable is declared with: a URL, an object or array literal, or anything else. */
 	private holds(variable: Variable): 'url' | 'object' | 'other' {
 		const values: TSESTree.Expression[] = [];
 		const def = variable.defs[0];
 		if (def?.type === 'Variable' && def.node.type === 'VariableDeclarator' && def.node.init) {
 			const init = this.unwrapRune(def.node.init);
-			if (init.type === 'node') values.push(init.node);
+			const name = def.name;
+			// `const { a } = { a: '/x' }`: only the value of `a` matters.
+			const sources = def.node.id === name ? [init] : this.patternSources(def.node.id, name, init);
+			for (const source of sources) {
+				if (source.type === 'node') values.push(source.node);
+			}
 		}
 		for (const ref of variable.references) {
 			const parent = ref.identifier.parent;
@@ -1393,27 +1471,36 @@ class UrlEvaluator {
 
 	// --- TypeScript ---------------------------------------------------------
 
-	private isResolvedPathnameAssertion(
-		node: TSESTree.TSAsExpression | TSESTree.TSTypeAssertion
-	): boolean {
-		return this.isResolvedPathnameTypeNode(node.typeAnnotation, node);
-	}
-
 	/**
-	 * Whether `annotation` is `ResolvedPathname` (possibly nullable). `typed` is the node whose
-	 * type is described by the annotation.
+	 * The value described by `annotation` if it is `ResolvedPathname` (possibly nullable), or null.
+	 * `typed` is the node whose type is described by the annotation.
 	 */
-	private isResolvedPathnameTypeNode(annotation: TSESTree.TypeNode, typed: TSESTree.Node): boolean {
+	private resolvedPathnameOf(annotation: TSESTree.TypeNode, typed: TSESTree.Node): Value | null {
 		// Without the generated `$app/types` (e.g. before `svelte-kit sync`), check the syntax.
 		if (this.tsTools && this.getResolvedPathnameType() !== null) {
 			const type = this.typeOf(typed);
-			if (type !== null && !isAnyType(type, this.tsTools.ts))
-				return this.isResolvedPathnameType(this.checker().getNonNullableType(type));
+			if (type !== null && !isAnyType(type, this.tsTools.ts)) {
+				return this.isResolvedPathnameType(this.checker().getNonNullableType(type))
+					? this.fromType(type)
+					: null;
+			}
 		}
-		if (annotation.type !== 'TSTypeReference' || annotation.typeName.type !== 'Identifier') {
-			return false;
+		const values: Value[] = [];
+		let found = false;
+		for (const type of annotation.type === 'TSUnionType' ? annotation.types : [annotation]) {
+			if (type.type === 'TSNullKeyword') values.push([null]);
+			else if (type.type === 'TSUndefinedKeyword') values.push([undefined]);
+			else if (this.isResolvedPathnameReference(type)) {
+				found = true;
+				values.push(RESOLVED);
+			} else return null;
 		}
-		const variable = findVariable(this.context, annotation.typeName);
+		return found ? union(...values) : null;
+	}
+
+	private isResolvedPathnameReference(node: TSESTree.TypeNode): boolean {
+		if (node.type !== 'TSTypeReference' || node.typeName.type !== 'Identifier') return false;
+		const variable = findVariable(this.context, node.typeName);
 		const info = variable && getImportInfo(variable);
 		return info?.source === '$app/types' && info.imported === 'ResolvedPathname';
 	}
@@ -1469,18 +1556,16 @@ class UrlEvaluator {
 			return annotation !== undefined && this.isDeclaredTypeNode(annotation as TS.TypeNode);
 		}
 		// `let { a }: Props = $props()`: the type of the property `a` of `Props`.
-		const property = name.parent;
-		if (
-			property?.type === 'Property' &&
-			property.value === name &&
-			property.parent.type === 'ObjectPattern'
-		) {
+		const { property, default: defaultValue } = destructuredProperty(name);
+		if (property !== null && property.parent.type === 'ObjectPattern') {
 			const key = getPropertyName(property, scopeOf(this.context, property));
 			const objectPattern = property.parent;
 			const pattern = this.tsTools.service.esTreeNodeToTSNodeMap.get(objectPattern as never);
 			const type = pattern ? this.checker().getTypeAtLocation(pattern) : null;
 			if (key === null || !this.isDeclaredSymbol(type?.getProperty(key), 0, asObject)) return false;
 			if (objectPattern.typeAnnotation) return true;
+			// The type includes the type of the default value, which may be a function result.
+			if (defaultValue !== null) return false;
 			// `const { a } = links`: `links` must be declared too.
 			const declarator = objectPattern.parent;
 			return (
@@ -1778,6 +1863,12 @@ const TRANSPARENT_PARENTS = new Set([
 	'AwaitExpression'
 ]);
 
+type MutationContext = {
+	readonly context: RuleContext;
+	/** Whether the value is known to be a primitive, which cannot be changed. */
+	readonly isPrimitive: (node: TSESTree.Expression) => boolean;
+};
+
 /**
  * Whether a property or an element of the variable may be changed somewhere, e.g. `x.a = 1`,
  * `x[0]++`, `delete x.a`, `x.push(1)`, `bind:value={x.a}`. For a variable that holds an object,
@@ -1785,7 +1876,7 @@ const TRANSPARENT_PARENTS = new Set([
  * `f(x)`, `x.map(...)` or `const y = x` when `y` is changed.
  */
 function isMutated(
-	context: RuleContext,
+	context: MutationContext,
 	variable: Variable,
 	holds: 'url' | 'object' | 'other',
 	visited = new Set<Variable>()
@@ -1836,8 +1927,12 @@ function isMutated(
 			}
 			if (parent.type === 'CallExpression' && parent.callee === node) {
 				if (last !== null && MUTATING_METHODS.has(last)) return true;
-				return holds !== 'other' && (last === null || !READ_ONLY_METHODS.has(last));
+				// Methods of a URL and of its properties, which are strings, do not change it.
+				if (holds !== 'object' || (last !== null && READ_ONLY_METHODS.has(last))) return false;
+				return !context.isPrimitive((node as TSESTree.MemberExpression).object);
 			}
+			// `url.href`, `url.pathname`...: strings.
+			if (holds === 'url') return false;
 		}
 		if (holds === 'other') {
 			// `Object.assign(x, ...)`
@@ -1847,7 +1942,15 @@ function isMutated(
 				calleeName(parent) === 'Object.assign'
 			);
 		}
-		return escapes(context, node, visited, 0);
+		// `const { pathname } = url`: strings too.
+		if (
+			holds === 'url' &&
+			parent.type === 'VariableDeclarator' &&
+			parent.id.type === 'ObjectPattern'
+		) {
+			return false;
+		}
+		return escapes(context, node, visited, 0, holds);
 	});
 }
 
@@ -1895,12 +1998,14 @@ function isReadOnlyCall(
 
 /** Whether the object `node` (or a part of it) may be given to code that changes it. */
 function escapes(
-	context: RuleContext,
+	mutation: MutationContext,
 	node: TSESTree.Node,
 	visited: Set<Variable>,
-	depth: number
+	depth: number,
+	holds: 'url' | 'object' = 'object'
 ): boolean {
 	if (depth > MAX_DEPTH) return true;
+	const { context } = mutation;
 	const parent = node.parent as TSESTree.Node | undefined;
 	if (!parent) return false;
 
@@ -1908,7 +2013,16 @@ function escapes(
 	function declared(target: TSESTree.Node) {
 		return context.sourceCode
 			.getDeclaredVariables(target as never)
-			.some((v) => isMutated(context, v, 'object', visited));
+			.some((v) =>
+				isMutated(
+					mutation,
+					v,
+					target.type === 'VariableDeclarator' && target.id.type === 'Identifier'
+						? holds
+						: 'object',
+					visited
+				)
+			);
 	}
 
 	switch (parent.type as string) {
@@ -1919,16 +2033,17 @@ function escapes(
 		case 'ChainExpression':
 		case 'AwaitExpression':
 		case 'LogicalExpression':
-			return escapes(context, parent, visited, depth + 1);
+			return escapes(mutation, parent, visited, depth + 1, holds);
 		case 'ConditionalExpression':
 			return (
 				(parent as TSESTree.ConditionalExpression).test !== node &&
-				escapes(context, parent, visited, depth + 1)
+				escapes(mutation, parent, visited, depth + 1)
 			);
 		case 'SequenceExpression': {
 			const expressions = (parent as TSESTree.SequenceExpression).expressions;
 			return (
-				expressions[expressions.length - 1] === node && escapes(context, parent, visited, depth + 1)
+				expressions[expressions.length - 1] === node &&
+				escapes(mutation, parent, visited, depth + 1)
 			);
 		}
 		case 'MemberExpression': {
@@ -1944,31 +2059,30 @@ function escapes(
 					member.property.type === 'Identifier' && !member.computed ? member.property.name : null;
 				return name === null || !READ_ONLY_METHODS.has(name);
 			}
-			return escapes(context, member, visited, depth + 1);
+			return escapes(mutation, member, visited, depth + 1);
 		}
 		// `{ a: x }`, `[x]`: changed only if the new object is.
 		case 'Property':
 			return (
 				(parent as TSESTree.Property).value === node &&
 				parent.parent?.type === 'ObjectExpression' &&
-				escapes(context, parent.parent, visited, depth + 1)
+				escapes(mutation, parent.parent, visited, depth + 1)
 			);
 		case 'ArrayExpression':
-			return escapes(context, parent, visited, depth + 1);
+			return escapes(mutation, parent, visited, depth + 1);
 		// `y = x`: changed only if `y` is changed.
 		case 'AssignmentExpression': {
 			const assignment = parent as TSESTree.AssignmentExpression;
 			if (assignment.right !== node) return false;
 			if (assignment.left.type !== 'Identifier') return true;
 			const target = findVariableInScope(scopeOf(context, assignment.left), assignment.left);
-			return target === null || isMutated(context, target, 'object', visited);
+			return target === null || isMutated(mutation, target, holds, visited);
 		}
 		// `const y = x` / `const { a } = x`: changed only if `y` / `a` is changed.
 		case 'VariableDeclarator':
 			return (parent as TSESTree.VariableDeclarator).init === node && declared(parent);
 		// `for (const y of x)`
-		case 'ForOfStatement':
-		case 'ForInStatement': {
+		case 'ForOfStatement': {
 			const loop = parent as TSESTree.ForOfStatement;
 			if (loop.right !== node) return false;
 			return loop.left.type === 'VariableDeclaration' ? declared(loop.left) : true;
@@ -1977,13 +2091,15 @@ function escapes(
 		case 'NewExpression': {
 			const call = parent as TSESTree.CallExpression;
 			if (call.callee === node) return false;
-			return !isReadOnlyCall(context, call);
+			return !isReadOnlyCall(context, call) && !mutation.isPrimitive(node as TSESTree.Expression);
 		}
 		// Reading it: `a + x`, `` `${x}` ``, `if (x)`, `{x}`, `{#each x as y}`...
+		// The keys of `for (const key in x)` are strings.
 		case 'BinaryExpression':
 		case 'TemplateLiteral':
 		case 'ExpressionStatement':
 		case 'IfStatement':
+		case 'ForInStatement':
 		case 'WhileStatement':
 		case 'DoWhileStatement':
 		case 'ForStatement':
@@ -1996,17 +2112,16 @@ function escapes(
 		// `[...x]` / `{ ...x }` copies the elements, which are still shared.
 		case 'SpreadElement':
 		case 'ObjectExpression':
-			return escapes(context, parent, visited, depth + 1);
+			return escapes(mutation, parent, visited, depth + 1);
 		// `{#each x as y}`: changed only if `y` is changed.
 		case 'SvelteEachBlock': {
 			const each = parent as unknown as AST.SvelteEachBlock;
 			if ((each.expression as TSESTree.Node) !== node) return false;
 			const names: TSESTree.Identifier[] = [];
 			collectIdentifiers(each.context as TSESTree.Node, names);
-			if (each.index) names.push(each.index);
 			return names.some((name) => {
 				const variable = findVariableInScope(scopeOf(context, name), name);
-				return variable === null || isMutated(context, variable, 'object', visited);
+				return variable === null || isMutated(mutation, variable, 'object', visited);
 			});
 		}
 		case 'UnaryExpression':
@@ -2020,7 +2135,11 @@ function escapes(
 			}
 			const element = attribute?.parent as AST.SvelteElement | undefined;
 			// Components, `<svelte:component>` and `<svelte:self>` may change their props.
-			return element !== undefined && element.kind !== 'html';
+			return (
+				element !== undefined &&
+				element.kind !== 'html' &&
+				!mutation.isPrimitive(node as TSESTree.Expression)
+			);
 		}
 		case 'SvelteAttribute':
 			return false;
@@ -2074,16 +2193,42 @@ function isGlobal(context: RuleContext, node: TSESTree.Node, names: string[]): b
 	return variable === null || variable.defs.length === 0;
 }
 
+/** The property of an object pattern that declares `name`, e.g. `{ name }` or `{ a: name = 1 }`. */
+function destructuredProperty(name: TSESTree.Identifier): {
+	property: TSESTree.Property | null;
+	default: TSESTree.Expression | null;
+} {
+	const assignment =
+		name.parent?.type === 'AssignmentPattern' && name.parent.left === name ? name.parent : null;
+	const value = assignment ?? name;
+	const property = value.parent;
+	return {
+		property: property?.type === 'Property' && property.value === value ? property : null,
+		default: assignment?.right ?? null
+	};
+}
+
+type Annotation = {
+	type: TSESTree.TypeNode;
+	optional: boolean;
+	default: TSESTree.Expression | null;
+};
+
 /**
  * The type annotation of a declared name: `a: T`, or the annotation of the pattern it is
  * destructured from (`{ a }: { a: T }` gives `T`, `{ a }: Props` gives `Props`).
  */
-function annotationOf(name: TSESTree.Identifier): TSESTree.TypeNode | null {
-	if (name.typeAnnotation) return name.typeAnnotation.typeAnnotation;
-	const property = name.parent;
-	if (property?.type !== 'Property' || property.value !== name) return null;
-	const pattern = property.parent;
-	if (pattern.type !== 'ObjectPattern' || !pattern.typeAnnotation) return null;
+function annotationOf(name: TSESTree.Identifier): Annotation | null {
+	if (name.typeAnnotation) {
+		return {
+			type: name.typeAnnotation.typeAnnotation,
+			optional: name.optional ?? false,
+			default: null
+		};
+	}
+	const { property, default: defaultValue } = destructuredProperty(name);
+	const pattern = property?.parent;
+	if (!property || pattern?.type !== 'ObjectPattern' || !pattern.typeAnnotation) return null;
 	const type = pattern.typeAnnotation.typeAnnotation;
 	if (type.type === 'TSTypeLiteral' && property.key.type === 'Identifier' && !property.computed) {
 		const key = property.key.name;
@@ -2094,11 +2239,15 @@ function annotationOf(name: TSESTree.Identifier): TSESTree.TypeNode | null {
 				member.key.name === key &&
 				member.typeAnnotation
 			) {
-				return member.typeAnnotation.typeAnnotation;
+				return {
+					type: member.typeAnnotation.typeAnnotation,
+					optional: member.optional,
+					default: defaultValue
+				};
 			}
 		}
 	}
-	return type;
+	return { type, optional: false, default: defaultValue };
 }
 
 function unwrapTypeScript(node: TSESTree.Expression): TSESTree.Expression {
@@ -2319,11 +2468,12 @@ export default createRule('no-navigation-without-resolve', {
 				case 'rootRelative':
 					return {
 						messageId:
-							finding.complete && looksLikeFile(finding.value)
-								? 'rootRelativeFile'
-								: sink === 'link'
-									? 'rootRelativeLink'
-									: 'rootRelative',
+							// Only links point to files: `asset()` may return a URL on another origin.
+							sink !== 'link'
+								? 'rootRelative'
+								: finding.complete && looksLikeFile(finding.value)
+									? 'rootRelativeFile'
+									: 'rootRelativeLink',
 						data: { value: finding.value },
 						finding
 					};
@@ -2680,8 +2830,7 @@ export default createRule('no-navigation-without-resolve', {
 				const value = evaluator.evaluateUrl(arg);
 				if (
 					name === 'preloadCode' &&
-					value.length > 0 &&
-					value.every((alt) => {
+					value.some((alt) => {
 						if (alt == null) return false;
 						const first = alt.find((part) => part.type !== 'text' || part.value !== '');
 						if (!first) return true;
@@ -2717,11 +2866,11 @@ export default createRule('no-navigation-without-resolve', {
 			const [arg] = call.arguments;
 			if (arg === undefined || arg.type === 'SpreadElement') return;
 			const value = evaluator.evaluateUrl(arg);
-			const isUrl = value.every((alt) => {
+			const isUrl = value.some((alt) => {
 				const first = alt?.find((part) => part.type !== 'text' || part.value.trim() !== '');
 				return first !== undefined && (first.type === 'resolved' || first.type === 'based');
 			});
-			if (value.length > 0 && isUrl) context.report({ node: arg, messageId: 'preloadCodeRouteId' });
+			if (isUrl) context.report({ node: arg, messageId: 'preloadCodeRouteId' });
 		}
 
 		function attributeValue(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): Value {
