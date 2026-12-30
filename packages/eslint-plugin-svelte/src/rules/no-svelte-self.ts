@@ -37,7 +37,8 @@ export default createRule('no-svelte-self', {
 							imported: 'default',
 							local: componentName
 						});
-						if (!selfImport) {
+						// Svelte reads a tag that does not start with an uppercase letter as an element.
+						if (!selfImport || !/^\p{Lu}/u.test(selfImport.local)) {
 							return;
 						}
 						yield* selfImport.fix(fixer);
