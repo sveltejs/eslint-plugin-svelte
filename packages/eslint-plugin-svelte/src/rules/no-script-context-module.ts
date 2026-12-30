@@ -26,8 +26,14 @@ export default createRule('no-script-context-module', {
 				context.report({
 					node: attribute,
 					messageId: 'unexpected',
-					fix: (fixer) =>
-						findAttribute(node, 'module') ? null : fixer.replaceText(attribute, 'module')
+					fix(fixer) {
+						if (findAttribute(node, 'module')) {
+							return null;
+						}
+						// Svelte accepts `context="module"lang="ts"`.
+						const next = context.sourceCode.text.charAt(attribute.range[1]);
+						return fixer.replaceText(attribute, /[\s>]/u.test(next) ? 'module' : 'module ');
+					}
 				});
 			}
 		};
