@@ -1,8 +1,9 @@
 import type { AST } from 'svelte-eslint-parser';
+import type { Definition, Variable } from '@typescript-eslint/scope-manager';
 import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
 import { findVariable } from '../utils/ast-utils.js';
-import { getSvelteContext } from '../utils/svelte-context.js';
+import { getSvelteCompileWarnings } from '../shared/svelte-compile-warns/index.js';
 import type { RuleContext } from '../types.js';
 
 export default createRule('no-svelte-component', {
@@ -22,9 +23,6 @@ export default createRule('no-svelte-component', {
 		conditions: [{ svelteVersions: ['5'] }]
 	},
 	create(context) {
-		const { sourceCode } = context;
-		// Outside runes mode `<X>` does not re-render when `X` changes.
-		const canFix = getSvelteContext(context)?.runes === true;
 		return {
 			SvelteElement(node) {
 				if (node.kind !== 'special' || node.name.name !== 'svelte:component') {
@@ -38,24 +36,21 @@ export default createRule('no-svelte-component', {
 						const thisDirective = attributes.find(
 							(attr): attr is AST.SvelteSpecialDirective => attr.type === 'SvelteSpecialDirective'
 						);
-						if (!canFix || !thisDirective || hasSnippetWithAttributeName(node)) {
+						if (!thisDirective || hasSnippetWithAttributeName(node)) {
 							return;
 						}
 						const name = getDynamicTagName(context, thisDirective.expression);
-						const directiveText = sourceCode.getText(thisDirective);
-						if (name == null || directiveText.includes('/*') || directiveText.includes('//')) {
+						const range = getRemovalRange(context, node, thisDirective);
+						if (
+							name == null ||
+							range == null ||
+							// Outside runes mode `<X>` does not re-render when `X` changes.
+							getSvelteCompileWarnings(context).runes !== true
+						) {
 							return;
 						}
 						yield fixer.replaceText(node.name, name);
-
-						const previous = attributes[attributes.indexOf(thisDirective) - 1] ?? node.name;
-						const start = thisDirective.range[0];
-						// The parser includes the `/` of `this={X}/>` in the directive.
-						const end = thisDirective.range[1] - (directiveText.endsWith('/') ? 1 : 0);
-						// There may be a comment before the directive.
-						const isAfterSpace = sourceCode.text.slice(previous.range[1], start).trim() === '';
-						yield fixer.removeRange([isAfterSpace ? previous.range[1] : start, end]);
-
+						yield fixer.removeRange(range);
 						if (node.endTag) {
 							yield fixer.replaceText(node.endTag, `</${name}>`);
 						}
@@ -65,6 +60,37 @@ export default createRule('no-svelte-component', {
 		};
 	}
 });
+
+/**
+ * Gets the range of the directive and the space before it.
+ * Returns null if there are comments, or if the parser included other text in the directive.
+ */
+function getRemovalRange(
+	context: RuleContext,
+	node: AST.SvelteElement,
+	directive: AST.SvelteSpecialDirective
+): [number, number] | null {
+	const { text } = context.sourceCode;
+	const [start, directiveEnd] = directive.range;
+	const { expression } = directive;
+	// The parser includes the `/` of `this={X}/>` in the directive.
+	const end = text[directiveEnd - 1] === '/' ? directiveEnd - 1 : directiveEnd;
+	const previousEnd = Math.max(
+		node.name.range[1],
+		...node.startTag.attributes
+			.filter((attr) => attr !== directive && attr.range[0] < start)
+			.map((attr) => attr.range[1])
+	);
+	if (
+		previousEnd > start ||
+		text.slice(previousEnd, start).trim() ||
+		!/^this\s*=\s*["']?\{[\s(]*$/u.test(text.slice(start, expression.range[0])) ||
+		!/^[\s)]*\}["']?$/u.test(text.slice(expression.range[1], end))
+	) {
+		return null;
+	}
+	return [previousEnd, end];
+}
 
 /** Svelte allows this for `<svelte:component>`, but not for `<X>`. */
 function hasSnippetWithAttributeName(node: AST.SvelteElement): boolean {
@@ -112,12 +138,37 @@ function getMemberName(context: RuleContext, node: TSESTree.Expression): string 
 }
 
 function isDeclared(context: RuleContext, node: TSESTree.Identifier): boolean {
-	const definition = findVariable(context, node)?.defs[0];
-	return (
-		definition != null &&
-		// `declare const a` does not exist at runtime.
-		!(definition.type === 'Variable' && definition.parent.declare)
-	);
+	return Boolean(getVariable(context, node)?.defs.some(isRuntimeDefinition));
+}
+
+/** Gets the variable that both the expression and the tag name refer to. */
+function getVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
+	const variable = context.sourceCode.scopeManager.scopes
+		.flatMap((scope) => scope.references)
+		.find((reference) => (reference.identifier as TSESTree.Node) === node)?.resolved;
+	// `let:X` or `{@const X}` inside the component may shadow the variable.
+	return variable && variable === findVariable(context, node) ? variable : null;
+}
+
+/** Svelte removes types and ambient declarations, so they do not declare a variable for it. */
+function isRuntimeDefinition(definition: Definition): boolean {
+	switch (definition.type as string) {
+		case 'Parameter':
+			return true;
+		case 'Variable':
+			return !(definition.parent as TSESTree.VariableDeclaration).declare;
+		case 'ClassName':
+			return !(definition.node as TSESTree.ClassDeclaration).declare;
+		case 'FunctionName':
+			return definition.node.type !== 'TSDeclareFunction';
+		case 'ImportBinding':
+			return (
+				(definition.parent as TSESTree.ImportDeclaration).importKind !== 'type' &&
+				!(definition.node.type === 'ImportSpecifier' && definition.node.importKind === 'type')
+			);
+		default:
+			return false;
+	}
 }
 
 /**
@@ -125,7 +176,7 @@ function isDeclared(context: RuleContext, node: TSESTree.Identifier): boolean {
  * Svelte does not treat plain variables and imports as dynamic, so `<X>` throws if they are nullish.
  */
 function isDynamicOrComponent(context: RuleContext, node: TSESTree.Identifier): boolean {
-	const definition = findVariable(context, node)?.defs[0];
+	const definition = getVariable(context, node)?.defs.find(isRuntimeDefinition);
 	if (!definition) {
 		return false;
 	}
