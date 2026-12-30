@@ -59,8 +59,6 @@ export default createRule('no-navigation-without-resolve', {
 	create(context) {
 		const tsTools = getTypeScriptTools(context);
 
-		let resolveReferences: Set<TSESTree.Node> = new Set<TSESTree.Node>();
-
 		const ignoreGoto = context.options[0]?.ignoreGoto ?? false;
 		const ignorePushState = context.options[0]?.ignorePushState ?? false;
 		const ignoreReplaceState = context.options[0]?.ignoreReplaceState ?? false;
@@ -69,7 +67,6 @@ export default createRule('no-navigation-without-resolve', {
 		return {
 			Program() {
 				const referenceTracker = new ReferenceTracker(context.sourceCode.scopeManager.globalScope!);
-				resolveReferences = extractResolveReferences(referenceTracker, context);
 				const {
 					goto: gotoCalls,
 					pushState: pushStateCalls,
@@ -77,18 +74,12 @@ export default createRule('no-navigation-without-resolve', {
 				} = extractFunctionCallReferences(referenceTracker);
 				if (!ignoreGoto) {
 					for (const gotoCall of gotoCalls) {
-						checkGotoCall(context, gotoCall, resolveReferences, tsTools);
+						checkGotoCall(context, gotoCall, tsTools);
 					}
 				}
 				if (!ignorePushState) {
 					for (const pushStateCall of pushStateCalls) {
-						checkShallowNavigationCall(
-							context,
-							pushStateCall,
-							resolveReferences,
-							tsTools,
-							'pushStateWithoutResolve'
-						);
+						checkShallowNavigationCall(context, pushStateCall, tsTools, 'pushStateWithoutResolve');
 					}
 				}
 				if (!ignoreReplaceState) {
@@ -96,7 +87,6 @@ export default createRule('no-navigation-without-resolve', {
 						checkShallowNavigationCall(
 							context,
 							replaceStateCall,
-							resolveReferences,
 							tsTools,
 							'replaceStateWithoutResolve'
 						);
@@ -105,7 +95,7 @@ export default createRule('no-navigation-without-resolve', {
 			},
 			...(!ignoreLinks && {
 				SvelteShorthandAttribute(node) {
-					checkLinkAttribute(context, node, [node.value], resolveReferences, tsTools);
+					checkLinkAttribute(context, node, [node.value], tsTools);
 				},
 				SvelteAttribute(node) {
 					if (node.value.length > 0) {
@@ -117,7 +107,6 @@ export default createRule('no-navigation-without-resolve', {
 									part.type === 'SvelteMustacheTag' ? part.expression : part
 								)
 							),
-							resolveReferences,
 							tsTools
 						);
 					}
@@ -127,59 +116,136 @@ export default createRule('no-navigation-without-resolve', {
 	}
 });
 
-// Extract all references to the resolve() and asset() functions
+// Recognize the resolve() and asset() functions
 
-function addReadReferences(
+const URL_FUNCTIONS = ['resolve', 'asset'];
+
+/**
+ * Checks whether an expression is always `resolve` or `asset` from `$app/paths`, possibly through constants, e.g. `resolve`, `paths.asset`, or `r` after `const { resolve: r } = paths`. An expression that can also be something else (e.g. a reassigned variable, a ternary or a parameter with a default value) is not accepted.
+ */
+function isResolveFunction(
 	context: RuleContext,
-	set: Set<TSESTree.Node>,
-	identifier: TSESTree.Identifier
-): void {
-	const variable = findVariable(context, identifier);
+	node: TSESTree.Expression,
+	visited: ReadonlySet<Variable> = new Set()
+): boolean {
+	if (isTypeWrapper(node)) {
+		return isResolveFunction(context, node.expression, visited);
+	}
+	if (node.type === 'MemberExpression') {
+		return (
+			isResolveFunctionName(getPropertyName(node, getScope(context, node))) &&
+			isPathsNamespace(context, node.object)
+		);
+	}
+	const variable = findConstant(context, node, visited);
 	if (variable === null) {
-		return;
+		return false;
 	}
-	// The variable may hold another function after a reassignment.
-	if (variable.references.some((reference) => reference.isWrite() && !reference.init)) {
-		return;
+	const binding = variable.identifiers[0];
+	const { parent } = binding;
+	if (parent.type === 'ImportSpecifier') {
+		return (
+			isPathsImport(parent) &&
+			isResolveFunctionName(
+				parent.imported.type === 'Identifier' ? parent.imported.name : parent.imported.value
+			)
+		);
 	}
-	for (const reference of variable.references) {
-		if (reference.identifier.type === 'Identifier') set.add(reference.identifier);
+	// `const { resolve: r } = paths`
+	if (
+		parent.type === 'Property' &&
+		parent.value === binding &&
+		parent.parent.type === 'ObjectPattern' &&
+		parent.parent.parent.type === 'VariableDeclarator'
+	) {
+		const { init } = parent.parent.parent;
+		return (
+			init !== null &&
+			isResolveFunctionName(getPropertyName(parent, getScope(context, parent))) &&
+			isPathsNamespace(context, init)
+		);
 	}
+	return (
+		parent.type === 'VariableDeclarator' &&
+		parent.init !== null &&
+		isResolveFunction(context, parent.init, new Set([...visited, variable]))
+	);
 }
 
-function extractResolveReferences(
-	referenceTracker: ReferenceTracker,
-	context: RuleContext
-): Set<TSESTree.Node> {
-	const set = new Set<TSESTree.Node>();
-	for (const { node } of referenceTracker.iterateEsmReferences({
-		'$app/paths': {
-			[ReferenceTracker.ESM]: true,
-			asset: {
-				[ReferenceTracker.READ]: true
-			},
-			resolve: {
-				[ReferenceTracker.READ]: true
-			}
-		}
-	})) {
-		if (node.type === 'ImportSpecifier') {
-			addReadReferences(context, set, node.local);
-		} else if (node.type === 'MemberExpression') {
-			// `paths.resolve`, `paths.asset`, `paths['asset']`
-			set.add(node);
-		} else if (
-			// `const { resolve: r } = paths`
-			node.type === 'Property' &&
-			node.value.type === 'Identifier' &&
-			node.parent.type === 'ObjectPattern' &&
-			node.parent.parent.type === 'VariableDeclarator' &&
-			node.parent.parent.init?.type === 'Identifier'
-		) {
-			addReadReferences(context, set, node.value);
-		}
+/**
+ * Checks whether an expression is always the namespace object of `$app/paths`.
+ */
+function isPathsNamespace(
+	context: RuleContext,
+	node: TSESTree.Expression,
+	visited: ReadonlySet<Variable> = new Set()
+): boolean {
+	if (isTypeWrapper(node)) {
+		return isPathsNamespace(context, node.expression, visited);
 	}
-	return set;
+	const variable = findConstant(context, node, visited);
+	if (variable === null) {
+		return false;
+	}
+	const { parent } = variable.identifiers[0];
+	if (parent.type === 'ImportNamespaceSpecifier') {
+		return isPathsImport(parent);
+	}
+	return (
+		parent.type === 'VariableDeclarator' &&
+		parent.init !== null &&
+		isPathsNamespace(context, parent.init, new Set([...visited, variable]))
+	);
+}
+
+/**
+ * Finds the variable that an identifier refers to. Returns null if the variable can hold more than one value, or if it is in `visited` (its definition is cyclic).
+ */
+function findConstant(
+	context: RuleContext,
+	node: TSESTree.Expression,
+	visited: ReadonlySet<Variable>
+): Variable | null {
+	if (node.type !== 'Identifier') {
+		return null;
+	}
+	const variable = findVariable(context, node);
+	return variable !== null &&
+		// `$resolve` is the value of a store, not the variable itself.
+		variable.name === node.name &&
+		!visited.has(variable) &&
+		variable.defs.length === 1 &&
+		variable.references.every((reference) => reference.init === true || reference.isReadOnly()) &&
+		!isLegacyProp(variable)
+		? variable
+		: null;
+}
+
+/**
+ * Checks for `export let foo` and `let foo; export { foo }`, whose value can be set by the parent component.
+ */
+function isLegacyProp(variable: Variable): boolean {
+	const definition = variable.defs[0].parent;
+	return (
+		definition?.type === 'VariableDeclaration' &&
+		definition.kind !== 'const' &&
+		(definition.parent.type === 'ExportNamedDeclaration' ||
+			variable.references.some(
+				(reference) => reference.identifier.parent.type === 'ExportSpecifier'
+			))
+	);
+}
+
+function isPathsImport(
+	specifier: TSESTree.ImportSpecifier | TSESTree.ImportNamespaceSpecifier
+): boolean {
+	return (
+		specifier.parent.type === 'ImportDeclaration' && specifier.parent.source.value === '$app/paths'
+	);
+}
+
+function isResolveFunctionName(name: string | null): boolean {
+	return name !== null && URL_FUNCTIONS.includes(name);
 }
 
 // Extract all references to goto, pushState and replaceState
@@ -223,12 +289,11 @@ function extractFunctionCallReferences(referenceTracker: ReferenceTracker): {
 function checkGotoCall(
 	context: RuleContext,
 	call: TSESTree.CallExpression,
-	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null
 ): void {
 	if (
 		call.arguments.length > 0 &&
-		!isValueAllowed(context, [call.arguments[0]], resolveReferences, tsTools, {
+		!isValueAllowed(context, [call.arguments[0]], tsTools, {
 			allowEmpty:
 				call.arguments.length > 1 &&
 				expressionIsShallowOptions(new FindVariableContext(context), call.arguments[1])
@@ -241,13 +306,12 @@ function checkGotoCall(
 function checkShallowNavigationCall(
 	context: RuleContext,
 	call: TSESTree.CallExpression,
-	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null,
 	messageId: string
 ): void {
 	if (
 		call.arguments.length > 0 &&
-		!isValueAllowed(context, [call.arguments[0]], resolveReferences, tsTools, {
+		!isValueAllowed(context, [call.arguments[0]], tsTools, {
 			allowEmpty: true
 		})
 	) {
@@ -259,7 +323,6 @@ function checkLinkAttribute(
 	context: RuleContext,
 	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute,
 	value: UrlPart[],
-	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null
 ): void {
 	if (
@@ -269,7 +332,7 @@ function checkLinkAttribute(
 		attribute.parent.parent.name.name === 'a' &&
 		attribute.key.name === 'href' &&
 		!hasRelExternal(context, attribute.parent) &&
-		!isValueAllowed(context, value, resolveReferences, tsTools, {
+		!isValueAllowed(context, value, tsTools, {
 			allowAbsolute: true,
 			allowNullish: true
 		})
@@ -355,7 +418,6 @@ type UrlPart =
 function isValueAllowed(
 	context: RuleContext,
 	value: UrlPart[],
-	resolveReferences: Set<TSESTree.Node>,
 	tsTools: TSTools | null,
 	config: AllowedValueConfig
 ): boolean {
@@ -377,7 +439,7 @@ function isValueAllowed(
 			partStartsWith(first, '?') ||
 			partStartsWith(first, '#') ||
 			(config.allowAbsolute === true && partIsAbsoluteUrl(first)) ||
-			(partIsResolved(context, first, resolveReferences, allowNullish, tsTools) &&
+			(partIsResolved(context, first, allowNullish, tsTools) &&
 				// The suffix is checked with an empty `visited`, because it never refers back to the resolved value, but it can come from the same variable, e.g. `routes.home + routes.query`.
 				urlStartSatisfies(
 					context,
@@ -889,14 +951,10 @@ function expressionIsAllowedType(
 function partIsResolved(
 	context: RuleContext,
 	part: UrlPart,
-	resolveReferences: Set<TSESTree.Node>,
 	allowNullish: boolean,
 	tsTools: TSTools | null
 ): boolean {
-	if (
-		part.type === 'CallExpression' &&
-		expressionIsResolveFunction(new FindVariableContext(context), part.callee, resolveReferences)
-	) {
+	if (part.type === 'CallExpression' && isResolveFunction(context, part.callee)) {
 		return true;
 	}
 	if (part.type === 'TemplateElement') {
@@ -914,33 +972,6 @@ function partIsResolved(
 		variable.identifiers.length > 0 &&
 		expressionIsAllowedType(variable.identifiers[0], allowNullish, tsTools)
 	);
-}
-
-function expressionIsResolveFunction(
-	ctx: FindVariableContext,
-	node: TSESTree.Expression,
-	resolveReferences: Set<TSESTree.Node>
-): boolean {
-	if (resolveReferences.has(node)) {
-		return true;
-	}
-	if (node.type !== 'Identifier') {
-		return false;
-	}
-	// `const r = resolve;`
-	const variable = ctx.findVariable(node);
-	if (variable === null || variable.identifiers.length !== 1) {
-		return false;
-	}
-	const binding = variable.identifiers[0];
-	if (
-		binding.parent.type !== 'VariableDeclarator' ||
-		binding.parent.init === null ||
-		variable.references.some((reference) => reference.isWrite() && !reference.init)
-	) {
-		return false;
-	}
-	return expressionIsResolveFunction(ctx, binding.parent.init, resolveReferences);
 }
 
 function partIsEmpty(part: UrlPart): boolean {
