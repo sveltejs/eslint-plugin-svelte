@@ -39,21 +39,19 @@ This rule reports `on:` directives, which are deprecated in Svelte 5. Use event 
 
 The rule gives a suggestion that uses event attributes. Svelte does not allow mixing `on:` directives and event attributes on elements in one component, so the suggestion on an element changes every `on:` directive on elements in the file.
 
-Event attributes are not the same as `on:` directives, so check these before you apply the suggestion:
-
-- Svelte [delegates](https://svelte.dev/docs/svelte/basic-markup#Events-Event-delegation) common events such as `click` and `input`. The handler runs on the root of the app, after the listeners that actions, bindings and other libraries add to elements. `stopPropagation()` in such a listener also stops the handler, and events that do not bubble do not reach it.
-- `<svelte:element>` reads the handler when it renders, not when the event fires.
+Event attributes are not the same as `on:` directives, so check the handlers before you apply the suggestion. Svelte [delegates](https://svelte.dev/docs/svelte/basic-markup#Events-Event-delegation) common events such as `click` and `input`. The handler runs on the root of the app, after the listeners that actions and other libraries add to elements. `stopPropagation()` in such a listener also stops the handler, and events that do not bubble do not reach it.
 
 There is no suggestion for the elements of a file if one of them has one of these:
 
 - A forwarded event (`on:click` without a value).
-- A modifier other than `capture`.
+- A modifier other than `capture`. The handler has to do what the modifier does, for example call `event.preventDefault()`.
+- `capture` with an event that has no capture attribute in the types of Svelte, such as `on:mouseenter|capture`.
 - `touchstart` or `touchmove`, because their event attributes add passive listeners.
 - An event name that has no equivalent event attribute, such as `on:mycapture` or `on:htmx:afterSwap`. Use [`on`](https://svelte.dev/docs/svelte/svelte-events#on) from `svelte/events` for these and for the `passive` and `nonpassive` modifiers.
 - A spread attribute, or more than one handler for the same event.
-- A handler before a binding that uses the same event, such as `on:input={handler} bind:value`. The handler would run after the binding.
-- A delegated event on a custom element, such as `<color-picker on:change={handler}>`, because its events often do not bubble.
-- A handler on `<svelte:element>` that is not a function or a variable, such as `on:click={actions.click}`.
+- A binding that uses the same event, such as `<input on:input={handler} bind:value>`, because the handler could run on the other side of the binding.
+- A delegated event on a custom element, such as `<color-picker on:change={handler}>`, because events of custom elements often do not bubble.
+- `<svelte:element>`, unless `this` is a known HTML tag and the handler is a function in the same file. It reads an event attribute when it renders, not when the event fires.
 
 Component events have no suggestion either, because the child component has to accept a callback prop.
 

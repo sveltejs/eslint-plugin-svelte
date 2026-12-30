@@ -1,0 +1,88 @@
+- message: "`on:pick` is deprecated. Use the event attribute `onpick` instead."
+  line: 7
+  column: 15
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <svelte:options runes={true} />
+
+
+        <script>
+        	const handler = () => {};
+        </script>
+
+
+        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+
+        <color-picker onpick={handler} onopen={handler}
+        class="a"></color-picker>
+
+        <button onclick={handler}/>
+- message: "`on:pick` is deprecated. Use the event attribute `onpick` instead."
+  line: 8
+  column: 15
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <svelte:options runes={true} />
+
+
+        <script>
+        	const handler = () => {};
+        </script>
+
+
+        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+
+        <color-picker onpick={handler} onopen={handler}
+        class="a"></color-picker>
+
+        <button onclick={handler}/>
+- message: "`on:open` is deprecated. Use the event attribute `onopen` instead."
+  line: 8
+  column: 34
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <svelte:options runes={true} />
+
+
+        <script>
+        	const handler = () => {};
+        </script>
+
+
+        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+
+        <color-picker onpick={handler} onopen={handler}
+        class="a"></color-picker>
+
+        <button onclick={handler}/>
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 9
+  column: 9
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <svelte:options runes={true} />
+
+
+        <script>
+        	const handler = () => {};
+        </script>
+
+
+        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+
+        <color-picker onpick={handler} onopen={handler}
+        class="a"></color-picker>
+
+        <button onclick={handler}/>

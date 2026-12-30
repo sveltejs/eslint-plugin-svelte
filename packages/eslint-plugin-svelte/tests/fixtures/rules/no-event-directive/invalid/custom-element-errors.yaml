@@ -1,5 +1,5 @@
-- message: "`on:change` is deprecated. Use the event attribute `onchangecapture`
-    instead."
+- message: "`on:change|capture` is deprecated. Use the event attribute
+    `onchangecapture` instead."
   line: 5
   column: 15
   suggestions:

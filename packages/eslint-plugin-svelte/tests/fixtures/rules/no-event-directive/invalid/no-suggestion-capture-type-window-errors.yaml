@@ -1,0 +1,6 @@
+- message: "`on:beforeunload|capture` is deprecated. The types of Svelte do not
+    have the event attribute `onbeforeunloadcapture`, so use `on` from
+    `svelte/events` with `{ capture: true }` instead."
+  line: 5
+  column: 16
+  suggestions: null

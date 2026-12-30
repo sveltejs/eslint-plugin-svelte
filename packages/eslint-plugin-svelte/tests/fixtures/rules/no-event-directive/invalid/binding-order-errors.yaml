@@ -1,4 +1,4 @@
-- message: "`on:input` is deprecated. Use the event attribute `oninput` instead."
+- message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
   line: 7
   column: 19
   suggestions:
@@ -12,7 +12,7 @@
         	const log = () => console.log(value);
         </script>
 
-        <input bind:value oninput={log} />
+        <input bind:value onkeydown={log} />
         <input onfocus={log} bind:value />
         <div onclick={log} bind:this={element}></div>
 - message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
@@ -29,7 +29,7 @@
         	const log = () => console.log(value);
         </script>
 
-        <input bind:value oninput={log} />
+        <input bind:value onkeydown={log} />
         <input onfocus={log} bind:value />
         <div onclick={log} bind:this={element}></div>
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
@@ -46,6 +46,6 @@
         	const log = () => console.log(value);
         </script>
 
-        <input bind:value oninput={log} />
+        <input bind:value onkeydown={log} />
         <input onfocus={log} bind:value />
         <div onclick={log} bind:this={element}></div>

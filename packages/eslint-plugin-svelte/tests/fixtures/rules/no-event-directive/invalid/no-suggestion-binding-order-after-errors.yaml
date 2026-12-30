@@ -1,0 +1,4 @@
+- message: "`on:input` is deprecated. Use the event attribute `oninput` instead."
+  line: 6
+  column: 19
+  suggestions: null

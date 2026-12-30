@@ -1,0 +1,4 @@
+- message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
+  line: 6
+  column: 21
+  suggestions: null

@@ -1,0 +1,33 @@
+- message: "`on:submit|preventDefault|stopPropagation` is deprecated. Use the
+    event attribute `onsubmit` instead. The handler has to do what these
+    modifiers do: `preventDefault`, `stopPropagation`."
+  line: 5
+  column: 7
+  suggestions: null
+- message: "Forwarding events with `on:submit|preventDefault` is deprecated.
+    Accept a callback prop such as `onsubmit` and pass it on instead. The
+    handler has to do what these modifiers do: `preventDefault`."
+  line: 6
+  column: 7
+  suggestions: null
+- message: "`on:touchmove|preventDefault` is deprecated. The event attribute
+    `ontouchmove` adds a passive listener, in which `preventDefault()` does
+    nothing. If the handler needs it, use `on` from `svelte/events` with `{
+    passive: false }`. Otherwise use `ontouchmove`. The handler has to do what
+    these modifiers do: `preventDefault`."
+  line: 7
+  column: 6
+  suggestions: null
+- message: "`on:click|passive|once|self` is deprecated and has no equivalent event
+    attribute. Use `on` from `svelte/events` instead. The handler has to do what
+    these modifiers do: `self`."
+  line: 8
+  column: 6
+  suggestions: null
+- message: "`on:change|once` is deprecated. The event attribute `onchange` does
+    not receive events that do not bubble, which are common on custom elements.
+    Use `on` from `svelte/events` for them. Otherwise use `onchange`. The
+    handler has to do what these modifiers do: `once`."
+  line: 9
+  column: 15
+  suggestions: null

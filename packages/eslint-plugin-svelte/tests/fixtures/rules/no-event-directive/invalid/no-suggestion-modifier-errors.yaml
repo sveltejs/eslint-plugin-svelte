@@ -2,7 +2,9 @@
   line: 5
   column: 9
   suggestions: null
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click|preventDefault` is deprecated. Use the event attribute
+    `onclick` instead. The handler has to do what these modifiers do:
+    `preventDefault`."
   line: 6
   column: 9
   suggestions: null
@@ -21,7 +23,8 @@
         <button on:click={handler}>a</button>
         <button on:click|preventDefault={handler}>b</button>
         <svelte:window onkeydown={handler} on:keyup|once={handler} />
-- message: "`on:keyup` is deprecated. Use the event attribute `onkeyup` instead."
+- message: "`on:keyup|once` is deprecated. Use the event attribute `onkeyup`
+    instead. The handler has to do what these modifiers do: `once`."
   line: 7
   column: 37
   suggestions: null

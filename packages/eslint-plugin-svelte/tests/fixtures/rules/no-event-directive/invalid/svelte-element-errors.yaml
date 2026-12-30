@@ -1,5 +1,5 @@
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
-  line: 5
+  line: 7
   column: 33
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
@@ -7,14 +7,19 @@
       messageId: useAttributes
       output: >
         <script>
+        	export let link;
         	const handler = () => {};
+        	function onKeydown() {}
         </script>
 
 
         <svelte:element this={'button'} onclick={handler} onkeydown={() =>
         {}}>go</svelte:element>
+
+        <svelte:element this={link ? 'a' : 'button'}
+        onkeydown={onKeydown}>go</svelte:element>
 - message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
-  line: 5
+  line: 7
   column: 52
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
@@ -22,9 +27,34 @@
       messageId: useAttributes
       output: >
         <script>
+        	export let link;
         	const handler = () => {};
+        	function onKeydown() {}
         </script>
 
 
         <svelte:element this={'button'} onclick={handler} onkeydown={() =>
         {}}>go</svelte:element>
+
+        <svelte:element this={link ? 'a' : 'button'}
+        onkeydown={onKeydown}>go</svelte:element>
+- message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
+  line: 8
+  column: 46
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	export let link;
+        	const handler = () => {};
+        	function onKeydown() {}
+        </script>
+
+
+        <svelte:element this={'button'} onclick={handler} onkeydown={() =>
+        {}}>go</svelte:element>
+
+        <svelte:element this={link ? 'a' : 'button'}
+        onkeydown={onKeydown}>go</svelte:element>

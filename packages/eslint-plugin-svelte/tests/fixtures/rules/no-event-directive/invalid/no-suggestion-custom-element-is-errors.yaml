@@ -1,4 +1,6 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. The event attribute `onclick` does not
+    receive events that do not bubble, which are common on custom elements. Use
+    `on` from `svelte/events` for them. Otherwise use `onclick`."
   line: 5
   column: 24
   suggestions: null
