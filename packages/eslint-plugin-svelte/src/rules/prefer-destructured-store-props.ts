@@ -1,6 +1,9 @@
 import type { TSESTree } from '@typescript-eslint/types';
 import type { Scope } from '@typescript-eslint/scope-manager';
-import { getPropertyName } from '@eslint-community/eslint-utils';
+import {
+	getPropertyName,
+	findVariable as findVariableByName
+} from '@eslint-community/eslint-utils';
 import type { AST } from 'svelte-eslint-parser';
 import { keyword } from 'esutils';
 import type { SuggestionReportDescriptor } from '../types.js';
@@ -145,6 +148,14 @@ export default createRule('prefer-destructured-store-props', {
 			);
 		}
 
+		/** Checks whether a local variable hides the top-level variable with the given name at the given node. */
+		function isHiddenAt(name: string, node: StoreMemberExpression) {
+			// `{#each $foo.bar as { id }}` is in the range of the `{#each}` scope, but `id` is not defined at `$foo.bar`.
+			const scope = references.get(node.object)?.from;
+			const variable = scope && findVariableByName(scope, name);
+			return Boolean(variable && isLocalScope(variable.scope));
+		}
+
 		return {
 			SvelteScriptElement(node) {
 				inScriptElement = true;
@@ -205,7 +216,7 @@ export default createRule('prefer-destructured-store-props', {
 						!hasLocalVariable(node.property.name, node)
 					) {
 						for (const variable of new Set(findReactiveVariable(node.object, node.property.name))) {
-							if (hasLocalVariable(variable.name, node)) continue;
+							if (isHiddenAt(variable.name, node)) continue;
 							suggest.push({
 								messageId: 'fixUseVariable',
 								data: {
