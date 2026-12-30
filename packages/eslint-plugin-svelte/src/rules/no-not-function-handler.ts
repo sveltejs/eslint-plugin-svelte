@@ -2,7 +2,7 @@ import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
 import { EVENT_NAMES } from '../utils/events.js';
-import { FindVariableContext } from '../utils/ast-utils.js';
+import { FindVariableContext, findAttribute } from '../utils/ast-utils.js';
 
 const PHRASES = {
 	ObjectExpression: 'object',
@@ -53,13 +53,7 @@ export default createRule('no-not-function-handler', {
 				) {
 					return null;
 				}
-				const element = (def.parent as unknown as AST.SvelteConstTag).parent;
-				if (
-					element?.type === 'SvelteElement' &&
-					element.startTag.range[0] <= node.range[0] &&
-					node.range[1] <= element.startTag.range[1]
-				) {
-					// `{@const}` in the children is not in scope in the attributes of the element.
+				if (!isConstTagInScope(def.parent as unknown as AST.SvelteConstTag, node)) {
 					return null;
 				}
 				const { parent } = def.name;
@@ -124,3 +118,24 @@ export default createRule('no-not-function-handler', {
 		};
 	}
 });
+
+/**
+ * Checks whether a `{@const}` can be used at the node.
+ * One in the children of an element is not in scope in the attributes of the element.
+ * One in the children of a component is not in scope in the named slots and the snippets next to it.
+ */
+function isConstTagInScope(constTag: AST.SvelteConstTag, node: TSESTree.Node): boolean {
+	const element = constTag.parent;
+	if (element?.type !== 'SvelteElement') {
+		return true;
+	}
+	let child = node as TSESTree.Node | AST.SvelteNode;
+	while (child.parent && child.parent !== element) {
+		child = child.parent as TSESTree.Node | AST.SvelteNode;
+	}
+	return !(
+		child.type === 'SvelteStartTag' ||
+		child.type === 'SvelteSnippetBlock' ||
+		(child.type === 'SvelteElement' && findAttribute(child, 'slot'))
+	);
+}
