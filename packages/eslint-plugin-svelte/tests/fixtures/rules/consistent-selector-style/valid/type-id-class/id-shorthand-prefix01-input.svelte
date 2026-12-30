@@ -1,10 +1,11 @@
 <script>
-  const id = "link-one";
+  export let n;
+  const id = `link-${n}`;
 </script>
 
 <a {id}>Click me!</a>
 
-<a {id}>Click me again!</a>
+<a>Click me again!</a>
 
 <style>
   #link-one {

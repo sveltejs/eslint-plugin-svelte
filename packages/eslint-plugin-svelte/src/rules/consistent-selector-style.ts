@@ -1,4 +1,5 @@
 import type { AST } from 'svelte-eslint-parser';
+import type { TSESTree } from '@typescript-eslint/types';
 import type { AnyNode } from 'postcss';
 import type {
 	ClassName as SelectorClass,
@@ -92,6 +93,23 @@ export default createRule('consistent-selector-style', {
 			},
 			type: new Map()
 		};
+
+		/**
+		 * Adds an element whose class or ID is set by an expression
+		 */
+		function addDynamicSelection(
+			target: Selections,
+			expression: TSESTree.Expression,
+			element: AST.SvelteHTMLElement
+		): void {
+			const prefix = extractExpressionPrefixLiteral(context, expression);
+			const suffix = extractExpressionSuffixLiteral(context, expression);
+			if (prefix === null && suffix === null) {
+				target.universalSelector = true;
+			} else {
+				addToArrayMap(target.affixes, [prefix, suffix], element);
+			}
+		}
 
 		/**
 		 * Checks selectors in a given PostCSS node
@@ -230,13 +248,7 @@ export default createRule('consistent-selector-style', {
 						addToArrayMap(selections.class.exact, className, node);
 					}
 					if (attribute.type === 'SvelteShorthandAttribute' && attribute.key.name === 'id') {
-						const prefix = extractExpressionPrefixLiteral(context, attribute.value);
-						const suffix = extractExpressionSuffixLiteral(context, attribute.value);
-						if (prefix === null && suffix === null) {
-							selections.id.universalSelector = true;
-						} else {
-							addToArrayMap(selections.id.affixes, [prefix, suffix], node);
-						}
+						addDynamicSelection(selections.id, attribute.value, node);
 						continue;
 					}
 					if (attribute.type !== 'SvelteAttribute') {
@@ -244,25 +256,13 @@ export default createRule('consistent-selector-style', {
 					}
 					for (const value of attribute.value) {
 						if (attribute.key.name === 'class' && value.type === 'SvelteMustacheTag') {
-							const prefix = extractExpressionPrefixLiteral(context, value.expression);
-							const suffix = extractExpressionSuffixLiteral(context, value.expression);
-							if (prefix === null && suffix === null) {
-								selections.class.universalSelector = true;
-							} else {
-								addToArrayMap(selections.class.affixes, [prefix, suffix], node);
-							}
+							addDynamicSelection(selections.class, value.expression, node);
 						}
 						if (attribute.key.name === 'id') {
 							if (value.type === 'SvelteLiteral') {
 								addToArrayMap(selections.id.exact, value.value, node);
 							} else if (value.type === 'SvelteMustacheTag') {
-								const prefix = extractExpressionPrefixLiteral(context, value.expression);
-								const suffix = extractExpressionSuffixLiteral(context, value.expression);
-								if (prefix === null && suffix === null) {
-									selections.id.universalSelector = true;
-								} else {
-									addToArrayMap(selections.id.affixes, [prefix, suffix], node);
-								}
+								addDynamicSelection(selections.id, value.expression, node);
 							}
 						}
 					}
