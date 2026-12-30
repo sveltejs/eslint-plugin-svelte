@@ -6,8 +6,8 @@ import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import { findAttribute, getStaticAttributeValue } from '../utils/ast-utils.js';
 
-// The `class` attribute accepts objects and arrays since Svelte 5.16.0.
-const shouldRun = semver.satisfies(SVELTE_VERSION, '>=5.16.0');
+// The `class` attribute accepts objects and arrays since Svelte 5.16.0, and on custom elements since 5.16.3.
+const shouldRun = semver.satisfies(SVELTE_VERSION, '>=5.16.3');
 
 type Conversion = {
 	fix: (fixer: Rule.RuleFixer) => IterableIterator<Rule.Fix>;
@@ -57,7 +57,9 @@ export default createRule('no-class-directive', {
 							attr.key.name !== 'class' &&
 							attr.key.name.toLowerCase() === 'class')
 				) ||
-				directives.some(hasComment)
+				directives.some(hasComment) ||
+				// All conditions would wait for it, and it would run again when one of them changes.
+				directives.some(hasAwait)
 			) {
 				return null;
 			}
@@ -70,11 +72,15 @@ export default createRule('no-class-directive', {
 					fix: (fixer) => replace(fixer, directives[0], object)
 				};
 			}
-			if (classAttribute.boolean || hasComment(classAttribute)) {
+			if (classAttribute.boolean || hasComment(classAttribute) || hasAwait(classAttribute)) {
 				return null;
 			}
 
 			const { value } = classAttribute;
+			// The directive removes the static class if its condition is falsy.
+			if (getWholeClassNames(value).some((name) => names.includes(name))) {
+				return null;
+			}
 			const staticClass = getStaticAttributeValue(classAttribute);
 			if (staticClass != null) {
 				// Escapes are not worth handling.
@@ -82,12 +88,6 @@ export default createRule('no-class-directive', {
 					return null;
 				}
 				const classNames = staticClass.split(/[\t\n\f\r ]+/u).filter(Boolean);
-				// The directive removes the static class if its condition is falsy.
-				// Svelte also reads `\v`, `\u00a0` and `\ufeff` as spaces here.
-				const removableNames = staticClass.split(/[\t\n\v\f\r \u00a0\ufeff]+/u);
-				if (names.some((name) => removableNames.includes(name))) {
-					return null;
-				}
 				const text = classNames.length ? `['${classNames.join(' ')}', ${object}]` : object;
 				return {
 					messageId: 'useClassAttribute',
@@ -134,6 +134,14 @@ export default createRule('no-class-directive', {
 					!/^[\s)]*\}/u.test(text.slice(end, node.range[1]))
 				);
 			}
+		}
+
+		function hasAwait(node: AST.SvelteAttribute | AST.SvelteClassDirective): boolean {
+			return getExpressions(node).some((expression) =>
+				sourceCode
+					.getTokens(expression as never)
+					.some((token) => token.value === 'await' && token.type !== 'String')
+			);
 		}
 
 		function getExpressions(
@@ -208,6 +216,17 @@ export default createRule('no-class-directive', {
 		};
 	}
 });
+
+/** Get the class names in the text of the attribute, without parts of names such as `size-` in `size-{size}`. */
+function getWholeClassNames(value: AST.SvelteAttribute['value']): string[] {
+	return (
+		value
+			.map((part) => (part.type === 'SvelteLiteral' ? part.value : '{}'))
+			.join('')
+			// Svelte also reads `\v`, `\u00a0` and `\ufeff` as spaces when it removes a class.
+			.split(/[\t\n\v\f\r \u00a0\ufeff]+/u)
+	);
+}
 
 /** Checks whether the syntax of the expression shows that its value is never nullish. */
 function isNonNullish(node: TSESTree.Expression): boolean {

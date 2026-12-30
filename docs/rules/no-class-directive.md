@@ -14,7 +14,7 @@ description: 'disallow `class:` directives in favor of the `class` attribute'
 
 ## :book: Rule Details
 
-This rule reports `class:` directives, which are deprecated since Svelte 5.62. Since Svelte 5.16, the `class` attribute accepts objects and arrays, so it can do the same thing. The rule does nothing on Svelte versions before 5.16.
+This rule reports `class:` directives, which are deprecated since Svelte 5.62. Since Svelte 5.16.3, the `class` attribute accepts objects and arrays, so it can do the same thing. The rule does nothing on Svelte versions before 5.16.3.
 
 It reports once per element, because all directives on an element are replaced together.
 
@@ -40,9 +40,13 @@ The rule gives a suggestion, not an auto-fix, because the `class` attribute diff
 - A `class:` directive also removes a class that comes from the `class` attribute when its condition is falsy. An object in `class` does not always do this. Check it if `class` has an expression.
 - A `class:` directive only adds and removes its own class. An object in `class` can replace the whole class list when it changes. Check it if other code adds classes to the element, for example with `classList`.
 
-The rule only reports, without a suggestion, if `class` already has the same class name, or if the element has spread attributes, an action or an attachment.
+The rule only reports, without a suggestion, if `class` already has the same class name, or if the element has spread attributes, an action, an attachment or `await` in its class.
 
-This rule is the opposite of [svelte/prefer-class-directive](./prefer-class-directive.md). Do not enable both.
+This rule is the opposite of [svelte/prefer-class-directive](./prefer-class-directive.md). Do not enable both. The `all` config enables every rule, so turn one of them off if you use it:
+
+```js
+export default [...svelte.configs.all, { rules: { 'svelte/prefer-class-directive': 'off' } }];
+```
 
 ## :wrench: Options
 
