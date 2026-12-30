@@ -13,8 +13,9 @@
 	$effect(() => {
 		names = data.names;
 	});
-	const total = $derived(rows.filter((row) => row.active).length);
+	const active = $derived(rows.filter((row) => row.active));
 	const { length } = names;
 </script>
 
-<Child {total} count={items.length} {length} />
+<Child total={active.length} many={items.length > 1} />
+<p>{items.length} {length}</p>

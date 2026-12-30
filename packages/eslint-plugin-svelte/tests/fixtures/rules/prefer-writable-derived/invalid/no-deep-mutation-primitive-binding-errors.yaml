@@ -10,9 +10,9 @@
         	const { data } = $props();
         	let visible = $derived(data.rows.length > 0);
         	;
-        	let title = $state(data.title.trim());
+        	let title = $state(String(data.title).trim());
         	$effect(() => {
-        		title = data.title.trim();
+        		title = String(data.title).trim();
         	});
         	let width = $state(data.width && data.width * 2);
         	$effect(() => {
@@ -22,7 +22,7 @@
 
         <input type="checkbox" bind:checked={visible} />
         <input bind:value={title} />
-        <svelte:window bind:innerWidth={width} />
+        <textarea bind:value={width}></textarea>
         <Child {visible} {title} {width} />
 - message: Prefer using writable $derived instead of $state and $effect
   line: 8
@@ -38,7 +38,7 @@
         	$effect(() => {
         		visible = data.rows.length > 0;
         	});
-        	let title = $derived(data.title.trim());
+        	let title = $derived(String(data.title).trim());
         	;
         	let width = $state(data.width && data.width * 2);
         	$effect(() => {
@@ -48,7 +48,7 @@
 
         <input type="checkbox" bind:checked={visible} />
         <input bind:value={title} />
-        <svelte:window bind:innerWidth={width} />
+        <textarea bind:value={width}></textarea>
         <Child {visible} {title} {width} />
 - message: Prefer using writable $derived instead of $state and $effect
   line: 12
@@ -64,9 +64,9 @@
         	$effect(() => {
         		visible = data.rows.length > 0;
         	});
-        	let title = $state(data.title.trim());
+        	let title = $state(String(data.title).trim());
         	$effect(() => {
-        		title = data.title.trim();
+        		title = String(data.title).trim();
         	});
         	let width = $derived(data.width && data.width * 2);
         	;
@@ -74,5 +74,5 @@
 
         <input type="checkbox" bind:checked={visible} />
         <input bind:value={title} />
-        <svelte:window bind:innerWidth={width} />
+        <textarea bind:value={width}></textarea>
         <Child {visible} {title} {width} />

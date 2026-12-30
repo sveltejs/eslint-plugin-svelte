@@ -5,9 +5,9 @@
 	$effect(() => {
 		visible = data.rows.length > 0;
 	});
-	let title = $state(data.title.trim());
+	let title = $state(String(data.title).trim());
 	$effect(() => {
-		title = data.title.trim();
+		title = String(data.title).trim();
 	});
 	let width = $state(data.width && data.width * 2);
 	$effect(() => {
@@ -17,5 +17,5 @@
 
 <input type="checkbox" bind:checked={visible} />
 <input bind:value={title} />
-<svelte:window bind:innerWidth={width} />
+<textarea bind:value={width}></textarea>
 <Child {visible} {title} {width} />
