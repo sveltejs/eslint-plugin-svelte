@@ -28,6 +28,9 @@ ${script}
 
 describe('no-navigation-without-resolve without type information', () => {
 	const valid = [
+		"goto(resolve<'/a'>('/a'));",
+		"goto((resolve<'/a'>)('/a'));",
+		"goto((resolve as typeof resolve)('/a'));",
 		'function go(href: ResolvedPathname) { goto(href + "?tab=1"); goto(`${href}#top`); }',
 		'const href: ResolvedPathname = get(); goto(href + "?tab=1");',
 		'let { a = resolve("/home") }: { a?: ResolvedPathname } = $props(); goto(a); goto(a + "?b");',

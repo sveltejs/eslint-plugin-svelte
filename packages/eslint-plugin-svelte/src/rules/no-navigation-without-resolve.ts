@@ -1,5 +1,5 @@
 import type { TSESTree } from '@typescript-eslint/types';
-import type { Variable } from '@typescript-eslint/scope-manager';
+import type { Reference, Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import type * as TS from 'typescript';
 import {
@@ -11,7 +11,7 @@ import {
 } from '@eslint-community/eslint-utils';
 import semver from 'semver';
 import { createRule } from '../utils/index.js';
-import { findVariable, getScope } from '../utils/ast-utils.js';
+import { findVariable as findVariableByPosition, getScope } from '../utils/ast-utils.js';
 import {
 	getDeclaredSvelteKitVersionRange,
 	getInstalledSvelteKitVersion,
@@ -394,6 +394,39 @@ function containsNode(pattern: TSESTree.Node, target: TSESTree.Node): boolean {
 /** The innermost scope that contains `node`. */
 function scopeOf(context: RuleContext, node: TSESTree.Node) {
 	return getInnermostScope(getScope(context, node), node);
+}
+
+const referencedVariables = new WeakMap<object, Map<unknown, Variable | null>>();
+
+/**
+ * The variable that the scope analysis resolved `node` to. The position is not enough: in
+ * `{#each [url] as url}`, the first `url` is not the item.
+ */
+function findVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
+	const { scopeManager } = context.sourceCode;
+	let variables = referencedVariables.get(scopeManager);
+	if (!variables) {
+		variables = new Map();
+		for (const scope of scopeManager.scopes) {
+			for (const reference of scope.references) {
+				variables.set(reference.identifier, reference.resolved);
+			}
+		}
+		referencedVariables.set(scopeManager, variables);
+	}
+	const variable = variables.get(node);
+	// `$store` may not be resolved.
+	return variable === undefined || (variable === null && node.name.startsWith('$'))
+		? findVariableByPosition(context, node)
+		: variable;
+}
+
+/**
+ * Whether svelte-eslint-parser added the reference to an exported variable, because it may be a
+ * prop. It is not a use in the code.
+ */
+function isExportReference(reference: Reference): boolean {
+	return (reference as Reference & { sveltePropReference?: true }).sveltePropReference === true;
 }
 
 function arrayIndex(key: string): number | null {
@@ -850,6 +883,8 @@ class UrlEvaluator {
 		}
 		for (const ref of variable.references) {
 			if (ref.init || !ref.isWrite()) continue;
+			// Only `let foo; export { foo }` can be set by the parent component.
+			if (declaration.kind === 'const' && isExportReference(ref)) continue;
 			const parent = ref.identifier.parent;
 			if (
 				parent?.type === 'AssignmentExpression' &&
@@ -1449,7 +1484,8 @@ class UrlEvaluator {
 	 * If `node` is one of `names` from `$app/paths` (as a named or a namespace import),
 	 * returns its name.
 	 */
-	private pathsMember(node: TSESTree.Node, names: string[]): string | null {
+	private pathsMember(expression: TSESTree.Expression, names: string[]): string | null {
+		const node = unwrapTypeScript(expression);
 		if (node.type === 'Identifier') {
 			const variable = findVariable(this.context, node);
 			const info = variable && getImportInfo(variable);
@@ -1884,7 +1920,7 @@ function isMutated(
 	if (visited.has(variable)) return false;
 	visited.add(variable);
 	return variable.references.some((ref) => {
-		if (ref.init || (ref.isWrite() && !ref.isRead())) return false;
+		if (ref.init || (ref.isWrite() && !ref.isRead()) || isExportReference(ref)) return false;
 		let node: TSESTree.Node = ref.identifier;
 		let parent = node.parent as TSESTree.Node | undefined;
 		let member = false;
@@ -2075,7 +2111,7 @@ function escapes(
 			const assignment = parent as TSESTree.AssignmentExpression;
 			if (assignment.right !== node) return false;
 			if (assignment.left.type !== 'Identifier') return true;
-			const target = findVariableInScope(scopeOf(context, assignment.left), assignment.left);
+			const target = findVariable(context, assignment.left);
 			return target === null || isMutated(mutation, target, holds, visited);
 		}
 		// `const y = x` / `const { a } = x`: changed only if `y` / `a` is changed.
@@ -2095,6 +2131,7 @@ function escapes(
 		}
 		// Reading it: `a + x`, `` `${x}` ``, `if (x)`, `{x}`, `{#each x as y}`...
 		// The keys of `for (const key in x)` are strings.
+		// `export { x }` is the same as `export const x`.
 		case 'BinaryExpression':
 		case 'TemplateLiteral':
 		case 'ExpressionStatement':
@@ -2108,6 +2145,7 @@ function escapes(
 		case 'SvelteIfBlock':
 		case 'SvelteElseBlock':
 		case 'SvelteKeyBlock':
+		case 'ExportSpecifier':
 			return false;
 		// `[...x]` / `{ ...x }` copies the elements, which are still shared.
 		case 'SpreadElement':
@@ -2189,7 +2227,7 @@ function isGlobal(context: RuleContext, node: TSESTree.Node, names: string[]): b
 	} else if (target.type !== 'Identifier' || !names.includes(target.name)) {
 		return false;
 	}
-	const variable = findVariableInScope(scopeOf(context, target), target.name);
+	const variable = findVariable(context, target);
 	return variable === null || variable.defs.length === 0;
 }
 
@@ -2256,7 +2294,8 @@ function unwrapTypeScript(node: TSESTree.Expression): TSESTree.Expression {
 		current.type === 'TSAsExpression' ||
 		current.type === 'TSSatisfiesExpression' ||
 		current.type === 'TSNonNullExpression' ||
-		current.type === 'TSTypeAssertion'
+		current.type === 'TSTypeAssertion' ||
+		current.type === 'TSInstantiationExpression'
 	) {
 		current = current.expression;
 	}
