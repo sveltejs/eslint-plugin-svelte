@@ -37,6 +37,7 @@ export default createRule('no-legacy-slots', {
 		const slotElements: AST.SvelteElement[] = [];
 		const styleElements: AST.SvelteStyleElement[] = [];
 		const slotAttributes: { element: AST.SvelteElement; attribute: AST.SvelteAttribute }[] = [];
+		const groupBindings: AST.SvelteBindingDirective[] = [];
 		let isCustomElement = isCustomElementByConfig(context);
 
 		/** Prepares the suggestion that wraps the slotted element in a snippet. */
@@ -66,6 +67,7 @@ export default createRule('no-legacy-slots', {
 				hasConstTag(component) ||
 				component.children.some((child) => child.type === 'SvelteDeclarationTag') ||
 				usesSiblingSnippetName(component, node) ||
+				hasGroupBindingToLet(node, letDirectives) ||
 				// Svelte allows only slotted elements next to `slot="default"`.
 				component.children.some(
 					(child) => child.type === 'SvelteElement' && getSlotName(child) === 'default'
@@ -165,6 +167,26 @@ export default createRule('no-legacy-slots', {
 			);
 		}
 
+		/**
+		 * Checks for `bind:group={item.value}` where `item` comes from `let:`.
+		 * Svelte does not allow it with snippet parameters.
+		 */
+		function hasGroupBindingToLet(
+			node: AST.SvelteElement,
+			letDirectives: AST.SvelteLetDirective[]
+		): boolean {
+			const roots = groupBindings
+				.filter((directive) => isInRange(directive.range, node.range))
+				.map((directive) => getRootObject(directive.expression));
+			return getReferences(node).some(
+				(reference) =>
+					roots.includes(reference.identifier as TSESTree.Identifier) &&
+					reference.resolved?.defs.some((definition) =>
+						letDirectives.some((directive) => isInRange(definition.name.range, directive.range))
+					)
+			);
+		}
+
 		/** Takes the attribute out of the start tag without joining the text around it. */
 		function removeAttribute(
 			fixer: Rule.RuleFixer,
@@ -198,6 +220,11 @@ export default createRule('no-legacy-slots', {
 		return {
 			SvelteStyleElement(node) {
 				styleElements.push(node);
+			},
+			SvelteDirective(node) {
+				if (node.kind === 'Binding' && node.key.name.name === 'group') {
+					groupBindings.push(node);
+				}
 			},
 			SvelteElement(node) {
 				if (isSpecial(node, 'svelte:options') && findAttribute(node, 'customElement')) {
@@ -244,15 +271,12 @@ export default createRule('no-legacy-slots', {
 				if (isCustomElement) {
 					return;
 				}
-				for (const { references } of sourceCode.scopeManager.scopes) {
-					for (const { identifier, resolved } of references) {
-						if (identifier.name === '$$slots' && !resolved?.defs.length) {
-							context.report({
-								node: identifier as TSESTree.Identifier,
-								messageId: 'slotsVariable'
-							});
-						}
-					}
+				const slotsVariable = sourceCode.scopeManager.globalScope?.set.get('$$slots');
+				for (const { identifier } of slotsVariable?.references ?? []) {
+					context.report({
+						node: identifier as TSESTree.Identifier,
+						messageId: 'slotsVariable'
+					});
 				}
 				for (const node of slotElements) {
 					context.report({ node: node.startTag, messageId: 'slotElement' });
@@ -295,6 +319,23 @@ function getLetDirectives(node: AST.SvelteElement): AST.SvelteLetDirective[] {
 	return node.startTag.attributes.filter(
 		(attr): attr is AST.SvelteLetDirective => attr.type === 'SvelteDirective' && attr.kind === 'Let'
 	);
+}
+
+/** Gets `a` of `a.b.c`. Svelte ignores the TypeScript syntax in between. */
+function getRootObject(
+	node: AST.SvelteBindingDirective['expression']
+): AST.SvelteBindingDirective['expression'] {
+	switch (node?.type) {
+		case 'MemberExpression':
+			return getRootObject(node.object);
+		case 'TSNonNullExpression':
+		case 'TSAsExpression':
+		case 'TSSatisfiesExpression':
+		case 'TSTypeAssertion':
+			return getRootObject(node.expression);
+		default:
+			return node;
+	}
 }
 
 function isImplicitlyClosed(node: AST.SvelteElement): boolean {

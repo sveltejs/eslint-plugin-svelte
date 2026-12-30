@@ -1,0 +1,100 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 7
+  column: 5
+  suggestions:
+    - desc: Use `{#snippet outer(...)}`. The component also receives it as the prop
+        `outer`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Survey from './Survey.svelte';
+        	let answers = {};
+        </script>
+
+
+        <Survey>
+        	{#snippet outer({ form })}<p><input type="radio" value="yes" bind:group={answers[form.name]} /></p>{/snippet}
+        	<p slot="each" let:form>
+        		{#each form.items as item}<input type="checkbox" value="yes" bind:group={item.answers} />{/each}
+        	</p>
+        	<p slot="shadow" let:form>
+        		{#each form as form}<input type="checkbox" value="yes" bind:group={form.answers} />{/each}
+        	</p>
+        	<p slot="value" let:form><input bind:value={form.answer} /></p>
+        </Survey>
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 8
+  column: 5
+  suggestions:
+    - desc: Use `{#snippet each(...)}`. The component also receives it as the prop
+        `each`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Survey from './Survey.svelte';
+        	let answers = {};
+        </script>
+
+
+        <Survey>
+        	<p slot="outer" let:form><input type="radio" value="yes" bind:group={answers[form.name]} /></p>
+        	{#snippet each({ form })}<p>
+        		{#each form.items as item}<input type="checkbox" value="yes" bind:group={item.answers} />{/each}
+        	</p>{/snippet}
+        	<p slot="shadow" let:form>
+        		{#each form as form}<input type="checkbox" value="yes" bind:group={form.answers} />{/each}
+        	</p>
+        	<p slot="value" let:form><input bind:value={form.answer} /></p>
+        </Survey>
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 11
+  column: 5
+  suggestions:
+    - desc: Use `{#snippet shadow(...)}`. The component also receives it as the prop
+        `shadow`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Survey from './Survey.svelte';
+        	let answers = {};
+        </script>
+
+
+        <Survey>
+        	<p slot="outer" let:form><input type="radio" value="yes" bind:group={answers[form.name]} /></p>
+        	<p slot="each" let:form>
+        		{#each form.items as item}<input type="checkbox" value="yes" bind:group={item.answers} />{/each}
+        	</p>
+        	{#snippet shadow({ form })}<p>
+        		{#each form as form}<input type="checkbox" value="yes" bind:group={form.answers} />{/each}
+        	</p>{/snippet}
+        	<p slot="value" let:form><input bind:value={form.answer} /></p>
+        </Survey>
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 14
+  column: 5
+  suggestions:
+    - desc: Use `{#snippet value(...)}`. The component also receives it as the prop
+        `value`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Survey from './Survey.svelte';
+        	let answers = {};
+        </script>
+
+
+        <Survey>
+        	<p slot="outer" let:form><input type="radio" value="yes" bind:group={answers[form.name]} /></p>
+        	<p slot="each" let:form>
+        		{#each form.items as item}<input type="checkbox" value="yes" bind:group={item.answers} />{/each}
+        	</p>
+        	<p slot="shadow" let:form>
+        		{#each form as form}<input type="checkbox" value="yes" bind:group={form.answers} />{/each}
+        	</p>
+        	{#snippet value({ form })}<p><input bind:value={form.answer} /></p>{/snippet}
+        </Survey>
