@@ -20,7 +20,7 @@ Svelte 5 changed warning codes to snake_case, such as `a11y_autofocus`. In runes
 
 The auto-fix replaces each legacy code with the new code. Most codes only need their hyphens replaced with underscores, but some were renamed (for example, `empty-block` became `block_empty`).
 
-This rule only runs on Svelte 5. In runes mode, Svelte reads the codes after the first one that is not followed by a comma as prose, so this rule does not report them.
+This rule only runs on Svelte 5. Like the compiler, it only reports a legacy code when the code it maps to is a Svelte 5 warning code, so hyphenated words such as `built-in` are not reported. In runes mode, Svelte reads the codes after the first one that is not followed by a comma as prose, so this rule does not report them.
 
 <!--eslint-skip-->
 
