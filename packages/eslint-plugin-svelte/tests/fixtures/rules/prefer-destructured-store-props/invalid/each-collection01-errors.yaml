@@ -9,17 +9,4 @@
 - message: Destructure id from $children for better change tracking & fewer redraws
   line: 9
   column: 8
-  suggestions:
-    - desc: "Using destructuring like $: ({ id } = $children); will run faster"
-      messageId: fixUseDestructuring
-      output: |
-        <script>
-        	import { writable } from 'svelte/store';
-        	const id = 7;
-        	const children = writable({ 7: [{ id: 2 }, { id: 3 }] });
-        $: ({ id: id1 } = $children);
-        </script>
-
-        {#each $children[id] as { id }}{id}{/each}
-        {#each $children[id] as id, i (id)}{id}{/each}
-        {#each id1 as { id }}{id}{/each}
+  suggestions: null

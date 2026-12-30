@@ -1,9 +1,6 @@
 import type { TSESTree } from '@typescript-eslint/types';
 import type { Scope } from '@typescript-eslint/scope-manager';
-import {
-	getPropertyName,
-	findVariable as findVariableByName
-} from '@eslint-community/eslint-utils';
+import { getPropertyName } from '@eslint-community/eslint-utils';
 import type { AST } from 'svelte-eslint-parser';
 import { keyword } from 'esutils';
 import type { SuggestionReportDescriptor } from '../types.js';
@@ -137,54 +134,14 @@ export default createRule('prefer-destructured-store-props', {
 			return moduleScope?.set.has(name) || false;
 		}
 
-		/** Checks whether the given name refers to a local variable (e.g. an `{#each}` item) at the given store access. */
-		function hasLocalVariableAt(name: string, node: StoreMemberExpression) {
-			// `{#each $foo.bar as { id }}` is in the range of the `{#each}` scope, but `id` is not defined at `$foo.bar`.
-			const scope = references.get(node.object)?.from;
-			const variable = scope && findVariableByName(scope, name);
-			return Boolean(variable && isLocalScope(variable.scope));
-		}
-
-		/**
-		 * Checks whether the access only runs if a check of the store value passes, e.g. `$foo && $foo.bar`.
-		 * Destructuring would run without the check, and it throws if the store value is nullish.
-		 */
-		function isGuarded(node: StoreMemberExpression): boolean {
-			const checks: (TSESTree.Node | AST.SvelteNode)[] = [];
-			let child: TSESTree.Node | AST.SvelteNode = node;
-			let parent = node.parent as TSESTree.Node | AST.SvelteNode | null;
-			while (parent) {
-				if (parent.type === 'LogicalExpression' && parent.right === child) {
-					checks.push(parent.left);
-				} else if (
-					(parent.type === 'ConditionalExpression' || parent.type === 'IfStatement') &&
-					parent.test !== child
-				) {
-					checks.push(parent.test);
-				} else if (
-					(parent.type === 'SvelteIfBlock' ||
-						// The body does not run if the list is empty, e.g. `{#each $foo?.items ?? [] as item}`.
-						parent.type === 'SvelteEachBlock' ||
-						parent.type === 'SvelteAwaitBlock') &&
-					parent.expression !== child
-				) {
-					checks.push(parent.expression);
-				}
-				child = parent;
-				parent = parent.parent as TSESTree.Node | AST.SvelteNode | null;
-			}
-			if (!checks.length) return false;
-			return [...references.keys()].some(
-				(id) =>
-					id.type === 'Identifier' &&
-					id.name === node.object.name &&
-					// `$foo.a && $foo.b` already throws if `$foo` is nullish.
-					!(
-						id.parent.type === 'MemberExpression' &&
-						id.parent.object === id &&
-						!id.parent.optional
-					) &&
-					checks.some((check) => check.range[0] <= id.range[0] && id.range[1] <= check.range[1])
+		/** Checks whether a block or a function around the given node has a variable with the given name. */
+		function hasLocalVariable(name: string, node: StoreMemberExpression) {
+			return context.sourceCode.scopeManager.scopes.some(
+				(scope) =>
+					isLocalScope(scope) &&
+					scope.set.has(name) &&
+					scope.block.range[0] <= node.range[0] &&
+					node.range[1] <= scope.block.range[1]
 			);
 		}
 
@@ -244,14 +201,11 @@ export default createRule('prefer-destructured-store-props', {
 						// Avoid suggestions for:
 						//  dynamic accesses like {$foo[bar]}
 						!node.computed &&
-						//  method calls like {$foo.bar()}, because `bar` would lose `this`
-						!isCalled(node) &&
-						//  reads in event handlers, because a reactive variable is not updated right after a write to the store
-						(runes || !isInDeferredFunction(node))
+						//  names that a block also uses like {#each items as { bar }}{$foo.bar}{/each}
+						!hasLocalVariable(node.property.name, node)
 					) {
 						for (const variable of new Set(findReactiveVariable(node.object, node.property.name))) {
-							// The name may be shadowed at the node, e.g. by an `{#each}` item.
-							if (hasLocalVariableAt(variable.name, node)) continue;
+							if (hasLocalVariable(variable.name, node)) continue;
 							suggest.push({
 								messageId: 'fixUseVariable',
 								data: {
@@ -268,10 +222,7 @@ export default createRule('prefer-destructured-store-props', {
 							// Avoid suggestions for:
 							//  no <script> tag
 							//  no <script> ending
-							scriptEndTag &&
-							//  `$foo?.bar`, because destructuring throws if the store value is nullish
-							!node.optional &&
-							!isGuarded(node)
+							scriptEndTag
 						) {
 							suggest.push({
 								messageId: runes ? 'fixUseDerivedDestructuring' : 'fixUseDestructuring',
@@ -295,7 +246,7 @@ export default createRule('prefer-destructured-store-props', {
 									) {
 										varName = `${baseName}${++suffix}`;
 									}
-									while (hasTopLevelVariable(varName) || hasLocalVariableAt(varName, node)) {
+									while (hasTopLevelVariable(varName) || hasLocalVariable(varName, node)) {
 										varName = `${baseName}${++suffix}`;
 									}
 
@@ -374,39 +325,4 @@ function isWriteTarget(node: TSESTree.Node): boolean {
 /** Checks whether the scope is in a block or a function. */
 function isLocalScope(scope: Scope): boolean {
 	return scope.type !== 'module' && scope.type !== 'global';
-}
-
-/**
- * Checks whether the node is in a function that runs after rendering, e.g. an event handler.
- * Callbacks of calls, e.g. `items.map((item) => ...)`, usually run while rendering.
- */
-function isInDeferredFunction(node: TSESTree.Node): boolean {
-	for (let current: TSESTree.Node | undefined = node; current; current = current.parent) {
-		if (
-			(current.type === 'ArrowFunctionExpression' || current.type === 'FunctionExpression') &&
-			current.parent.type !== 'CallExpression'
-		) {
-			return true;
-		}
-	}
-	return false;
-}
-
-/** Checks whether the member is called as a method. */
-function isCalled(node: TSESTree.Node): boolean {
-	const { parent } = node;
-	switch (parent?.type) {
-		case 'CallExpression':
-			return parent.callee === node;
-		case 'TaggedTemplateExpression':
-			return parent.tag === node;
-		case 'TSAsExpression':
-		case 'TSTypeAssertion':
-		case 'TSNonNullExpression':
-		case 'TSSatisfiesExpression':
-		case 'ChainExpression':
-			return isCalled(parent);
-		default:
-			return false;
-	}
 }

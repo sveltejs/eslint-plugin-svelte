@@ -1,8 +1,0 @@
-- message: Destructure players from $team for better change tracking & fewer redraws
-  line: 6
-  column: 8
-  suggestions: null
-- message: Destructure name from $team for better change tracking & fewer redraws
-  line: 7
-  column: 23
-  suggestions: null

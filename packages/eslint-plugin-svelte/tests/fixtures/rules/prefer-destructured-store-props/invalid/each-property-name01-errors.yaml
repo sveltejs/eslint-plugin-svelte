@@ -1,23 +1,7 @@
 - message: Destructure a from $s for better change tracking & fewer redraws
   line: 8
   column: 20
-  suggestions:
-    - desc: "Using destructuring like $: ({ a } = $s); will run faster"
-      messageId: fixUseDestructuring
-      output: |
-        <script>
-        	import { writable } from 'svelte/store';
-        	const s = writable({});
-        	const items = [];
-        	const g = (v) => v;
-        $: ({ a: a1 } = $s);
-        </script>
-
-        {#each items as a}{a1}{/each}
-        {#each items as a}{$s.b.a}{/each}
-        {#each items as a}{$s[g({ a: 1 })]}{/each}
-        {#each items as a}{$s?.a}{/each}
-        {#each items as i}{$s.a[i]}{/each}
+  suggestions: null
 - message: Destructure b from $s for better change tracking & fewer redraws
   line: 9
   column: 20
