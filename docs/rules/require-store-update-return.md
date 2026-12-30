@@ -87,7 +87,7 @@ export function createCount() {
 }
 ```
 
-When type information is available, `update` calls on any value with a store type, such as a `Writable` prop or a store imported from another module, are checked as well.
+When type information is available, `update` calls on any value with a store type, such as a `Writable` prop or a store imported from another module, are checked as well. In that case, callbacks whose type allows returning `void` are not reported, such as with `Writable<void>` or a custom store whose `update` takes a callback that mutates the value.
 
 Only function expressions and arrow functions written directly as the argument of `update` are checked. Async functions and generator functions are not checked.
 

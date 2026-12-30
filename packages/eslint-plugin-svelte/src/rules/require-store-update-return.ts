@@ -5,6 +5,12 @@ import type { AST } from 'svelte-eslint-parser';
 import { getFunctionHeadLocation, getPropertyName } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
 import { findVariable, getParent } from '../utils/ast-utils.js';
+import type { TS, TypeScript } from '../utils/ts-utils/index.js';
+import {
+	getCallSignaturesOfType,
+	getTypeScriptTools,
+	isVoidType
+} from '../utils/ts-utils/index.js';
 import { createStoreChecker, extractStoreReferences } from './reference-helpers/svelte-store.js';
 
 type FunctionInfo = {
@@ -31,6 +37,7 @@ export default createRule('require-store-update-return', {
 	},
 	create(context) {
 		const sourceCode = context.sourceCode;
+		const tools = getTypeScriptTools(context);
 		const isStore = createStoreChecker(context);
 		/** Variables of the `update` function destructured from `writable()` */
 		const updateVariables = new Set<Variable>();
@@ -56,6 +63,39 @@ export default createRule('require-store-update-return', {
 		}
 
 		/**
+		 * Checks whether the given `update` function requires its updater to return a value.
+		 * With type information, this is only the case when the updater type is callable and does not
+		 * allow returning `void`, so `Writable<void>` and custom `update` methods that take a mutating
+		 * callback are skipped.
+		 */
+		function requiresReturnValue(callee: TSESTree.Expression): boolean {
+			if (!tools) {
+				return true;
+			}
+			const tsNode = tools.service.esTreeNodeToTSNodeMap.get(callee);
+			if (!tsNode) {
+				return false;
+			}
+			const checker = tools.service.program.getTypeChecker();
+			const updaterSignatures = getCallSignaturesOfType(checker.getTypeAtLocation(tsNode)).flatMap(
+				(signature) => {
+					const updater = signature.parameters[0];
+					return updater
+						? getCallSignaturesOfType(
+								checker.getApparentType(checker.getTypeOfSymbolAtLocation(updater, tsNode))
+							)
+						: [];
+				}
+			);
+			return (
+				updaterSignatures.length > 0 &&
+				updaterSignatures.every(
+					(signature) => !maybeVoidType(checker.getReturnTypeOfSignature(signature), tools.ts)
+				)
+			);
+		}
+
+		/**
 		 * Checks whether the given function is passed to a store's `update` as the updater.
 		 */
 		function isUpdater(node: TSESTree.Node): boolean {
@@ -70,7 +110,8 @@ export default createRule('require-store-update-return', {
 			return (
 				parent?.type === 'CallExpression' &&
 				parent.arguments[0] === node &&
-				isUpdateFunction(parent.callee)
+				isUpdateFunction(parent.callee) &&
+				requiresReturnValue(parent.callee)
 			);
 		}
 
@@ -150,3 +191,13 @@ export default createRule('require-store-update-return', {
 		};
 	}
 });
+
+/**
+ * Checks whether the given type is `void` or a union that includes `void`.
+ */
+function maybeVoidType(type: TS.Type, ts: TypeScript): boolean {
+	if (type.isUnion()) {
+		return type.types.some((t) => maybeVoidType(t, ts));
+	}
+	return isVoidType(type, ts);
+}
