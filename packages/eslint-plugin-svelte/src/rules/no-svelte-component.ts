@@ -103,7 +103,11 @@ function getRemovalRange(
 	) {
 		return null;
 	}
-	return [previousEnd, end];
+	// The `/` of `href=/docs/` must not become a part of `/>`.
+	return [
+		text[previousEnd - 1] === '/' && ['/', '>'].includes(text[end]) ? start : previousEnd,
+		end
+	];
 }
 
 /** Svelte allows this for `<svelte:component>`, but not for `<X>`. */
