@@ -1,0 +1,25 @@
+- message: Svelte 5 components are no longer classes. Use `mount` or `hydrate`
+    from `svelte` instead.
+  line: 4
+  column: 1
+  suggestions: null
+- message: Svelte 5 components are no longer classes. Use `mount` or `hydrate`
+    from `svelte` instead.
+  line: 5
+  column: 1
+  suggestions: null
+- message: Svelte 5 components are no longer classes. Use `mount` or `hydrate`
+    from `svelte` instead.
+  line: 6
+  column: 1
+  suggestions: null
+- message: Svelte 5 components are no longer classes. Use `mount` or `hydrate`
+    from `svelte` instead.
+  line: 10
+  column: 1
+  suggestions: null
+- message: Svelte 5 components are no longer classes. Use `mount` or `hydrate`
+    from `svelte` instead.
+  line: 11
+  column: 1
+  suggestions: null

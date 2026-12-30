@@ -42,7 +42,15 @@ export default createRule('no-legacy-component-creation', {
 					node,
 					messageId: 'unexpected',
 					*fix(fixer) {
+						// `(` of the arguments
+						const openParen = sourceCode.getTokenAfter(node.typeArguments ?? callee, {
+							filter: (token) => token.value === '(',
+							includeComments: false
+						})!;
 						if (
+							sourceCode
+								.getCommentsInside(node)
+								.some((comment) => comment.range[1] <= openParen.range[1]) ||
 							!options.properties.every((property) =>
 								MOUNT_OPTIONS.includes(getKeyName(property) ?? '')
 							) ||
@@ -58,10 +66,11 @@ export default createRule('no-legacy-component-creation', {
 						if (!mount) {
 							return;
 						}
+						const space = /\s/u.test(sourceCode.text.charAt(openParen.range[1])) ? '' : ' ';
 						yield* mount.fix(fixer);
 						yield fixer.replaceTextRange(
-							[node.range[0], options.range[0]],
-							`${mount.local}(${sourceCode.getText(callee)}, `
+							[node.range[0], openParen.range[1]],
+							`${mount.local}(${sourceCode.getText(callee)},${space}`
 						);
 					}
 				});
