@@ -3,7 +3,7 @@ import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
 import type { RuleContext } from '../types.js';
 import { getSvelteContext, getSvelteVersion } from '../utils/svelte-context.js';
-import { isModuleScript } from '../utils/ast-utils.js';
+import { isModuleScript, iterateIdentifiers } from '../utils/ast-utils.js';
 
 const PAGE_PROP_NAMES = ['data', 'form', 'params', 'snapshot'];
 const LEGACY_PAGE_PROP_NAMES = [...PAGE_PROP_NAMES, 'errors'];
@@ -98,6 +98,22 @@ export default createRule('valid-prop-names-in-kit-pages', {
 
 				// export let { xxx, yyy } = zzz
 				checkProp(node, context, LEGACY_PAGE_PROP_NAMES);
+
+				// export let { [key]: xxx } = zzz
+				// The name of the prop is the name of the variable.
+				if (node.id.type !== 'ObjectPattern') return;
+				for (const p of node.id.properties) {
+					if (p.type !== 'Property' || !p.computed) continue;
+					for (const id of iterateIdentifiers(p.value as TSESTree.DestructuringPattern)) {
+						if (!LEGACY_PAGE_PROP_NAMES.includes(id.name)) {
+							context.report({
+								node: id,
+								loc: id.loc,
+								messageId: 'unexpected'
+							});
+						}
+					}
+				}
 			},
 
 			// Svelte5
