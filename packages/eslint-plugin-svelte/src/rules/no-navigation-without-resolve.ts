@@ -7,7 +7,7 @@ import {
 	ReferenceTracker,
 	getStaticValue
 } from '@eslint-community/eslint-utils';
-import { FindVariableContext, getScope } from '../utils/ast-utils.js';
+import { FindVariableContext, getScope, isModuleScript } from '../utils/ast-utils.js';
 import { findVariable } from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
 import type { Reference, Scope, Variable } from '@typescript-eslint/scope-manager';
@@ -142,11 +142,11 @@ function isResolveFunction(
 			isPathsNamespace(context, node.object)
 		);
 	}
-	const variable = findConstant(context, node, visited);
-	if (variable === null) {
+	const constant = findConstant(context, node, visited);
+	if (constant === null) {
 		return false;
 	}
-	const binding = variable.identifiers[0];
+	const { variable, binding } = constant;
 	const { parent } = binding;
 	if (parent.type === 'ImportSpecifier') {
 		return (
@@ -188,11 +188,12 @@ function isPathsNamespace(
 	if (isTypeWrapper(node)) {
 		return isPathsNamespace(context, node.expression, visited);
 	}
-	const variable = findConstant(context, node, visited);
-	if (variable === null) {
+	const constant = findConstant(context, node, visited);
+	if (constant === null) {
 		return false;
 	}
-	const { parent } = variable.identifiers[0];
+	const { variable, binding } = constant;
+	const { parent } = binding;
 	if (parent.type === 'ImportNamespaceSpecifier') {
 		return isPathsImport(parent);
 	}
@@ -204,29 +205,39 @@ function isPathsNamespace(
 }
 
 /**
- * Finds the variable that an identifier refers to. Returns null if the variable can hold more than one value, or if it is in `visited` (its definition is cyclic).
+ * Finds the variable that an identifier refers to, and the name that declares its value. Returns null if the variable can hold more than one value, or if it is in `visited` (its definition is cyclic).
  */
 function findConstant(
 	context: RuleContext,
 	node: TSESTree.Expression,
 	visited: ReadonlySet<Variable>
-): Variable | null {
+): { variable: Variable; binding: TSESTree.Identifier } | null {
 	if (node.type !== 'Identifier') {
 		return null;
 	}
 	const variable = findReferencedVariable(context, node);
-	return variable !== null &&
+	if (
+		variable === null ||
 		// `$resolve` is the value of a store, not the variable itself.
-		variable.name === node.name &&
-		!visited.has(variable) &&
-		variable.defs.length === 1 &&
-		variable.references.every(
+		variable.name !== node.name ||
+		visited.has(variable)
+	) {
+		return null;
+	}
+	// `type Foo = ...` can share the name of a value.
+	const definitions = variable.defs.filter((definition) => definition.type !== 'Type');
+	if (
+		definitions.length !== 1 ||
+		definitions[0].name.type !== 'Identifier' ||
+		isLegacyProp(variable, definitions[0]) ||
+		!variable.references.every(
 			(reference) =>
 				reference.init === true || reference.isReadOnly() || isExportReference(reference)
-		) &&
-		!isLegacyProp(variable)
-		? variable
-		: null;
+		)
+	) {
+		return null;
+	}
+	return { variable, binding: definitions[0].name };
 }
 
 /**
@@ -254,18 +265,27 @@ function isExportReference(reference: Reference): boolean {
 }
 
 /**
- * Checks for `export let foo` and `let foo; export { foo }`, whose value can be set by the parent component.
+ * Checks for `export let foo` and `let foo; export { foo }` in the instance script, whose value can be set by the parent component. The same exports in `<script module>` or in a JS/TS module cannot be set from outside.
  */
-function isLegacyProp(variable: Variable): boolean {
-	const definition = variable.defs[0].parent;
+function isLegacyProp(variable: Variable, definition: Variable['defs'][number]): boolean {
+	const declaration = definition.parent;
 	return (
-		definition?.type === 'VariableDeclaration' &&
-		definition.kind !== 'const' &&
-		(definition.parent.type === 'ExportNamedDeclaration' ||
+		declaration?.type === 'VariableDeclaration' &&
+		declaration.kind !== 'const' &&
+		(declaration.parent.type === 'ExportNamedDeclaration' ||
 			variable.references.some(
 				(reference) => reference.identifier.parent.type === 'ExportSpecifier'
-			))
+			)) &&
+		isInInstanceScript(declaration)
 	);
+}
+
+function isInInstanceScript(node: TSESTree.Node): boolean {
+	let current: TSESTree.Node | AST.SvelteScriptElement | null | undefined = node;
+	while (current && current.type !== 'SvelteScriptElement') {
+		current = current.parent as TSESTree.Node | AST.SvelteScriptElement | null | undefined;
+	}
+	return current != null && !isModuleScript(current);
 }
 
 function isPathsImport(
