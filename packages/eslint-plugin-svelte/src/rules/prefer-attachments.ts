@@ -6,6 +6,7 @@ import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import { prepareImport } from '../utils/import-fixer.js';
 import { findVariable } from '../utils/ast-utils.js';
+import { getSvelteCompileWarnings } from '../shared/svelte-compile-warns/index.js';
 import type { RuleContext } from '../types.js';
 
 // `fromAction` was added in Svelte 5.32.0.
@@ -33,14 +34,18 @@ export default createRule('prefer-attachments', {
 			return {};
 		}
 		const { sourceCode } = context;
-		const isRunes = sourceCode.parserServices.svelteParseContext?.runes === true;
 
 		function getArgumentText(node: AST.SvelteActionDirective): string | null {
 			if (!node.expression) {
 				return '';
 			}
 			// Outside runes mode, the attachment would be recreated whenever the argument changes.
-			if (!isRunes || hasComment(node) || hasAwait(node.expression)) {
+			if (
+				hasComment(node) ||
+				hasAwait(node.expression) ||
+				// The parser also reads the store subscription `$state` as a rune, so ask the compiler.
+				getSvelteCompileWarnings(context).runes !== true
+			) {
 				return null;
 			}
 			const text = sourceCode.getText(node.expression);
@@ -62,10 +67,18 @@ export default createRule('prefer-attachments', {
 		}
 
 		/** The argument is moved into a function that is not async. */
-		function hasAwait(node: TSESTree.Expression): boolean {
-			return sourceCode
-				.getTokens(node as never)
-				.some((token) => token.value === 'await' && token.type !== 'String');
+		function hasAwait(node: TSESTree.Node): boolean {
+			if (node.type === 'AwaitExpression') {
+				return true;
+			}
+			if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
+				return false;
+			}
+			return (sourceCode.visitorKeys[node.type] ?? []).some((key) =>
+				[(node as never)[key] as TSESTree.Node | TSESTree.Node[] | null]
+					.flat()
+					.some((child) => child != null && hasAwait(child))
+			);
 		}
 
 		function getFix(
