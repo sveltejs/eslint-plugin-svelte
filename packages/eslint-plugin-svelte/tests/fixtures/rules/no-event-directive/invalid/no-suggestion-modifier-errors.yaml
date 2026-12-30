@@ -9,7 +9,18 @@
 - message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
   line: 7
   column: 16
-  suggestions: null
+  suggestions:
+    - desc: Use the event attribute `onkeydown`. It can run in a different order than
+        `on:keydown`.
+      messageId: useAttribute
+      output: |
+        <script>
+        	const handler = () => {};
+        </script>
+
+        <button on:click={handler}>a</button>
+        <button on:click|preventDefault={handler}>b</button>
+        <svelte:window onkeydown={handler} on:keyup|once={handler} />
 - message: "`on:keyup` is deprecated. Use the event attribute `onkeyup` instead."
   line: 7
   column: 37

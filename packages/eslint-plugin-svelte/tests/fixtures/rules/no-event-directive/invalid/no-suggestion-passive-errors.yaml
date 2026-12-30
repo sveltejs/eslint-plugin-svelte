@@ -8,8 +8,10 @@
   line: 6
   column: 6
   suggestions: null
-- message: "`on:touchmove|preventDefault` is deprecated and has no equivalent
-    event attribute. Use `on` from `svelte/events` instead."
+- message: "`on:touchmove` is deprecated. The event attribute `ontouchmove` adds a
+    passive listener, in which `preventDefault()` does nothing. If the handler
+    needs it, use `on` from `svelte/events` with `{ passive: false }`. Otherwise
+    use `ontouchmove`."
   line: 7
   column: 6
   suggestions: null

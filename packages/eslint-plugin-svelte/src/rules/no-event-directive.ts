@@ -1,11 +1,62 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
-import { findVariable, isHTMLElementLike } from '../utils/ast-utils.js';
-import type { RuleContext } from '../types.js';
+import {
+	findAttribute,
+	findVariable,
+	getStaticAttributeValue,
+	isHTMLElementLike
+} from '../utils/ast-utils.js';
+import type { RuleContext, SuggestionReportDescriptor } from '../types.js';
 
 /** Svelte adds passive listeners for these event attributes, but not for `on:` directives. */
 const PASSIVE_EVENTS = ['touchstart', 'touchmove'];
+
+/** Svelte listens to these event attributes on the root, and to `on:` directives on the element. */
+const DELEGATED_EVENTS = [
+	'beforeinput',
+	'click',
+	'change',
+	'dblclick',
+	'contextmenu',
+	'focusin',
+	'focusout',
+	'input',
+	'keydown',
+	'keyup',
+	'mousedown',
+	'mousemove',
+	'mouseout',
+	'mouseover',
+	'mouseup',
+	'pointerdown',
+	'pointermove',
+	'pointerout',
+	'pointerover',
+	'pointerup',
+	'touchend',
+	'touchmove',
+	'touchstart'
+];
+
+/** The events that `bind:` listens to. Bindings that are not in this list may use any event. */
+const BINDING_EVENTS = new Map([
+	['this', []],
+	['clientWidth', []],
+	['clientHeight', []],
+	['offsetWidth', []],
+	['offsetHeight', []],
+	['value', ['input', 'change']],
+	['checked', ['change']],
+	['group', ['change']],
+	['files', ['change']],
+	['indeterminate', ['change']],
+	['innerHTML', ['input']],
+	['innerText', ['input']],
+	['textContent', ['input']],
+	['focused', ['focus', 'blur']],
+	['open', ['toggle']]
+] as [string, string[]][]);
 
 /** Svelte rejects these characters in attribute names, and warns about `:`. */
 const ILLEGAL_ATTRIBUTE_CHARACTER = /[!#$%&()*+:;?@[\]^{|}~]/u;
@@ -19,10 +70,12 @@ export default createRule('no-event-directive', {
 			category: 'Best Practices',
 			recommended: false
 		},
-		fixable: 'code',
+		hasSuggestions: true,
 		schema: [],
 		messages: {
 			element: '`on:{{name}}` is deprecated. Use the event attribute `{{attribute}}` instead.',
+			touch:
+				'`on:{{name}}` is deprecated. The event attribute `{{attribute}}` adds a passive listener, in which `preventDefault()` does nothing. If the handler needs it, use `on` from `svelte/events` with `{ passive: false }`. Otherwise use `{{attribute}}`.',
 			forward:
 				'Forwarding events with `on:{{name}}` is deprecated. Accept a callback prop such as `{{attribute}}` and pass it on instead.',
 			listener:
@@ -30,14 +83,17 @@ export default createRule('no-event-directive', {
 			forwardListener:
 				'Forwarding events with `on:{{name}}` is deprecated. Accept a callback prop and listen to the event with `on` from `svelte/events` instead.',
 			component:
-				'Listening to component events with `on:{{name}}` is deprecated. Use a callback prop instead.'
+				'Listening to component events with `on:{{name}}` is deprecated. Use a callback prop instead.',
+			useAttribute:
+				'Use the event attribute `{{attribute}}`. It can run in a different order than `on:{{name}}`.',
+			useAttributes:
+				'Use event attributes for all `on:` directives on elements in this file. They can run in a different order.'
 		},
 		type: 'suggestion',
 		conditions: [{ svelteVersions: ['5'] }]
 	},
 	create(context) {
 		const directives: AST.SvelteEventHandlerDirective[] = [];
-		const htmlComments: AST.SvelteHTMLComment[] = [];
 
 		return {
 			SvelteDirective(node) {
@@ -45,43 +101,42 @@ export default createRule('no-event-directive', {
 					directives.push(node);
 				}
 			},
-			SvelteHTMLComment(node) {
-				htmlComments.push(node);
-			},
 			'Program:exit'() {
 				// Svelte throws an error if `on:` directives and event attributes are mixed on elements,
-				// so fix either all directives on elements or none of them.
+				// so the suggestion changes either all directives on elements or none of them.
 				const elementDirectives = directives.filter((node) =>
 					isHTMLElementLike(node.parent.parent)
 				);
-				const canFixElements =
-					elementDirectives.every((node) => canConvert(context, node)) &&
-					!hasDisabledDirective(context, elementDirectives, htmlComments);
+				const canConvertElements = elementDirectives.every((node) => canConvert(context, node));
 
 				for (const node of directives) {
-					const element = node.parent.parent;
 					const messageId = getMessageId(node);
 					const name =
 						messageId === 'listener' || messageId === 'forwardListener'
 							? [node.key.name.name, ...node.key.modifiers].join('|')
 							: node.key.name.name;
-					context.report({
-						node,
-						messageId,
-						data: { name, attribute: getAttributeName(node) },
-						*fix(fixer) {
-							const targets = isHTMLElementLike(element)
-								? canFixElements
-									? elementDirectives
-									: []
-								: canConvert(context, node)
-									? [node]
-									: [];
-							for (const target of targets) {
-								yield fixer.replaceText(target.key, getAttributeName(target));
-							}
+					const data = { name, attribute: getAttributeName(node) };
+
+					const suggest: SuggestionReportDescriptor[] = [];
+					if (elementDirectives.includes(node)) {
+						if (canConvertElements) {
+							suggest.push({
+								messageId: elementDirectives.length > 1 ? 'useAttributes' : 'useAttribute',
+								data,
+								fix: (fixer) =>
+									elementDirectives.map((target) =>
+										fixer.replaceText(target.key, getAttributeName(target))
+									)
+							});
 						}
-					});
+					} else if (canConvert(context, node)) {
+						suggest.push({
+							messageId: 'useAttribute',
+							data,
+							fix: (fixer) => fixer.replaceText(node.key, getAttributeName(node))
+						});
+					}
+					context.report({ node, messageId, data, suggest });
 				}
 			}
 		};
@@ -92,10 +147,13 @@ function getMessageId(node: AST.SvelteEventHandlerDirective) {
 	if (isComponent(node.parent.parent)) {
 		return node.expression ? 'component' : 'forward';
 	}
-	if (hasEquivalentAttribute(node)) {
-		return node.expression ? 'element' : 'forward';
+	if (!hasEquivalentAttribute(node)) {
+		return node.expression ? 'listener' : 'forwardListener';
 	}
-	return node.expression ? 'listener' : 'forwardListener';
+	if (PASSIVE_EVENTS.includes(node.key.name.name)) {
+		return node.expression ? 'touch' : 'forwardListener';
+	}
+	return node.expression ? 'element' : 'forward';
 }
 
 /** Checks whether an event attribute can listen to the same event with the same options. */
@@ -107,41 +165,8 @@ function hasEquivalentAttribute(node: AST.SvelteEventHandlerDirective): boolean 
 		// Svelte reads the `capture` suffix of an event attribute as the `capture` option.
 		(name.endsWith('capture') && !/^(?:got|lost)pointercapture$/u.test(name)) ||
 		modifiers.includes('passive') ||
-		modifiers.includes('nonpassive') ||
-		// `preventDefault()` does nothing in a passive listener.
-		(modifiers.includes('preventDefault') && PASSIVE_EVENTS.includes(name))
+		modifiers.includes('nonpassive')
 	);
-}
-
-/**
- * Checks whether an ESLint comment suppresses the report of any of the directives.
- * ESLint does not apply the fix of a suppressed report, which would leave a mix of both syntaxes.
- */
-function hasDisabledDirective(
-	context: RuleContext,
-	directives: AST.SvelteEventHandlerDirective[],
-	htmlComments: AST.SvelteHTMLComment[]
-): boolean {
-	return [...context.sourceCode.getAllComments(), ...htmlComments].some((comment) => {
-		const match = /^\s*eslint-disable(-line|-next-line)?(?=\s|$)(.*)/su.exec(
-			comment.value.split(/\s-{2,}\s/u)[0]
-		);
-		if (!match) {
-			return false;
-		}
-		const [, type, ruleList] = match;
-		const rules = ruleList.split(/[\s,]+/u).filter(Boolean);
-		if (rules.length && !rules.some((rule) => rule.endsWith('no-event-directive'))) {
-			return false;
-		}
-		const { start, end } = comment.loc;
-		return directives.some((node) => {
-			const { line } = node.loc.start;
-			if (type === '-line') return line === start.line;
-			if (type === '-next-line') return line === end.line + 1;
-			return comment.range[1] <= node.range[0];
-		});
-	});
 }
 
 function isComponent(element: AST.SvelteStartTag['parent']): boolean {
@@ -157,7 +182,7 @@ function getAttributeName(node: AST.SvelteEventHandlerDirective): string {
 	return `on${node.key.name.name}${capture}`;
 }
 
-/** Checks whether the directive can be replaced with an event attribute without changing behavior. */
+/** Checks whether an event attribute is valid here and is not known to behave differently. */
 function canConvert(context: RuleContext, node: AST.SvelteEventHandlerDirective): boolean {
 	const attributeName = getAttributeName(node);
 	if (
@@ -168,7 +193,10 @@ function canConvert(context: RuleContext, node: AST.SvelteEventHandlerDirective)
 		PASSIVE_EVENTS.includes(node.key.name.name) ||
 		// Svelte rejects sequence expressions without parentheses in attributes.
 		node.expression.type === 'SequenceExpression' ||
-		isGlobalEventReference(context, node.expression, attributeName)
+		isGlobalEventReference(context, node.expression, attributeName) ||
+		isReadTooEarly(node, node.expression) ||
+		isDelegatedOnCustomElement(node) ||
+		runsBeforeBinding(node)
 	) {
 		return false;
 	}
@@ -198,4 +226,63 @@ function isGlobalEventReference(
 		expression.name === attributeName &&
 		!findVariable(context, expression)?.defs.length
 	);
+}
+
+/**
+ * `<svelte:element>` reads the value of an event attribute when it renders, but the value of a
+ * directive when the event fires. So `actions.click` may not exist yet and `create()` runs too early.
+ */
+function isReadTooEarly(
+	node: AST.SvelteEventHandlerDirective,
+	expression: TSESTree.Expression
+): boolean {
+	const element = node.parent.parent;
+	return (
+		element.type === 'SvelteElement' &&
+		element.kind === 'special' &&
+		element.name.name === 'svelte:element' &&
+		!['ArrowFunctionExpression', 'FunctionExpression', 'Identifier'].includes(expression.type)
+	);
+}
+
+/** Events of custom elements often do not bubble, so a delegated listener does not receive them. */
+function isDelegatedOnCustomElement(node: AST.SvelteEventHandlerDirective): boolean {
+	const element = node.parent.parent;
+	if (
+		element.type !== 'SvelteElement' ||
+		node.key.modifiers.includes('capture') ||
+		!DELEGATED_EVENTS.includes(node.key.name.name)
+	) {
+		return false;
+	}
+	if (element.kind === 'html') {
+		return element.name.name.includes('-') || findAttribute(element, 'is') != null;
+	}
+	const thisAttribute = findAttribute(element, 'this');
+	const tag = thisAttribute && getStaticAttributeValue(thisAttribute);
+	return (
+		tag?.includes('-') ||
+		node.parent.attributes.some(
+			(attr) =>
+				attr.type === 'SvelteSpecialDirective' &&
+				attr.expression.type === 'Literal' &&
+				String(attr.expression.value).includes('-')
+		)
+	);
+}
+
+/**
+ * A directive before a binding runs before the binding updates the variable,
+ * but an event attribute always runs after it.
+ */
+function runsBeforeBinding(node: AST.SvelteEventHandlerDirective): boolean {
+	const { attributes } = node.parent;
+	return attributes
+		.slice(attributes.indexOf(node))
+		.some(
+			(attr) =>
+				attr.type === 'SvelteDirective' &&
+				attr.kind === 'Binding' &&
+				(BINDING_EVENTS.get(attr.key.name.name)?.includes(node.key.name.name) ?? true)
+		);
 }

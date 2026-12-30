@@ -1,0 +1,4 @@
+- message: "`on:change` is deprecated. Use the event attribute `onchange` instead."
+  line: 5
+  column: 15
+  suggestions: null

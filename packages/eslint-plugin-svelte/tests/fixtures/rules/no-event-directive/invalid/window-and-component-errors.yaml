@@ -1,0 +1,25 @@
+- message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
+  line: 6
+  column: 16
+  suggestions:
+    - desc: Use the event attribute `onkeydown`. It can run in a different order than
+        `on:keydown`.
+      messageId: useAttribute
+      output: |
+        <script>
+        	import Foo from './Foo.svelte';
+        	const fn = () => {};
+        </script>
+
+        <svelte:window onkeydown={fn} />
+        <Foo on:click={fn} />
+        <button on:click|once={fn}>a</button>
+- message: Listening to component events with `on:click` is deprecated. Use a
+    callback prop instead.
+  line: 7
+  column: 6
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 8
+  column: 9
+  suggestions: null

@@ -10,7 +10,7 @@ description: 'disallow `on:` directives in favor of event attributes and callbac
 > disallow `on:` directives in favor of event attributes and callback props
 
 - :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
-- :wrench: The `--fix` option on the [command line](https://eslint.org/docs/user-guide/command-line-interface#fixing-problems) can automatically fix some of the problems reported by this rule.
+- :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
 
@@ -37,17 +37,25 @@ This rule reports `on:` directives, which are deprecated in Svelte 5. Use event 
 <Foo on:change={handler} />
 ```
 
-Svelte does not allow mixing `on:` directives and event attributes on elements in one component. So the auto-fix only changes elements if every `on:` directive on elements in the file can be fixed.
+The rule gives a suggestion that uses event attributes. Svelte does not allow mixing `on:` directives and event attributes on elements in one component, so the suggestion on an element changes every `on:` directive on elements in the file.
 
-These are reported but not fixed:
+Event attributes are not the same as `on:` directives, so check these before you apply the suggestion:
 
-- Component events, because the child component has to accept a callback prop.
-- Forwarded events (`on:click` without a value).
-- Modifiers other than `capture`.
-- `touchstart` and `touchmove`, because their event attributes use passive listeners.
-- Event names that have no equivalent event attribute, such as `on:mycapture` or `on:htmx:afterSwap`. Use [`on`](https://svelte.dev/docs/svelte/svelte-events#on) from `svelte/events` for these and for the `passive` and `nonpassive` modifiers.
-- Elements with spread attributes, or with more than one handler for the same event.
-- All elements in the file, if an ESLint comment disables this rule for a directive on one of them.
+- Svelte [delegates](https://svelte.dev/docs/svelte/basic-markup#Events-Event-delegation) common events such as `click` and `input`. The handler runs on the root of the app, after the listeners that actions, bindings and other libraries add to elements. `stopPropagation()` in such a listener also stops the handler, and events that do not bubble do not reach it.
+- `<svelte:element>` reads the handler when it renders, not when the event fires.
+
+There is no suggestion for the elements of a file if one of them has one of these:
+
+- A forwarded event (`on:click` without a value).
+- A modifier other than `capture`.
+- `touchstart` or `touchmove`, because their event attributes add passive listeners.
+- An event name that has no equivalent event attribute, such as `on:mycapture` or `on:htmx:afterSwap`. Use [`on`](https://svelte.dev/docs/svelte/svelte-events#on) from `svelte/events` for these and for the `passive` and `nonpassive` modifiers.
+- A spread attribute, or more than one handler for the same event.
+- A handler before a binding that uses the same event, such as `on:input={handler} bind:value`. The handler would run after the binding.
+- A delegated event on a custom element, such as `<color-picker on:change={handler}>`, because its events often do not bubble.
+- A handler on `<svelte:element>` that is not a function or a variable, such as `on:click={actions.click}`.
+
+Component events have no suggestion either, because the child component has to accept a callback prop.
 
 ## :wrench: Options
 

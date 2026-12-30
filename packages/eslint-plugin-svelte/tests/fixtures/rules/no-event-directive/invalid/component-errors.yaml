@@ -16,4 +16,17 @@
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 9
   column: 9
-  suggestions: null
+  suggestions:
+    - desc: Use the event attribute `onclick`. It can run in a different order than
+        `on:click`.
+      messageId: useAttribute
+      output: |
+        <script>
+        	import Foo from './Foo.svelte';
+        	const handler = () => {};
+        </script>
+
+        <Foo on:change={handler} />
+        <Foo on:change />
+        <svelte:component this={Foo} on:change={handler} />
+        <button onclick={handler}>a</button>

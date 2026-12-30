@@ -1,0 +1,4 @@
+- message: "`on:play` is deprecated. Use the event attribute `onplay` instead."
+  line: 7
+  column: 8
+  suggestions: null

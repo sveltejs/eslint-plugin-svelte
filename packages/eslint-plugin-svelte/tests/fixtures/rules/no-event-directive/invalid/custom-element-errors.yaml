@@ -1,0 +1,27 @@
+- message: "`on:change` is deprecated. Use the event attribute `onchangecapture`
+    instead."
+  line: 5
+  column: 15
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	const handler = () => {};
+        </script>
+
+        <color-picker onchangecapture={handler} onpick={handler}></color-picker>
+- message: "`on:pick` is deprecated. Use the event attribute `onpick` instead."
+  line: 5
+  column: 43
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	const handler = () => {};
+        </script>
+
+        <color-picker onchangecapture={handler} onpick={handler}></color-picker>
