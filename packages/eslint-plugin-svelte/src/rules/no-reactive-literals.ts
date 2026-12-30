@@ -1,23 +1,6 @@
 import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
-import type { RuleContext } from '../types.js';
-import { findVariable, iterateIdentifiers } from '../utils/ast-utils.js';
-
-/**
- * Checks whether a name on the left side is already declared (e.g. by `let`, `import` or `function`).
- * Names that only come from `$: name = ...` have a `ComputedVariable` def.
- */
-function hasDeclaredName(context: RuleContext, node: TSESTree.AssignmentExpression): boolean {
-	for (const id of iterateIdentifiers(node.left as TSESTree.DestructuringPattern)) {
-		const variable = findVariable(context, id);
-		// A type can have the same name as a variable.
-		if (variable?.isValueVariable === false) continue;
-		if (variable?.defs.some((def) => (def.type as string) !== 'ComputedVariable')) {
-			return true;
-		}
-	}
-	return false;
-}
+import { findVariable } from '../utils/ast-utils.js';
 
 export default createRule('no-reactive-literals', {
 	meta: {
@@ -44,6 +27,47 @@ export default createRule('no-reactive-literals', {
 		]
 	},
 	create(context) {
+		/** Checks whether the given node can be the target of a new `let` declaration. */
+		function isDeclarablePattern(node: TSESTree.Node | null): boolean {
+			if (!node) {
+				// A hole in an array pattern, e.g. `[, a]`
+				return true;
+			}
+			switch (node.type) {
+				case 'Identifier':
+					// Svelte reserves the `$` prefix, e.g. for `$store`.
+					return !node.name.startsWith('$') && !isDeclared(node);
+				case 'ArrayPattern':
+					return node.elements.every(isDeclarablePattern);
+				case 'ObjectPattern':
+					return node.properties.every((property) =>
+						property.type === 'RestElement'
+							? isDeclarablePattern(property.argument)
+							: isDeclarablePattern(property.value)
+					);
+				case 'RestElement':
+					return isDeclarablePattern(node.argument);
+				case 'AssignmentPattern':
+					return isDeclarablePattern(node.left);
+				default:
+					return false;
+			}
+		}
+
+		/**
+		 * Checks whether the name is already declared (e.g. by `let`, `import` or `function`).
+		 * Names that only come from `$: name = ...` have a `ComputedVariable` def.
+		 */
+		function isDeclared(node: TSESTree.Identifier): boolean {
+			const variable = findVariable(context, node);
+			return Boolean(
+				variable &&
+				// A type can have the same name as a variable.
+				variable.isValueVariable !== false &&
+				variable.defs.some((def) => (def.type as string) !== 'ComputedVariable')
+			);
+		}
+
 		return {
 			[`SvelteReactiveStatement > ExpressionStatement > AssignmentExpression:matches(${[
 				// $: foo = "foo";
@@ -66,10 +90,7 @@ export default createRule('no-reactive-literals', {
 				const source = context.sourceCode;
 
 				// `let` can only be put before a plain `=` to new names or a destructuring of new names.
-				const canDeclare =
-					node.operator === '=' &&
-					isDeclarablePattern(node.left) &&
-					!hasDeclaredName(context, node);
+				const canDeclare = node.operator === '=' && isDeclarablePattern(node.left);
 
 				return context.report({
 					node: parent,
@@ -96,30 +117,3 @@ export default createRule('no-reactive-literals', {
 		};
 	}
 });
-
-/** Checks whether the given node can be the target of a `let` declaration. */
-function isDeclarablePattern(node: TSESTree.Node | null): boolean {
-	if (!node) {
-		// A hole in an array pattern, e.g. `[, a]`
-		return true;
-	}
-	switch (node.type) {
-		case 'Identifier':
-			// Svelte reserves the `$` prefix, e.g. for `$store`.
-			return !node.name.startsWith('$');
-		case 'ArrayPattern':
-			return node.elements.every(isDeclarablePattern);
-		case 'ObjectPattern':
-			return node.properties.every((property) =>
-				property.type === 'RestElement'
-					? isDeclarablePattern(property.argument)
-					: isDeclarablePattern(property.value)
-			);
-		case 'RestElement':
-			return isDeclarablePattern(node.argument);
-		case 'AssignmentPattern':
-			return isDeclarablePattern(node.left);
-		default:
-			return false;
-	}
-}
