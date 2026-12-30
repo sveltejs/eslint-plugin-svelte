@@ -1,10 +1,16 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
 import type { Rule } from 'eslint';
+import { getStaticValue } from '@eslint-community/eslint-utils';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
 import { createRule } from '../utils/index.js';
-import { findAttribute, getStaticAttributeValue } from '../utils/ast-utils.js';
+import {
+	findAttribute,
+	getScope,
+	getStaticAttributeValue,
+	getStringIfConstant
+} from '../utils/ast-utils.js';
 
 // The `class` attribute accepts objects and arrays since Svelte 5.16.0, and on custom elements since 5.16.3.
 const shouldRun = semver.satisfies(SVELTE_VERSION, '>=5.16.3');
@@ -78,7 +84,12 @@ export default createRule('no-class-directive', {
 
 			const { value } = classAttribute;
 			// The directive removes the static class if its condition is falsy.
-			if (getWholeClassNames(value).some((name) => names.includes(name))) {
+			if (
+				[
+					...getWholeClassNames(value),
+					...getExpressions(classAttribute).flatMap(getKnownClassNames)
+				].some((name) => names.includes(name))
+			) {
 				return null;
 			}
 			const staticClass = getStaticAttributeValue(classAttribute);
@@ -142,6 +153,37 @@ export default createRule('no-class-directive', {
 					.getTokens(expression as never)
 					.some((token) => token.value === 'await' && token.type !== 'String')
 			);
+		}
+
+		function getKnownText(node: TSESTree.Node): string | null {
+			if (node.type === 'TemplateElement') {
+				return node.value.cooked;
+			}
+			if (node.type === 'Identifier') {
+				const value = getStaticValue(node, getScope(context, node))?.value;
+				return typeof value === 'string' ? value : null;
+			}
+			return getStringIfConstant(node as TSESTree.Expression);
+		}
+
+		/** Get the class names in the strings of the expression, e.g. `['btn rounded', extra]`. */
+		function getKnownClassNames(node: TSESTree.Node): string[] {
+			const text = getKnownText(node);
+			if (text != null) {
+				return splitClassNames(text);
+			}
+			// The strings in `size === 'large'` are not class names.
+			if (node.type === 'BinaryExpression' && node.operator !== '+') {
+				return [];
+			}
+			const names =
+				node.type === 'Property' && !node.computed && node.key.type === 'Identifier'
+					? [node.key.name]
+					: [];
+			const children = (sourceCode.visitorKeys[node.type] ?? []).flatMap(
+				(key) => (node as never)[key] as TSESTree.Node | TSESTree.Node[] | null
+			);
+			return [...names, ...children.flatMap((child) => (child ? getKnownClassNames(child) : []))];
 		}
 
 		function getExpressions(
@@ -219,13 +261,14 @@ export default createRule('no-class-directive', {
 
 /** Get the class names in the text of the attribute, without parts of names such as `size-` in `size-{size}`. */
 function getWholeClassNames(value: AST.SvelteAttribute['value']): string[] {
-	return (
-		value
-			.map((part) => (part.type === 'SvelteLiteral' ? part.value : '{}'))
-			.join('')
-			// Svelte also reads `\v`, `\u00a0` and `\ufeff` as spaces when it removes a class.
-			.split(/[\t\n\v\f\r \u00a0\ufeff]+/u)
+	return splitClassNames(
+		value.map((part) => (part.type === 'SvelteLiteral' ? part.value : '{}')).join('')
 	);
+}
+
+function splitClassNames(text: string): string[] {
+	// Svelte also reads `\v`, `\u00a0` and `\ufeff` as spaces when it removes a class.
+	return text.split(/[\t\n\v\f\r \u00a0\ufeff]+/u);
 }
 
 /** Checks whether the syntax of the expression shows that its value is never nullish. */
