@@ -117,7 +117,6 @@ See SvelteKit's [link options](https://svelte.dev/docs/kit/link-options), [form 
 </script>
 
 <a href="/foo">Click me!</a>
-<a href="./foo">Click me!</a>
 <a href="/foo" data-sveltekit-reload>Click me!</a>
 <a href="{page.url.origin}{resolve('/foo')}">Click me!</a>
 <a {href}>Click me!</a>
@@ -152,7 +151,7 @@ The rule also checks `goto()` and other calls in plain `.js` / `.ts` files (for 
 
 - The rule does not know what functions return. For example, a helper that builds a localized URL without the base path is not reported. Use `strict` if you need to catch those.
 - The rule does not know your router type. On SvelteKit 3 with `router.type: 'hash'`, `goto('#foo')` is not reported, although it does not work there. On SvelteKit 2 with `router.type: 'hash'` and a base path, `resolve()` itself returns a broken URL ([sveltejs/kit#14894](https://github.com/sveltejs/kit/issues/14894)).
-- An element with a spread attribute (`<a {...props} href="/about">`) is not checked, because the spread may set `rel` or replace the URL. `strict` checks it.
+- An element with a spread attribute (`<a {...props} href="/about">`) is not checked, because the spread may set `rel` or replace the URL. The same goes for a submit control in a `<form>` with a spread attribute. `strict` checks them.
 - When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, or passing it to a function), its value is treated as unknown.
 - `<svelte:element this="a">` is not checked.
 - `redirect()` is not checked yet.

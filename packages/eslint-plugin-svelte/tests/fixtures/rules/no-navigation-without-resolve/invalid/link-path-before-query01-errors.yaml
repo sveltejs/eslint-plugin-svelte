@@ -1,12 +1,18 @@
-- message: Unexpected href link without resolve().
+- message: "'/search?q=1' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
   line: 6
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: "'/search#section' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
   line: 7
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: "'/search?q=1' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
   line: 8
   column: 4
   suggestions: null

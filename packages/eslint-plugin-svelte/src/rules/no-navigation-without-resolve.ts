@@ -157,7 +157,6 @@ function mayBeNullish(value: Value): boolean {
 	);
 }
 
-/** Whether the value may be falsy. */
 /** `base` / `assets` alone: empty only when the app has no base path. */
 function isBasePathOnly(alt: Alt): boolean {
 	return (
@@ -168,6 +167,19 @@ function isBasePathOnly(alt: Alt): boolean {
 	);
 }
 
+/**
+ * The values used only when `base` / `assets` is empty: there is no base path, so a root-relative
+ * path already includes it.
+ */
+function whenBaseIsEmpty(value: Value): Value {
+	return value.map((alt) =>
+		alt != null && alt[0]?.type === 'text' && /^\/(?![/\\])/u.test(alt[0].value)
+			? [{ type: 'based', label: 'base' }, ...alt]
+			: alt
+	);
+}
+
+/** Whether the value may be falsy. */
 function mayBeFalsy(value: Value): boolean {
 	return value.some(
 		(alt) =>
@@ -652,11 +664,7 @@ class UrlEvaluator {
 					while (last.type === 'LogicalExpression' && last.operator === '||') last = last.right;
 					const lastValue = last === node.left ? left : this.evaluate(last);
 					if (lastValue.every((alt) => isBasePathOnly(alt) || !mayBeFalsy([alt]))) {
-						right = right.map((alt) =>
-							alt != null && alt[0]?.type === 'text' && /^\/(?![/\\])/u.test(alt[0].value)
-								? [{ type: 'based', label: 'base' }, ...alt]
-								: alt
-						);
+						right = whenBaseIsEmpty(right);
 					}
 					return union(
 						left.filter((alt) => alt != null && alt.length > 0),
@@ -682,7 +690,19 @@ class UrlEvaluator {
 						? null
 						: getStaticValue(node.test, scopeOf(this.context, node.test));
 				if (test !== null) return this.evaluate(test.value ? node.consequent : node.alternate);
-				return union(this.evaluate(node.consequent), this.evaluate(node.alternate));
+				let consequent = this.evaluate(node.consequent);
+				let alternate = this.evaluate(node.alternate);
+				// `base ? base : '/'`, `!base ? '/' : base`
+				const negated = node.test.type === 'UnaryExpression' && node.test.operator === '!';
+				const operand = negated ? (node.test as TSESTree.UnaryExpression).argument : node.test;
+				if (operand.type === 'Identifier' || operand.type === 'MemberExpression') {
+					const condition = this.evaluate(operand);
+					if (condition.length > 0 && condition.every(isBasePathOnly)) {
+						if (negated) consequent = whenBaseIsEmpty(consequent);
+						else alternate = whenBaseIsEmpty(alternate);
+					}
+				}
+				return union(consequent, alternate);
 			}
 			case 'AwaitExpression': {
 				const value = this.refine(node);
@@ -2410,6 +2430,15 @@ export default createRule('no-navigation-without-resolve', {
 				.join('')}\``;
 		}
 
+		/** The number of `?` and `#` in the known text. */
+		function countQueryMarks(parts: readonly (Part | Segment)[]): number {
+			return parts.reduce(
+				(count, part) =>
+					part.type === 'text' ? count + (part.value.match(/[#?]/gu)?.length ?? 0) : count,
+				0
+			);
+		}
+
 		/** Split the segments at the first `?` or `#`. */
 		function splitQuery(segments: Segment[]): [Segment[], Segment[]] {
 			const index = segments.findIndex((s) => s.type === 'text' && /[#?]/u.test(s.value));
@@ -2428,10 +2457,18 @@ export default createRule('no-navigation-without-resolve', {
 		/** Convert a root-relative pathname to the argument form of `resolve()` / `asset()`. */
 		function adjustForKit(segments: Segment[], fn: 'resolve' | 'asset'): Segment[] | null {
 			const [first, ...rest] = segments;
+			const last = segments[segments.length - 1];
 			if (
 				first?.type !== 'text' ||
 				!first.value.startsWith('/') ||
 				PROTOCOL_RELATIVE.test(first.value)
+			) {
+				return null;
+			}
+			// Browsers remove tabs, newlines and trailing spaces from a URL, but `resolve()` keeps them.
+			if (
+				segments.some((s) => s.type === 'text' && /[\t\n\r]/u.test(s.value)) ||
+				(last?.type === 'text' && TRAILING_IGNORED.test(last.value))
 			) {
 				return null;
 			}
@@ -2581,6 +2618,8 @@ export default createRule('no-navigation-without-resolve', {
 		): SuggestionReportDescriptor[] {
 			if (report.finding.kind !== 'rootRelative' || segments === null || value.length !== 1)
 				return [];
+			// `/search${qs}` with `const qs = '?q=1'`: the query cannot be moved out of `resolve()`.
+			if (countQueryMarks(value[0] ?? []) > countQueryMarks(segments)) return [];
 			const fns: ('resolve' | 'asset')[] =
 				// `asset()` does not take a query or a hash.
 				report.messageId === 'rootRelativeFile' && !/[#?]/u.test(report.finding.value)
@@ -2710,6 +2749,10 @@ export default createRule('no-navigation-without-resolve', {
 					(attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
 					attr.key.name.toLowerCase() === name
 			);
+		}
+
+		function hasSpread(element: AST.SvelteElement): boolean {
+			return element.startTag.attributes.some((attr) => attr.type === 'SvelteSpreadAttribute');
 		}
 
 		function literalAttribute(element: AST.SvelteElement, name: string): string | undefined {
@@ -2847,14 +2890,15 @@ export default createRule('no-navigation-without-resolve', {
 					return;
 				const form = formOwner(element);
 				if (form && hasRelExternal(form.startTag)) return;
+				// A spread may set `rel="external"` or `method="dialog"` on the form.
+				if (!strict && form && hasSpread(form)) return;
 				const method = getAttribute(element, 'formmethod')
 					? literalAttribute(element, 'formmethod')
 					: form && literalAttribute(form, 'method');
 				if (method?.toLowerCase() === 'dialog') return;
 			}
 			// A spread may set `rel="external"` or replace the URL, so nothing can be proven.
-			if (!strict && element.startTag.attributes.some((a) => a.type === 'SvelteSpreadAttribute'))
-				return;
+			if (!strict && hasSpread(element)) return;
 			for (const attribute of element.startTag.attributes) {
 				if (
 					(attribute.type === 'SvelteAttribute' || attribute.type === 'SvelteShorthandAttribute') &&
