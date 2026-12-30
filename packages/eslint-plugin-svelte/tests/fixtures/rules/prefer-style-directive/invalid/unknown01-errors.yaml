@@ -79,10 +79,18 @@
   column: 13
   suggestions: null
 - message: Can use style directives instead.
-  line: 28
+  line: 29
   column: 13
   suggestions: null
 - message: Can use style directives instead.
-  line: 28
+  line: 29
   column: 25
+  suggestions: null
+- message: Can use style directives instead.
+  line: 30
+  column: 13
+  suggestions: null
+- message: Can use style directives instead.
+  line: 30
+  column: 26
   suggestions: null

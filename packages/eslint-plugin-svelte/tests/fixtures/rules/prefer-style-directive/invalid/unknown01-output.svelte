@@ -22,7 +22,9 @@
 <div style="color: red; {c ? 'width: 1px;\ncolor: blue' : ''}">11</div>
 <div style="color: red; {c && `width: 1px;\ncolor: blue`}">12</div>
 <div style="color: red&#59; color: blue; width: 1px">13</div>
-<!-- Known styles: fix -->
-<div style:color="red" style="{c && 'width: 1px'}">14</div>
-<div style:color="red" style="{c ? 'width: 1px' : `height: ${w}`}">15</div>
+<!-- Not a ternary with an empty string, so it stays in the attribute: no fix -->
+<div style="color: red; {c && 'width: 1px'}">14</div>
+<div style="color: red; {c ? 'width: 1px' : `height: ${w}`}">15</div>
+<!-- All the declarations can move: fix -->
 <div style:color="{w}" style="width: {c ? '1px' : '2px'}">16</div>
+<div style:color="red" style="{c ? 'width: 1px' : ''}">17</div>

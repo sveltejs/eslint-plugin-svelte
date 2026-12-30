@@ -2,4 +2,4 @@
 'eslint-plugin-svelte': patch
 ---
 
-fix(prefer-style-directive): keep the style the same when fixing values with comments or `!important`, and do not fix when the style has quotes, unknown parts, a spread next to it, or another part that sets the same property
+fix(prefer-style-directive): do not autofix an element when a part of its style can't become a directive without changing the style, and keep `!important` when fixing a ternary
