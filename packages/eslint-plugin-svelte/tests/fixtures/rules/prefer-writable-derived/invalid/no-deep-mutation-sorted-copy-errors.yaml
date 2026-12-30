@@ -1,0 +1,93 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 4
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	const { data } = $props();
+
+        	let a = $derived(data.rows);
+        	;
+        	let b = $state(data.rows);
+        	$effect(() => {
+        		b = data.rows;
+        	});
+        	let c = $state(data.rows);
+        	$effect(() => {
+        		c = data.rows;
+        	});
+        	const byName = $derived([...a].sort((x, y) => x.name.localeCompare(y.name)));
+        	const reversed = $derived(b.slice().reverse());
+        	const done = $derived(c.filter((row) => row.done).sort((x, y) => Number(x.id) - Number(y.id)));
+        </script>
+
+
+        {#each byName as row}{row.name}{/each}
+
+        {#each reversed as row}{row.name}{/each}
+
+        {done.length}
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 8
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	const { data } = $props();
+
+        	let a = $state(data.rows);
+        	$effect(() => {
+        		a = data.rows;
+        	});
+        	let b = $derived(data.rows);
+        	;
+        	let c = $state(data.rows);
+        	$effect(() => {
+        		c = data.rows;
+        	});
+        	const byName = $derived([...a].sort((x, y) => x.name.localeCompare(y.name)));
+        	const reversed = $derived(b.slice().reverse());
+        	const done = $derived(c.filter((row) => row.done).sort((x, y) => Number(x.id) - Number(y.id)));
+        </script>
+
+
+        {#each byName as row}{row.name}{/each}
+
+        {#each reversed as row}{row.name}{/each}
+
+        {done.length}
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 12
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	const { data } = $props();
+
+        	let a = $state(data.rows);
+        	$effect(() => {
+        		a = data.rows;
+        	});
+        	let b = $state(data.rows);
+        	$effect(() => {
+        		b = data.rows;
+        	});
+        	let c = $derived(data.rows);
+        	;
+        	const byName = $derived([...a].sort((x, y) => x.name.localeCompare(y.name)));
+        	const reversed = $derived(b.slice().reverse());
+        	const done = $derived(c.filter((row) => row.done).sort((x, y) => Number(x.id) - Number(y.id)));
+        </script>
+
+
+        {#each byName as row}{row.name}{/each}
+
+        {#each reversed as row}{row.name}{/each}
+
+        {done.length}
