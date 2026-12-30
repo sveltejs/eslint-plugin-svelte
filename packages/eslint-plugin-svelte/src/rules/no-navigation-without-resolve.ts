@@ -224,8 +224,7 @@ function findConstant(
 	) {
 		return null;
 	}
-	// `type Foo = ...` can share the name of a value.
-	const definitions = variable.defs.filter((definition) => definition.type !== 'Type');
+	const definitions = variable.defs.filter((definition) => !isTypeDefinition(definition));
 	if (
 		definitions.length !== 1 ||
 		definitions[0].name.type !== 'Identifier' ||
@@ -262,6 +261,19 @@ function findReferencedVariable(context: RuleContext, node: TSESTree.Identifier)
  */
 function isExportReference(reference: Reference): boolean {
 	return (reference as Reference & { sveltePropReference?: true }).sveltePropReference === true;
+}
+
+/**
+ * Checks for `type Foo = ...`, `import type { Foo }` and `import { type Foo }`, which can share the name of a value.
+ */
+function isTypeDefinition(definition: Variable['defs'][number]): boolean {
+	return (
+		definition.type === 'Type' ||
+		(definition.type === 'ImportBinding' &&
+			((definition.parent.type === 'ImportDeclaration' &&
+				definition.parent.importKind === 'type') ||
+				(definition.node.type === 'ImportSpecifier' && definition.node.importKind === 'type')))
+	);
 }
 
 /**
