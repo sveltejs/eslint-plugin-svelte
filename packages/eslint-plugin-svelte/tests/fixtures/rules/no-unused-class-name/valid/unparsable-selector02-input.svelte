@@ -2,14 +2,14 @@
 <div class="b">b</div>
 <div class="c">c</div>
 
-<style>
-	<!-- a comment -->
-	.a {
-		color: red;
-	}
-
-	<!-- .b -->
+<style lang="scss">
 	.c {
 		color: red;
+
+		@media (min-width: 100px) {
+			<!-- .a --> .b {
+				color: red;
+			}
+		}
 	}
 </style>
