@@ -2,13 +2,9 @@
 
 <b class="bold">Text</b>
 
+<!-- Selectors that can't be parsed are skipped. The others are still checked. -->
 <style>
-  <!-- a comment -->
-  .link {
-    color: red;
-  }
-
-  .bold {
+  .link <!-- .bold --> {
     color: red;
   }
 
@@ -16,9 +12,9 @@
     <!-- a comment --> .link {
       color: red;
     }
+  }
 
-    .bold {
-      color: red;
-    }
+  .bold {
+    color: red;
   }
 </style>

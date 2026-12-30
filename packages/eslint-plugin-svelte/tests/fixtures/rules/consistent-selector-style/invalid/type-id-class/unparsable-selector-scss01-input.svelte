@@ -3,11 +3,10 @@
 <b class="bold">Text</b>
 
 <style lang="scss">
-  <!-- a comment -->
   .link {
     color: red;
 
-    .bold {
+    <!-- a comment --> .bold {
       color: red;
     }
   }

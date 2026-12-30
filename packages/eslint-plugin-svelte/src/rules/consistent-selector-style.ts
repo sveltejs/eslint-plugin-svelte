@@ -1,5 +1,5 @@
 import type { AST } from 'svelte-eslint-parser';
-import type { AnyNode, Rule } from 'postcss';
+import type { AnyNode } from 'postcss';
 import type {
 	ClassName as SelectorClass,
 	Identifier as SelectorIdentifier,
@@ -12,6 +12,7 @@ import {
 	extractExpressionSuffixLiteral
 } from '../utils/expression-affixes.js';
 import { createRule } from '../utils/index.js';
+import { parseSelector } from '../utils/css-utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
 
 interface Selections {
@@ -94,36 +95,11 @@ export default createRule('consistent-selector-style', {
 		};
 
 		/**
-		 * Parses the selector of a PostCSS rule. Returns null if it can't be parsed.
-		 */
-		function parseSelector(rule: Rule): SelectorNode | null {
-			try {
-				return getStyleSelectorAST(rule);
-			} catch {
-				// Svelte treats `<!-- ... -->` in CSS as a comment, but the selector parser does not.
-				// Replace it with spaces (keeping line breaks so that locations stay the same) and try again.
-				// Quoted strings (e.g. `[title="<!--"]`) are matched too, so that they are kept as they are.
-				const selector = rule.selector.replace(
-					/(["'])(?:\\[\s\S]|(?!\1)[^\\])*\1|<!--[\s\S]*?-->/gu,
-					(match) => (match.startsWith('<!--') ? match.replace(/[^\n\r]/gu, ' ') : match)
-				);
-				if (selector === rule.selector) {
-					return null;
-				}
-				try {
-					return getStyleSelectorAST(rule.clone({ selector }));
-				} catch {
-					return null;
-				}
-			}
-		}
-
-		/**
 		 * Checks selectors in a given PostCSS node
 		 */
 		function checkSelectorsInPostCSSNode(node: AnyNode): void {
 			if (node.type === 'rule') {
-				const selectorAST = parseSelector(node);
+				const selectorAST = parseSelector(node, getStyleSelectorAST);
 				if (selectorAST !== null) {
 					checkSelector(selectorAST);
 				}
