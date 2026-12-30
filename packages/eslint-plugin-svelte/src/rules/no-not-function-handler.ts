@@ -40,7 +40,8 @@ export default createRule('no-not-function-handler', {
 		function getPhrase(ctx: FindVariableContext, node: TSESTree.Expression): string | null {
 			if (node.type === 'Identifier') {
 				const variable = ctx.findVariable(node);
-				if (!variable || variable.defs.length !== 1) {
+				// `$handler` resolves to the store `handler`, but its value is not known.
+				if (!variable || variable.name !== node.name || variable.defs.length !== 1) {
 					return null;
 				}
 				const def = variable.defs[0];
