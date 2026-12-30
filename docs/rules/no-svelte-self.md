@@ -34,7 +34,7 @@ This rule reports `<svelte:self>`, which is deprecated in Svelte 5. A component 
 {/if}
 ```
 
-The auto-fix makes the component name from the file name and adds the import. It does nothing if that name is already used in the file.
+The auto-fix makes the component name from the file name and adds the import. It does nothing if that name is already used in the file, or if the element spreads `$$props` or `$$restProps`, because TypeScript would report the required props as missing.
 
 ## :wrench: Options
 

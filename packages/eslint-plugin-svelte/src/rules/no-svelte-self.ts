@@ -29,7 +29,15 @@ export default createRule('no-svelte-self', {
 					*fix(fixer) {
 						const fileName = path.basename(context.filename);
 						const componentName = getComponentName(fileName);
-						if (!componentName) {
+						if (
+							!componentName ||
+							// The types of these do not have the required props of the component.
+							node.startTag.attributes.some(
+								(attribute) =>
+									attribute.type === 'SvelteSpreadAttribute' &&
+									/\$\$(?:props|restProps)\b/u.test(context.sourceCode.getText(attribute))
+							)
+						) {
 							return;
 						}
 						const selfImport = prepareImport(context, {

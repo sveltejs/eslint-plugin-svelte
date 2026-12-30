@@ -1,6 +1,6 @@
 <script>
-	import { foo } from './foo.js'; // @ts-ignore
-	import TrailingCommentInput from './trailing-comment-input.svelte';
+	import { foo } from './foo.js';
+	import TrailingCommentInput from './trailing-comment-input.svelte'; // @ts-ignore
 	/** @type {{ depth: number }} */
 	let { depth } = $props();
 </script>
