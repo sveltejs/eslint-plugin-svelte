@@ -102,10 +102,14 @@ export default createRule('valid-prop-names-in-kit-pages', {
 				// export let { [key]: xxx } = zzz
 				// The name of the prop is the name of the variable.
 				if (node.id.type !== 'ObjectPattern') return;
+				const propNames =
+					isSvelte5 && fileType === '+error.svelte'
+						? ERROR_PROP_NAMES
+						: [...LEGACY_PAGE_PROP_NAMES, ...expectedPropNames];
 				for (const p of node.id.properties) {
 					if (p.type !== 'Property' || !p.computed) continue;
 					for (const id of iterateIdentifiers(p.value as TSESTree.DestructuringPattern)) {
-						if (![...LEGACY_PAGE_PROP_NAMES, ...expectedPropNames].includes(id.name)) {
+						if (!propNames.includes(id.name)) {
 							context.report({
 								node: id,
 								loc: id.loc,
