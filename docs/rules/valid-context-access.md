@@ -72,7 +72,10 @@ This rule only checks `.svelte` files, and only reports calls that it can follow
 - Functions that are passed to a component, unless the name of the prop starts with `on`, or to a transition, an animation or an action.
 - Variables and properties that are assigned more than once, because it is unknown which function they have.
 - Properties that are only known at runtime, such as `handlers[name]`, and elements that are read by the methods of an array, such as `handlers.map((fn) => fn())` and `handlers.filter(Boolean)`.
-- Default values of parameters, unless the function is called directly and the rule can see that the argument is missing.
+- Elements at a fixed index, such as `handlers[1]`, if the index depends on the length of another array that the rule does not know, or on the results of `flatMap`.
+- Default values of parameters, unless the function or the class is called directly and the rule can see that the argument is missing. Functions that are called with `fn.call()` or `fn.bind()` are not checked for this.
+- Arguments that are passed with `fn.apply()`.
+- Functions that are passed to the result of another function, such as `create()(callback)`, unless `create` always returns the same expression.
 - Methods that are called with `this`, methods of a parent class, getters, setters and generators.
 - Functions that a promise or an async function returns.
 - Code in an outer `catch` that only runs after an `await` because a function call in an inner `catch` throws. A `throw` statement is followed.

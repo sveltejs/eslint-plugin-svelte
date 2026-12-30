@@ -17,59 +17,68 @@ type Call = TSESTree.CallExpression | TSESTree.NewExpression;
  */
 export function createAwaitTracker(): {
 	visitor: RuleListener;
-	finish: () => void;
 	/**
 	 * Whether the call may be executed after an `await` of the same function.
 	 * Outside of functions, only an `await` of the same statement counts.
+	 * @param ignored the node whose own `await`s do not count
 	 */
-	isAfterAwait: (node: Call) => boolean;
+	isAfterAwait: (node: Call, ignored: TSESTree.Node | null) => boolean;
 	/** Whether a top-level statement with an `await` is before the call. */
 	isAfterAsyncStatement: (node: Call) => boolean;
 } {
-	type Event = 'await' | 'reset' | Call;
+	type Await = { type: 'await'; node: TSESTree.Node };
+	type Event = Await | { type: 'reset' } | { type: 'call'; node: Call };
+	type Segment = { events: Event[]; previous: Set<Segment> };
 	type CodePath = {
-		segments: Map<Rule.CodePathSegment, { events: Event[]; previous: Set<Rule.CodePathSegment> }>;
+		segments: Map<Rule.CodePathSegment, Segment>;
 		current: Set<Rule.CodePathSegment>;
 	};
 	const stack: CodePath[] = [];
+	/** The segments that execute the call. */
+	const segmentsOfCalls = new Map<Call, Segment[]>();
 	/**
 	 * The nodes that may be executed after an `await`, although the code path does not tell it:
 	 * `finally` blocks after `return await promise`, and patterns, which are visited before the value.
 	 */
-	const nodesAfterAwait = new Set<TSESTree.Node>();
+	const nodesAfterAwait = new Map<TSESTree.Node, TSESTree.Node[]>();
 	/** The `catch` clauses that handle the rejection of an `await`. */
-	const handlersAfterAwait = new Set<TSESTree.CatchClause>();
+	const handlersAfterAwait = new Map<TSESTree.CatchClause, TSESTree.Node>();
+	/** The top-level statements and declarations, which Svelte runs separately. */
+	const topLevelStatements = new Set<TSESTree.Node>();
 	/** The top-level statements that contain an `await` outside of functions. */
 	const asyncStatements = new Set<TSESTree.Node>();
-	const callsAfterAwait = new Set<Call>();
 
 	const visitor = {
 		onCodePathStart() {
 			stack.push({ segments: new Map(), current: new Set() });
 		},
 		onCodePathEnd() {
-			analyze(stack.pop()!);
+			stack.pop();
 		},
 		onCodePathSegmentStart(segment: Rule.CodePathSegment) {
-			const codePath = stack[stack.length - 1];
-			codePath.segments.set(segment, { events: [], previous: new Set(segment.prevSegments) });
-			codePath.current.add(segment);
+			const { segments, current } = stack[stack.length - 1];
+			const previous = segment.prevSegments.flatMap((prev) => segments.get(prev) ?? []);
+			segments.set(segment, { events: [], previous: new Set(previous) });
+			current.add(segment);
 		},
 		onCodePathSegmentEnd(segment: Rule.CodePathSegment) {
 			stack[stack.length - 1].current.delete(segment);
 		},
 		onCodePathSegmentLoop(from: Rule.CodePathSegment, to: Rule.CodePathSegment) {
-			stack[stack.length - 1].segments.get(to)?.previous.add(from);
+			const { segments } = stack[stack.length - 1];
+			const previous = segments.get(from);
+			if (previous) segments.get(to)?.previous.add(previous);
 		},
 		SvelteScriptElement() {
-			add('reset');
+			add({ type: 'reset' });
 		},
 		'SvelteScriptElement:exit'() {
-			add('reset');
+			add({ type: 'reset' });
 		},
 		// Svelte runs the top-level statements and declarations separately, if there is an `await`.
-		[`:matches(${TOP_LEVEL_STATEMENTS})`]() {
-			add('reset');
+		[`:matches(${TOP_LEVEL_STATEMENTS})`](node: TSESTree.Node) {
+			topLevelStatements.add(node);
+			add({ type: 'reset' });
 		},
 		'AwaitExpression:exit'(node: TSESTree.AwaitExpression) {
 			addAwait(node);
@@ -83,23 +92,20 @@ export function createAwaitTracker(): {
 		// The code path has no edge from an `await` that rejects to the `catch` clause,
 		// if the `try` block does not complete normally, e.g. with `return await promise`.
 		CatchClause(node: TSESTree.CatchClause) {
-			if (handlersAfterAwait.has(node)) add('await');
+			const awaitNode = handlersAfterAwait.get(node);
+			if (awaitNode) add({ type: 'await', node: awaitNode });
 		},
 		// The arguments are evaluated before the call.
 		'CallExpression:exit'(node: TSESTree.CallExpression) {
-			add(node);
+			addCall(node);
 		},
 		'NewExpression:exit'(node: TSESTree.NewExpression) {
-			add(node);
+			addCall(node);
 		}
 	};
 	return {
 		visitor,
-		/** Analyzes the program itself. Its code path ends only after `Program:exit`. */
-		finish: () => analyze(stack[0]),
-		isAfterAwait: (node: Call) =>
-			callsAfterAwait.has(node) ||
-			[...iterateParents(node)].some(([parent]) => nodesAfterAwait.has(parent)),
+		isAfterAwait,
 		isAfterAsyncStatement: (node: Call) =>
 			[...asyncStatements].some(
 				(statement) =>
@@ -115,53 +121,71 @@ export function createAwaitTracker(): {
 		}
 	}
 
+	function addCall(node: Call) {
+		const { segments, current } = stack[stack.length - 1];
+		add({ type: 'call', node });
+		segmentsOfCalls.set(
+			node,
+			[...current].map((segment) => segments.get(segment)!)
+		);
+	}
+
 	/** Adds an `await`, and marks the code that runs if it rejects, or if it is returned. */
 	function addAwait(node: TSESTree.Node) {
 		if (!stack[stack.length - 1].current.size) return;
-		add('await');
+		add({ type: 'await', node });
 		let isHandled = false;
 		for (const [parent, child] of iterateParents(node)) {
 			const target = getTarget(parent, child);
-			if (target) nodesAfterAwait.add(target);
+			if (target) markAfterAwait(target, node);
 			if (parent.type !== 'TryStatement' || child === parent.finalizer) continue;
 			// Unlike with `catch`, the code after `finally` is not executed after a rejection.
-			if (parent.finalizer) nodesAfterAwait.add(parent.finalizer);
+			if (parent.finalizer) markAfterAwait(parent.finalizer, node);
 			// If the handler throws again, the code path has an edge to the outer handler.
 			if (!isHandled && parent.handler && child === parent.block) {
-				handlersAfterAwait.add(parent.handler);
+				handlersAfterAwait.set(parent.handler, node);
 				isHandled = true;
 			}
 		}
 		if (stack.length === 1) {
-			for (const [parent, child] of iterateParents(node)) {
-				if (isScript(parent) || child.type === 'VariableDeclarator') asyncStatements.add(child);
+			for (const [, child] of iterateParents(node)) {
+				if (topLevelStatements.has(child)) asyncStatements.add(child);
 			}
 		}
 	}
 
-	/** Collects the calls that some path reaches after an `await`. */
-	function analyze({ segments }: CodePath) {
-		const awaited = new Set<Rule.CodePathSegment>();
-		let changed = true;
-		while (changed) {
-			changed = false;
-			for (const [segment, { events, previous }] of segments) {
-				let afterAwait = [...previous].some((prev) => awaited.has(prev));
-				for (const event of events) {
-					if (event === 'await') {
-						afterAwait = true;
-					} else if (event === 'reset') {
-						afterAwait = false;
-					} else if (afterAwait) {
-						callsAfterAwait.add(event);
-					}
-				}
-				if (afterAwait && !awaited.has(segment)) {
-					awaited.add(segment);
-					changed = true;
-				}
+	function markAfterAwait(node: TSESTree.Node, awaitNode: TSESTree.Node) {
+		nodesAfterAwait.set(node, [...(nodesAfterAwait.get(node) ?? []), awaitNode]);
+	}
+
+	/** Follows the code path back from the call, and searches for an `await`. */
+	function isAfterAwait(call: Call, ignored: TSESTree.Node | null): boolean {
+		function isRelevant(node: TSESTree.Node) {
+			return !(ignored && contains(ignored, node)) && !isEvaluatedBefore(call, node);
+		}
+
+		for (const [parent] of iterateParents(call)) {
+			if (nodesAfterAwait.get(parent)?.some(isRelevant)) return true;
+		}
+		const visited = new Set<Segment>();
+		const queue = (segmentsOfCalls.get(call) ?? []).map((segment) => ({
+			segment,
+			end: segment.events.findIndex((event) => event.type === 'call' && event.node === call)
+		}));
+		for (const { segment, end } of queue) {
+			const events = segment.events.slice(0, end).reverse();
+			const event = events.find(
+				(e) => e.type === 'reset' || (e.type === 'await' && isRelevant(e.node))
+			);
+			if (event?.type === 'await') return true;
+			if (event) continue;
+			for (const previous of segment.previous) {
+				if (visited.has(previous)) continue;
+				visited.add(previous);
+				queue.push({ segment: previous, end: previous.events.length });
 			}
 		}
+		return false;
 	}
 }
 
@@ -177,6 +201,43 @@ function* iterateParents(node: TSESTree.Node): Iterable<[TSESTree.Node, TSESTree
 	}
 }
 
+/**
+ * Checks whether the call is in the value of a pattern that contains the `await`.
+ * The value is evaluated first, although the pattern is visited first.
+ */
+function isEvaluatedBefore(call: Call, awaitNode: TSESTree.Node): boolean {
+	for (const [parent, child] of iterateParents(call)) {
+		const target = getTarget(parent, child);
+		if (target && contains(target, awaitNode)) return !isInLoop(parent);
+	}
+	return false;
+}
+
+/** Checks whether the node can be executed again in the same function. */
+function isInLoop(node: TSESTree.Node): boolean {
+	for (const [parent, child] of iterateParents(node)) {
+		switch (parent.type) {
+			case 'WhileStatement':
+			case 'DoWhileStatement':
+				return true;
+			case 'ForStatement':
+				if (child !== parent.init) return true;
+				break;
+			case 'ForInStatement':
+			case 'ForOfStatement':
+				if (child !== parent.right) return true;
+				break;
+			default:
+				break;
+		}
+	}
+	return false;
+}
+
+function contains(node: TSESTree.Node, descendant: TSESTree.Node): boolean {
+	return node.range[0] <= descendant.range[0] && descendant.range[1] <= node.range[1];
+}
+
 /** Gets the pattern that receives the value of the given child. */
 function getTarget(parent: TSESTree.Node, child: TSESTree.Node): TSESTree.Node | null {
 	switch (parent.type) {
@@ -184,6 +245,8 @@ function getTarget(parent: TSESTree.Node, child: TSESTree.Node): TSESTree.Node |
 			return child === parent.init ? parent.id : null;
 		case 'AssignmentExpression':
 			return child === parent.right && parent.left.type !== 'MemberExpression' ? parent.left : null;
+		case 'ForInStatement':
+			return child === parent.right ? parent.left : null;
 		case 'ForOfStatement':
 			return child === parent.right || (parent.await && child === parent.body) ? parent.left : null;
 		default:

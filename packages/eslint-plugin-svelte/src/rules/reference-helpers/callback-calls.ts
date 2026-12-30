@@ -2,8 +2,8 @@
 export const CALL = Symbol('call');
 /** Creates an instance of the value, in a `Path`. */
 export const NEW = Symbol('new');
-/** Every element of an array, in a `Path`. */
-export const EVERY = '*';
+/** Every element of an array, in a `Path`. Other ranges are written in the same way, e.g. `1-3`. */
+export const EVERY = '0-Infinity';
 /** An element of an array at an unknown index, in a `Path`. */
 export const SOME = '?';
 
@@ -32,7 +32,7 @@ const callLater = useArgument(0, 'later', [CALL]);
 const callLaterWithCleanup = useArgument(0, 'later', [CALL], [CALL, CALL]);
 
 /** The functions of Svelte, by module and name. */
-export const SVELTE_FUNCTIONS: Record<string, Record<string, KnownFunction>> = {
+const SVELTE_FUNCTIONS: Record<string, Record<string, KnownFunction>> = {
 	svelte: {
 		onMount: callLaterWithCleanup,
 		beforeUpdate: callLater,
@@ -56,8 +56,12 @@ export const SVELTE_FUNCTIONS: Record<string, Record<string, KnownFunction>> = {
 	}
 };
 
-/** The global functions and the runes. */
-export const GLOBAL_FUNCTIONS = new Map<string, KnownFunction>([
+/** The global functions, the runes, and the functions of Svelte, e.g. `svelte:onMount`. */
+export const KNOWN_FUNCTIONS = new Map<string, KnownFunction>([
+	...Object.entries(SVELTE_FUNCTIONS).flatMap(([source, functions]) =>
+		Object.entries(functions).map(([name, known]) => [`${source}:${name}`, known] as const)
+	),
+	['Array.from', copyElements],
 	['setTimeout', callLater],
 	['setInterval', callLater],
 	['setImmediate', callLater],
@@ -87,7 +91,6 @@ export const METHODS = new Map<string, KnownFunction>([
 		'findIndex',
 		'findLast',
 		'findLastIndex',
-		'flatMap',
 		'forEach',
 		'reduce',
 		'reduceRight',
@@ -95,6 +98,7 @@ export const METHODS = new Map<string, KnownFunction>([
 		'sort',
 		'toSorted'
 	].map((name) => [name, callNow] as const),
+	['flatMap', flatMapElements],
 	['map', mapElements]
 ]);
 
@@ -143,6 +147,19 @@ function mapElements([key, ...rest]: readonly Key[], index: number): Step | null
 	return rest.length ? [EVERY, ...rest] : 'now';
 }
 
+/** Like `mapElements`, but adds the elements of a returned array instead of the array. */
+function flatMapElements(path: readonly Key[], index: number): Step | null {
+	const [, ...rest] = path;
+	// The first result starts at the same index in the returned array.
+	return index === 0 && path[0] === CALL && isElementKey(rest[0]) ? rest : mapElements(path, index);
+}
+
+/** Returns an array of the elements, or of the results of the callback in the second argument. */
+function copyElements(path: readonly Key[], index: number): Step | null {
+	if (index === 0) return isElementKey(path[0]) ? path : null;
+	return mapElements(path, index - 1);
+}
+
 /** Calls any of the arguments when the promise is settled. */
 function callLaterAnyArgument(path: readonly Key[]): Step | null {
 	return isPath(path, CALL) ? 'later' : null;
@@ -155,10 +172,32 @@ export function isPath(path: readonly unknown[], ...expected: Key[]): boolean {
 
 /** Checks whether the key accesses an element of an array. */
 export function isElementKey(key: unknown): key is string {
-	return typeof key === 'string' && (key === EVERY || key === SOME || /^\d+$/u.test(key));
+	return typeof key === 'string' && (key === SOME || getRange(key) != null);
 }
 
 /** Checks whether the key accesses the property or the element of the given name. */
 export function matchesKey(key: unknown, name: string | null): boolean {
-	return name != null && (key === name || (key === EVERY && isElementKey(name)));
+	if (name == null || typeof key !== 'string') return false;
+	const range = /^\d+$/u.test(name) ? getRange(key) : null;
+	return key === name || (range != null && range[0] <= Number(name) && Number(name) <= range[1]);
+}
+
+/** Moves the key of an element to another position. Returns null if the index is negative. */
+export function moveElement(key: string, offset: number): string | null {
+	const range = getRange(key);
+	if (!range) return SOME;
+	const [first, last] = range.map((index) => index + offset);
+	if (last < 0) return null;
+	return first === last ? String(first) : `${Math.max(0, first)}-${last}`;
+}
+
+/** Limits the key to an array of the given length, e.g. `0-2` for every element of 3. */
+export function limitElement(key: string, length: number): string {
+	return key.replace('Infinity', String(length - 1));
+}
+
+/** Gets the first and the last index that the key accesses. */
+function getRange(key: string): [number, number] | null {
+	const match = /^(\d+)(?:-(\d+|Infinity))?$/u.exec(key);
+	return match && [Number(match[1]), Number(match[2] ?? match[1])];
 }
