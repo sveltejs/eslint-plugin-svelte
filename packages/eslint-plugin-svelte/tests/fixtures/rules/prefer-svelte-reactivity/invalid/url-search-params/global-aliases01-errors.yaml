@@ -1,0 +1,9 @@
+- message: Found a mutable instance of the built-in URLSearchParams class. Use
+    SvelteURLSearchParams instead.
+  line: 5
+  column: 17
+  suggestions: null
+- message: Found a mutable instance of the built-in Map class. Use SvelteMap instead.
+  line: 6
+  column: 14
+  suggestions: null
