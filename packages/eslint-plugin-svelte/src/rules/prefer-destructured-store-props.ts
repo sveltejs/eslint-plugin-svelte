@@ -156,14 +156,24 @@ export default createRule('prefer-destructured-store-props', {
 			while (parent) {
 				if (parent.type === 'LogicalExpression' && parent.right === child) {
 					checks.push(parent.left);
-				} else if (parent.type === 'ConditionalExpression' && parent.test !== child) {
+				} else if (
+					(parent.type === 'ConditionalExpression' || parent.type === 'IfStatement') &&
+					parent.test !== child
+				) {
 					checks.push(parent.test);
-				} else if (parent.type === 'SvelteIfBlock' && parent.expression !== child) {
+				} else if (
+					(parent.type === 'SvelteIfBlock' ||
+						// The body does not run if the list is empty, e.g. `{#each $foo?.items ?? [] as item}`.
+						parent.type === 'SvelteEachBlock' ||
+						parent.type === 'SvelteAwaitBlock') &&
+					parent.expression !== child
+				) {
 					checks.push(parent.expression);
 				}
 				child = parent;
 				parent = parent.parent as TSESTree.Node | AST.SvelteNode | null;
 			}
+			if (!checks.length) return false;
 			return [...references.keys()].some(
 				(id) =>
 					id.type === 'Identifier' &&
@@ -235,7 +245,9 @@ export default createRule('prefer-destructured-store-props', {
 						//  dynamic accesses like {$foo[bar]}
 						!node.computed &&
 						//  method calls like {$foo.bar()}, because `bar` would lose `this`
-						!isCalled(node)
+						!isCalled(node) &&
+						//  reads in event handlers, because a reactive variable is not updated right after a write to the store
+						(runes || !isInDeferredFunction(node))
 					) {
 						for (const variable of new Set(findReactiveVariable(node.object, node.property.name))) {
 							// The name may be shadowed at the node, e.g. by an `{#each}` item.
@@ -362,6 +374,22 @@ function isWriteTarget(node: TSESTree.Node): boolean {
 /** Checks whether the scope is in a block or a function. */
 function isLocalScope(scope: Scope): boolean {
 	return scope.type !== 'module' && scope.type !== 'global';
+}
+
+/**
+ * Checks whether the node is in a function that runs after rendering, e.g. an event handler.
+ * Callbacks of calls, e.g. `items.map((item) => ...)`, usually run while rendering.
+ */
+function isInDeferredFunction(node: TSESTree.Node): boolean {
+	for (let current: TSESTree.Node | undefined = node; current; current = current.parent) {
+		if (
+			(current.type === 'ArrowFunctionExpression' || current.type === 'FunctionExpression') &&
+			current.parent.type !== 'CallExpression'
+		) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /** Checks whether the member is called as a method. */
