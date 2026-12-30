@@ -133,9 +133,13 @@ function isConstTagInScope(constTag: AST.SvelteConstTag, node: TSESTree.Node): b
 	while (child.parent && child.parent !== element) {
 		child = child.parent as TSESTree.Node | AST.SvelteNode;
 	}
+	const isComponent =
+		element.kind === 'component' ||
+		(element.kind === 'special' && ['svelte:component', 'svelte:self'].includes(element.name.name));
 	return !(
 		child.type === 'SvelteStartTag' ||
-		child.type === 'SvelteSnippetBlock' ||
-		(child.type === 'SvelteElement' && findAttribute(child, 'slot'))
+		(isComponent &&
+			(child.type === 'SvelteSnippetBlock' ||
+				(child.type === 'SvelteElement' && findAttribute(child, 'slot'))))
 	);
 }
