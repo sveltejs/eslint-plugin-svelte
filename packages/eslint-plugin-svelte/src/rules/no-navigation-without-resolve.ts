@@ -131,7 +131,7 @@ const URL_FUNCTIONS = ['resolve', 'asset'];
 function isResolveFunction(
 	context: RuleContext,
 	node: TSESTree.Expression,
-	visited: ReadonlySet<Variable> = new Set()
+	visited: ReadonlySet<TSESTree.Identifier> = new Set()
 ): boolean {
 	if (isTypeWrapper(node) || node.type === 'TSInstantiationExpression') {
 		return isResolveFunction(context, node.expression, visited);
@@ -142,11 +142,10 @@ function isResolveFunction(
 			isPathsNamespace(context, node.object)
 		);
 	}
-	const constant = findConstant(context, node, visited);
-	if (constant === null) {
+	const binding = findConstant(context, node, visited);
+	if (binding === null) {
 		return false;
 	}
-	const { variable, binding } = constant;
 	const { parent } = binding;
 	if (parent.type === 'ImportSpecifier') {
 		return (
@@ -173,7 +172,7 @@ function isResolveFunction(
 	return (
 		parent.type === 'VariableDeclarator' &&
 		parent.init !== null &&
-		isResolveFunction(context, parent.init, new Set([...visited, variable]))
+		isResolveFunction(context, parent.init, new Set([...visited, binding]))
 	);
 }
 
@@ -183,16 +182,15 @@ function isResolveFunction(
 function isPathsNamespace(
 	context: RuleContext,
 	node: TSESTree.Expression,
-	visited: ReadonlySet<Variable> = new Set()
+	visited: ReadonlySet<TSESTree.Identifier> = new Set()
 ): boolean {
 	if (isTypeWrapper(node)) {
 		return isPathsNamespace(context, node.expression, visited);
 	}
-	const constant = findConstant(context, node, visited);
-	if (constant === null) {
+	const binding = findConstant(context, node, visited);
+	if (binding === null) {
 		return false;
 	}
-	const { variable, binding } = constant;
 	const { parent } = binding;
 	if (parent.type === 'ImportNamespaceSpecifier') {
 		return isPathsImport(parent);
@@ -200,18 +198,18 @@ function isPathsNamespace(
 	return (
 		parent.type === 'VariableDeclarator' &&
 		parent.init !== null &&
-		isPathsNamespace(context, parent.init, new Set([...visited, variable]))
+		isPathsNamespace(context, parent.init, new Set([...visited, binding]))
 	);
 }
 
 /**
- * Finds the variable that an identifier refers to, and the name that declares its value. Returns null if the variable can hold more than one value, or if it is in `visited` (its definition is cyclic).
+ * Finds the name that declares the value of an identifier. Returns null if the variable can hold more than one value, or if the name is in `visited` (its definition is cyclic).
  */
 function findConstant(
 	context: RuleContext,
 	node: TSESTree.Expression,
-	visited: ReadonlySet<Variable>
-): { variable: Variable; binding: TSESTree.Identifier } | null {
+	visited: ReadonlySet<TSESTree.Identifier>
+): TSESTree.Identifier | null {
 	if (node.type !== 'Identifier') {
 		return null;
 	}
@@ -219,24 +217,43 @@ function findConstant(
 	if (
 		variable === null ||
 		// `$resolve` is the value of a store, not the variable itself.
-		variable.name !== node.name ||
-		visited.has(variable)
+		variable.name !== node.name
 	) {
 		return null;
 	}
-	const definitions = variable.defs.filter((definition) => !isTypeDefinition(definition));
+	const definitions = findVisibleDefinitions(variable, node);
+	if (definitions.length !== 1) {
+		return null;
+	}
+	const [definition] = definitions;
+	const references = variable.references.filter(({ identifier }) =>
+		findVisibleDefinitions(variable, identifier).includes(definition)
+	);
 	if (
-		definitions.length !== 1 ||
-		definitions[0].name.type !== 'Identifier' ||
-		isLegacyProp(variable, definitions[0]) ||
-		!variable.references.every(
+		definition.name.type !== 'Identifier' ||
+		visited.has(definition.name) ||
+		isLegacyProp(references, definition) ||
+		!references.every(
 			(reference) =>
 				reference.init === true || reference.isReadOnly() || isExportReference(reference)
 		)
 	) {
 		return null;
 	}
-	return { variable, binding: definitions[0].name };
+	return definition.name;
+}
+
+/**
+ * Finds the value definitions of a variable that a node can see. With the TypeScript parser, a name declared in both `<script module>` and the instance script is a single variable. The module script sees only its own definitions, and those of the instance script hide them everywhere else.
+ */
+function findVisibleDefinitions(variable: Variable, node: TSESTree.Node): Variable['defs'] {
+	const definitions = variable.defs.filter((definition) => !isTypeDefinition(definition));
+	if (definitions.length < 2) {
+		return definitions;
+	}
+	const inModule = definitions.filter(({ name }) => isInModuleScript(name));
+	const others = definitions.filter((definition) => !inModule.includes(definition));
+	return isInModuleScript(node) || others.length === 0 ? inModule : others;
 }
 
 /**
@@ -279,25 +296,36 @@ function isTypeDefinition(definition: Variable['defs'][number]): boolean {
 /**
  * Checks for `export let foo` and `let foo; export { foo }` in the instance script, whose value can be set by the parent component. The same exports in `<script module>` or in a JS/TS module cannot be set from outside.
  */
-function isLegacyProp(variable: Variable, definition: Variable['defs'][number]): boolean {
+function isLegacyProp(references: Reference[], definition: Variable['defs'][number]): boolean {
 	const declaration = definition.parent;
 	return (
 		declaration?.type === 'VariableDeclaration' &&
 		declaration.kind !== 'const' &&
 		(declaration.parent.type === 'ExportNamedDeclaration' ||
-			variable.references.some(
-				(reference) => reference.identifier.parent.type === 'ExportSpecifier'
-			)) &&
+			references.some((reference) => reference.identifier.parent.type === 'ExportSpecifier')) &&
 		isInInstanceScript(declaration)
 	);
 }
 
 function isInInstanceScript(node: TSESTree.Node): boolean {
+	const script = findScript(node);
+	return script !== null && !isModuleScript(script);
+}
+
+function isInModuleScript(node: TSESTree.Node): boolean {
+	const script = findScript(node);
+	return script !== null && isModuleScript(script);
+}
+
+/**
+ * Finds the `<script>` that contains a node. Returns null in the template and in JS/TS modules.
+ */
+function findScript(node: TSESTree.Node): AST.SvelteScriptElement | null {
 	let current: TSESTree.Node | AST.SvelteScriptElement | null | undefined = node;
 	while (current && current.type !== 'SvelteScriptElement') {
 		current = current.parent as TSESTree.Node | AST.SvelteScriptElement | null | undefined;
 	}
-	return current != null && !isModuleScript(current);
+	return current ?? null;
 }
 
 function isPathsImport(
