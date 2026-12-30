@@ -1,0 +1,68 @@
+- message: "'/downloads/annual-reports/investor-relations/2025/annual-re…' does
+    not include the base path. Use `asset()` from `$app/paths` for files in
+    `static`, or `resolve()` for routes."
+  line: 1
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `asset()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { asset } from '$app/paths';
+        </script>
+
+        <a href={asset('/downloads/annual-reports/investor-relations/2025/annual-report.pdf')}>Annual report</a>
+        <a href="/downloads/annual-report.pdf">Shorter path</a>
+        <a href="/downloads/annual-reports/investor-relations/2025/quarterly/annual-report">Page</a>
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+        </script>
+
+        <a href={resolve('/downloads/annual-reports/investor-relations/2025/annual-report.pdf')}>Annual report</a>
+        <a href="/downloads/annual-report.pdf">Shorter path</a>
+        <a href="/downloads/annual-reports/investor-relations/2025/quarterly/annual-report">Page</a>
+- message: "'/downloads/annual-report.pdf' does not include the base path. Use
+    `asset()` from `$app/paths` for files in `static`, or `resolve()` for
+    routes."
+  line: 2
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `asset()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { asset } from '$app/paths';
+        </script>
+
+        <a href="/downloads/annual-reports/investor-relations/2025/annual-report.pdf">Annual report</a>
+        <a href={asset('/downloads/annual-report.pdf')}>Shorter path</a>
+        <a href="/downloads/annual-reports/investor-relations/2025/quarterly/annual-report">Page</a>
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+        </script>
+
+        <a href="/downloads/annual-reports/investor-relations/2025/annual-report.pdf">Annual report</a>
+        <a href={resolve('/downloads/annual-report.pdf')}>Shorter path</a>
+        <a href="/downloads/annual-reports/investor-relations/2025/quarterly/annual-report">Page</a>
+- message: "'/downloads/annual-reports/investor-relations/2025/quarterly…' does
+    not include the base path. Use `resolve()` from `$app/paths`, or add
+    `rel=\"external\"` if another app on this origin serves it."
+  line: 3
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+        </script>
+
+        <a href="/downloads/annual-reports/investor-relations/2025/annual-report.pdf">Annual report</a>
+        <a href="/downloads/annual-report.pdf">Shorter path</a>
+        <a href={resolve('/downloads/annual-reports/investor-relations/2025/quarterly/annual-report')}>Page</a>

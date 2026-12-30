@@ -13,11 +13,11 @@
 </script>
 
 {#if href}
-	<a href="{href}?tab=1">Open</a>
+	<a href={`${href}?tab=1`}>Open</a>
 {/if}
 {#if other !== null}
-	<a href="{other}?tab=1">Open</a>
+	<a href={`${other}?tab=1`}>Open</a>
 {/if}
 {#if known}
-	<a href="{known}?tab=1">Open</a>
+	<a href={`${known}?tab=1`}>Open</a>
 {/if}

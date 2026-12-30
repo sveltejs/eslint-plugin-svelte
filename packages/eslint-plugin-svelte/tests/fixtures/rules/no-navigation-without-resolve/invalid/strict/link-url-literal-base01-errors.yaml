@@ -1,0 +1,20 @@
+- message: Cannot verify that this URL includes the base path. Use `resolve()`
+    from `$app/paths`.
+  line: 5
+  column: 7
+  suggestions: null
+- message: Cannot verify that this URL includes the base path. Use `resolve()`
+    from `$app/paths`.
+  line: 8
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL includes the base path. Use `resolve()`
+    from `$app/paths`.
+  line: 9
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL includes the base path. Use `resolve()`
+    from `$app/paths`.
+  line: 10
+  column: 4
+  suggestions: null

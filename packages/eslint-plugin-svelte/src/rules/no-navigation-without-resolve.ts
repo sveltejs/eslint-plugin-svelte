@@ -47,17 +47,29 @@ type Part =
 	 * The result of `resolve()` / `asset()`. Only `?…` or `#…` may follow `resolve()`; anything
 	 * may follow `asset()`.
 	 */
-	| { readonly type: 'resolved'; readonly label: string }
+	| {
+			readonly type: 'resolved';
+			readonly label: string;
+			/** The argument already has a `?` or `#`, so whatever follows is not a path. */
+			readonly query?: true;
+	  }
 	/** A value that already starts with the base path and may be extended, e.g. `base` or `page.url`. */
 	| { readonly type: 'based'; readonly label: string }
 	/**
+	 * Marks the start of an absolute URL, such as `new URL('/a', page.url).href`. The parts after it
+	 * are the path. `sameOrigin` means that it has the origin of the page, and `browser` that it
+	 * comes from `location`, which exists only in the browser.
+	 */
+	| { readonly type: 'absolute'; readonly sameOrigin?: true; readonly browser?: true }
+	/**
 	 * Anything else. `string` means it is known not to be nullish, and `origin` that it is the
-	 * origin of the page (never empty).
+	 * origin of the page (never empty), or of `location` with `browser`.
 	 */
 	| {
 			readonly type: 'unknown';
 			readonly string?: true;
 			readonly origin?: true;
+			readonly browser?: true;
 			readonly truncated?: true;
 	  };
 type Alt = readonly Part[] | null | undefined;
@@ -71,6 +83,10 @@ const UNKNOWN_STRING: Value = [[STRING_PART]];
 const NULLISH: Value = [null, undefined];
 /** An analysis limit must not invent a reachable fallback. */
 const TRUNCATED: Value = [[{ type: 'unknown', string: true, truncated: true }]];
+/** `location` and `location.href`. */
+const LOCATION: Value = [[{ type: 'absolute', sameOrigin: true, browser: true }, STRING_PART]];
+const LOCATION_ORIGIN: Value = [[{ type: 'unknown', string: true, origin: true, browser: true }]];
+const PAGE_ORIGIN: Value = [[{ type: 'unknown', string: true, origin: true }]];
 const RESOLVED: Value = [[{ type: 'resolved', label: 'resolve()' }]];
 
 function resolved(label: string): Value {
@@ -101,6 +117,8 @@ function normalize(parts: readonly Part[]): Part[] {
 				result[result.length - 1] = { type: 'text', value: last.value + part.value };
 				continue;
 			}
+		} else if (part.type === 'absolute') {
+			if (result.length > 0) continue;
 		} else if (part.type === 'unknown' && last?.type === 'unknown') {
 			continue;
 		}
@@ -145,10 +163,25 @@ function concat(values: Value[]): Value {
 		}
 		result = union(next) as Part[][];
 	}
+	// `${page.url.origin}` is still exactly the origin.
+	const operands = values.filter((value) => value.length !== 1 || value[0]?.length !== 0);
+	if (operands.length === 1 && operands[0].every((alt) => alt != null && isOrigin(alt))) {
+		return operands[0];
+	}
 	// The result of a concatenation is always a string.
 	return union(
 		result.map((alt) => (alt.length === 1 && alt[0].type === 'unknown' ? [STRING_PART] : alt))
 	);
+}
+
+/** The parts without the mark of an absolute URL. */
+function pathOf(alt: readonly Part[]): readonly Part[] {
+	return alt[0]?.type === 'absolute' ? alt.slice(1) : alt;
+}
+
+/** Exactly the origin of the page. */
+function isOrigin(alt: readonly Part[]): boolean {
+	return alt.length === 1 && alt[0].type === 'unknown' && alt[0].origin === true;
 }
 
 /** Forget the literal values learned from types. */
@@ -175,21 +208,17 @@ function isBasePathOnly(alt: Alt): boolean {
 	);
 }
 
-/** Exactly `page.url.origin`, with nothing added. */
-function isPageOrigin(alt: Alt): boolean {
-	return alt != null && alt.length === 1 && alt[0].type === 'unknown' && alt[0].origin === true;
-}
-
 /**
  * The values used only when `base` / `assets` is empty: there is no base path, so a root-relative
  * path already includes it.
  */
 function whenBaseIsEmpty(value: Value): Value {
-	return value.map((alt) =>
-		alt != null && alt[0]?.type === 'text' && /^\/(?![/\\])/u.test(alt[0].value)
-			? [{ type: 'based', label: 'base' }, ...alt]
-			: alt
-	);
+	return value.map((alt) => {
+		const [first] = alt ? pathOf(alt) : [];
+		return alt != null && first?.type === 'text' && /^\/(?![/\\])/u.test(first.value)
+			? [{ type: 'based', label: 'base' }, ...pathOf(alt)]
+			: alt;
+	});
 }
 
 /** `false`, `0` or `0n` (the string `'0'` is truthy). */
@@ -257,7 +286,7 @@ function isExternalText(value: string): boolean {
 }
 
 function render(parts: readonly Part[]): string {
-	const result = parts
+	return parts
 		.map((part) =>
 			part.type === 'text'
 				? part.value
@@ -265,22 +294,29 @@ function render(parts: readonly Part[]): string {
 					? part.label.replace('()', '(…)')
 					: part.type === 'based'
 						? `{${part.label}}`
-						: '…'
+						: part.type === 'absolute'
+							? ''
+							: '…'
 		)
 		.join('');
-	return result.length > 60 ? `${result.slice(0, 59)}…` : result;
+}
+
+/** Shorten a value for a message. */
+function shorten(value: string): string {
+	return value.length > 60 ? `${value.slice(0, 59)}…` : value;
 }
 
 function classify(alt: Alt): Finding {
 	if (alt == null) return OK;
 	// Browsers remove tabs and newlines anywhere, and spaces at the end.
-	const parts = alt
+	const url = pathOf(alt);
+	const parts = url
 		.map((part, index) =>
 			part.type === 'text'
 				? {
 						type: 'text' as const,
 						value:
-							index === alt.length - 1
+							index === url.length - 1
 								? part.value.replace(/[\t\n\r]/gu, '').replace(TRAILING_IGNORED, '')
 								: part.value.replace(/[\t\n\r]/gu, '')
 					}
@@ -320,7 +356,8 @@ function classify(alt: Alt): Finding {
 					? isExternalText(head.value)
 						? 'external'
 						: 'text'
-					: head.type === 'unknown' && head.origin
+					: // `location` does not exist during server rendering, so nothing can break there.
+						head.type === 'unknown' && head.origin && !head.browser
 						? 'origin'
 						: 'unknown'
 		};
@@ -339,7 +376,7 @@ function classify(alt: Alt): Finding {
 		const next = parts[1];
 		if (next === undefined) return OK;
 		// `asset()` only adds a prefix: there is no route check to bypass.
-		if (anchor.label === 'asset()') return OK;
+		if (anchor.label === 'asset()' || anchor.query) return OK;
 		if (next.type === 'text') {
 			return /^[#?]/u.test(next.value) ? OK : { kind: 'appended', value, name: anchor.label };
 		}
@@ -359,6 +396,152 @@ function classify(alt: Alt): Finding {
 }
 
 // ---------------------------------------------------------------------------
+// URL objects
+// ---------------------------------------------------------------------------
+
+/** The labels of `based` values that are absolute URLs, not pathnames. */
+const ABSOLUTE_LABELS = new Set(['page.url', 'page.url.href', 'URL']);
+
+function hasQuery(parts: readonly Part[]): boolean {
+	return parts.some((part) => part.type === 'text' && /[#?]/u.test(part.value));
+}
+
+/** The text if every part is known, or null. */
+function textOf(alt: Alt): string | null {
+	if (alt == null || !alt.every((part) => part.type === 'text')) return null;
+	return alt.map((part) => part.value).join('');
+}
+
+function parseHttpUrl(value: string | null): URL | null {
+	if (value === null || !URL.canParse(value)) return null;
+	const url = new URL(value);
+	return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+}
+
+/** Whether the value is already an absolute URL: `https://…`, `page.url` or `new URL(...).href`. */
+function isAbsolute(alt: readonly Part[]): boolean {
+	const [first] = alt;
+	return (
+		first?.type === 'absolute' ||
+		(first?.type === 'based' && ABSOLUTE_LABELS.has(first.label)) ||
+		classify(alt).kind === 'external'
+	);
+}
+
+/** Mark the value as an absolute URL, unless its text says so. */
+function absolute(alt: Alt, sameOrigin = false): Alt {
+	if (alt == null) return [{ type: 'absolute' }, UNKNOWN_PART];
+	if (isAbsolute(alt)) return alt;
+	return normalize([sameOrigin ? { type: 'absolute', sameOrigin } : { type: 'absolute' }, ...alt]);
+}
+
+/** Whether the value has the origin of the page. Text added to the origin may change the host. */
+function isSameOrigin(alt: Alt): boolean {
+	const first = alt?.[0];
+	return (
+		first?.type === 'based' ||
+		(first?.type === 'absolute' && first.sameOrigin === true) ||
+		(alt != null && isOrigin(alt))
+	);
+}
+
+/**
+ * `new URL(input, base)`.
+ * @param sameOrigin Whether every possible base has the origin of the page.
+ */
+function joinUrl(input: Alt, base: Alt, sameOrigin: boolean): Alt {
+	if (input != null && isAbsolute(input)) return input;
+	const unknown = absolute([UNKNOWN_PART], sameOrigin);
+	if (input == null) return unknown;
+	const { kind } = classify(input);
+	if (sameOrigin) {
+		const first = base![0];
+		if (first.type === 'based') {
+			// `''`, `?a` and `#a` keep the path of the base.
+			const start = input[0];
+			const samePath = start === undefined || (start.type === 'text' && /^[#?]/u.test(start.value));
+			return samePath && ABSOLUTE_LABELS.has(first.label)
+				? normalize([first, ...input])
+				: absolute(input, true);
+		}
+		// Against the origin, only a root-relative path keeps its meaning. `resolve()` may be relative
+		// during server rendering, where `location` does not exist.
+		const isBrowser = (first.type === 'absolute' || first.type === 'unknown') && first.browser;
+		return kind === 'rootRelative' || (isBrowser && input[0]?.type === 'resolved')
+			? absolute(input, true)
+			: unknown;
+	}
+	// A base that is written out, such as `https://svelte.dev`.
+	const url = parseHttpUrl(textOf(base));
+	if (url === null) return unknown;
+	const path = textOf(input);
+	if (path !== null) return URL.canParse(path, url) ? text(new URL(path, url).href)[0] : unknown;
+	return kind === 'rootRelative' ? normalize([...text(url.origin)[0]!, ...input]) : unknown;
+}
+
+/** The `page.url` object. */
+function isPageUrlValue(alt: Alt): boolean {
+	return alt?.length === 1 && alt[0].type === 'based' && alt[0].label === 'page.url';
+}
+
+/** The value of a property of a URL object, or null if it is not known. */
+function urlProperty(url: Value, key: string): Value | null {
+	switch (key) {
+		case 'href':
+			return union(
+				url.map((alt) => (isPageUrlValue(alt) ? [{ type: 'based', label: 'page.url.href' }] : alt))
+			);
+		case 'pathname':
+			return union(url.map(pathnameOf));
+		case 'origin':
+			return union(
+				url.flatMap((alt) => {
+					const first = alt?.[0];
+					if (first?.type === 'absolute' && first.browser) return LOCATION_ORIGIN;
+					if (isSameOrigin(alt)) return PAGE_ORIGIN;
+					const known = parseHttpUrl(textOf(alt));
+					return known ? text(known.origin) : UNKNOWN_STRING;
+				})
+			);
+		// Empty or starting with `?` / `#`.
+		case 'search':
+		case 'hash':
+			return union(text(''), [
+				[{ type: 'text', value: key === 'search' ? '?' : '#' }, STRING_PART]
+			]);
+		default:
+			return null;
+	}
+}
+
+function pathnameOf(alt: Alt): Alt {
+	const known = parseHttpUrl(textOf(alt));
+	if (known) return text(known.pathname)[0];
+	if (alt == null || classify(alt).kind === 'external') return [STRING_PART];
+	const result: Part[] = [];
+	for (const part of pathOf(alt)) {
+		if (part.type === 'text' && /[#?]/u.test(part.value)) {
+			result.push({ type: 'text', value: part.value.split(/[#?]/u)[0] });
+			break;
+		}
+		if (part.type === 'resolved') {
+			result.push({ type: 'resolved', label: part.label });
+			if (part.query) break;
+		} else if (part.type === 'based' && ABSOLUTE_LABELS.has(part.label)) {
+			result.push({ type: 'based', label: 'page.url.pathname' });
+		} else {
+			result.push(part);
+		}
+	}
+	const path = normalize(result);
+	// The pathname of a relative URL depends on the base.
+	const [first] = path;
+	return first === undefined || (first.type === 'text' && !first.value.startsWith('/'))
+		? [STRING_PART]
+		: path;
+}
+
+// ---------------------------------------------------------------------------
 // Evaluator
 // ---------------------------------------------------------------------------
 
@@ -368,6 +551,8 @@ type ImportInfo = { source: string; imported: string };
 type SourceRef =
 	/** `defined` means that a destructuring default replaces `undefined`. */
 	| { readonly type: 'node'; readonly node: TSESTree.Expression; readonly defined?: true }
+	/** A value that is already known, such as `href` of `page.url`. */
+	| { readonly type: 'value'; readonly value: Value }
 	| { readonly type: 'absent' }
 	| { readonly type: 'unknown' };
 
@@ -382,13 +567,29 @@ const PATTERN_PARENTS = new Set([
 	'RestElement'
 ]);
 
-/** The definitions of a value: `type Foo = ...` can share the name of a constant or an import. */
+/**
+ * The definitions of a value. `type Foo = ...` and `import type { Foo }` can share the name of a
+ * constant or an import.
+ */
 function valueDefsOf(variable: Variable): Variable['defs'] {
-	return variable.defs.filter((def) => def.type !== 'Type');
+	return variable.defs.filter(
+		(def) =>
+			def.type !== 'Type' &&
+			!(
+				def.type === 'ImportBinding' &&
+				((def.parent.type === 'ImportDeclaration' && def.parent.importKind === 'type') ||
+					(def.node.type === 'ImportSpecifier' && def.node.importKind === 'type'))
+			)
+	);
 }
 
-function getImportInfo(variable: Variable): ImportInfo | null {
-	const def = valueDefsOf(variable)[0];
+/** `$: href = ...` without a declaration of `href`. */
+function isReactiveDeclaration(def: Variable['defs'][number]): boolean {
+	return (def.type as string) === 'ComputedVariable';
+}
+
+function getImportInfo(target: Variable | Variable['defs'][number]): ImportInfo | null {
+	const def = 'defs' in target ? valueDefsOf(target)[0] : target;
 	// `import x = require('...')` / `import x = NS.y` is also an `ImportBinding`.
 	if (def?.type !== 'ImportBinding' || def.parent?.type !== 'ImportDeclaration') return null;
 	const declaration = def.parent;
@@ -434,6 +635,17 @@ function findVariable(context: RuleContext, node: TSESTree.Identifier): Variable
 	return variable === undefined || (variable === null && node.name.startsWith('$'))
 		? findVariableByPosition(context, node)
 		: variable;
+}
+
+/**
+ * The references to the variable. For `$: x = ...` without a declaration of `x`, the parser does
+ * not add the assignment itself to `variable.references`.
+ */
+function referencesOf(context: RuleContext, variable: Variable): Reference[] {
+	if (!valueDefsOf(variable).some(isReactiveDeclaration)) return variable.references;
+	return context.sourceCode.scopeManager.scopes.flatMap((scope) =>
+		scope.references.filter((reference) => reference.resolved === variable)
+	);
 }
 
 /**
@@ -536,6 +748,8 @@ class UrlEvaluator {
 			{ items: (TSESTree.Expression | null)[]; complete: boolean } | null
 		>()
 	};
+
+	private readonly mutations = new Map<Variable, Map<'url' | 'object' | 'other', boolean>>();
 
 	private readonly ids = new Map<TSESTree.Node | Variable, number>();
 
@@ -841,7 +1055,8 @@ class UrlEvaluator {
 
 	private evaluateVariable(node: TSESTree.Identifier, variable: Variable | null): Value {
 		if (variable === null || valueDefsOf(variable).length === 0) {
-			return node.name === 'undefined' ? [undefined] : this.refine(node);
+			if (node.name === 'undefined') return [undefined];
+			return isGlobal(this.context, node, ['location']) ? LOCATION : this.refine(node);
 		}
 		const info = getImportInfo(variable);
 		if (info?.source === '$app/paths' && (info.imported === 'base' || info.imported === 'assets')) {
@@ -890,6 +1105,7 @@ class UrlEvaluator {
 	private evaluateSource(source: SourceRef): Value {
 		if (source.type === 'absent') return [undefined];
 		if (source.type === 'unknown') return [];
+		if (source.type === 'value') return source.value;
 		const value = this.evaluate(source.node);
 		return source.defined ? value.filter((alt) => alt !== undefined) : value;
 	}
@@ -906,6 +1122,11 @@ class UrlEvaluator {
 		const name = def.name as TSESTree.Identifier;
 		const each = eachBlockOf(name);
 		if (each !== null) return this.eachSources(each, name);
+		if (isReactiveDeclaration(def)) {
+			return referencesOf(this.context, variable)
+				.filter((ref) => ref.isWrite())
+				.flatMap((ref) => this.assignedSources(ref));
+		}
 		if (def.type !== 'Variable' || def.node.type !== 'VariableDeclarator') return null;
 
 		const declarator = def.node;
@@ -932,18 +1153,20 @@ class UrlEvaluator {
 		for (const ref of variable.references) {
 			if (ref.init || !ref.isWrite()) continue;
 			if (!settable && isExportReference(ref)) continue;
-			const parent = ref.identifier.parent;
-			if (
-				parent?.type === 'AssignmentExpression' &&
-				parent.left === ref.identifier &&
-				(parent.operator === '=' || parent.operator === '??=' || parent.operator === '||=')
-			) {
-				sources.push({ type: 'node', node: parent.right });
-			} else {
-				sources.push(UNKNOWN_SOURCE);
-			}
+			sources.push(...this.assignedSources(ref));
 		}
 		return sources;
+	}
+
+	/** The values of `x = value` and `({ x } = value)`. */
+	private assignedSources(reference: Reference): SourceRef[] {
+		const name = reference.identifier as TSESTree.Identifier;
+		let pattern: TSESTree.Node = name;
+		while (pattern.parent && PATTERN_PARENTS.has(pattern.parent.type)) pattern = pattern.parent;
+		const { parent } = pattern;
+		if (parent?.type !== 'AssignmentExpression' || parent.left !== pattern) return [UNKNOWN_SOURCE];
+		if (!['=', '??=', '||='].includes(parent.operator)) return [UNKNOWN_SOURCE];
+		return this.patternSources(pattern, name, { type: 'node', node: parent.right });
 	}
 
 	/** `$state(x)` -> `x`, `$props()` -> unknown. */
@@ -977,6 +1200,7 @@ class UrlEvaluator {
 				let sources: SourceRef[];
 				if (source.type === 'absent') sources = [defaultSource];
 				else if (source.type === 'unknown') sources = [source, defaultSource];
+				else if (source.type === 'value') sources = [source];
 				else if (this.isUndefined(source.node)) sources = [defaultSource];
 				else if (this.mayBeUndefined(source.node))
 					sources = [{ ...source, defined: true }, defaultSource];
@@ -1047,7 +1271,8 @@ class UrlEvaluator {
 		);
 	}
 
-	private candidatesOf(node: TSESTree.Expression): SourceRef[] {
+	private candidatesOf(expression: TSESTree.Expression): SourceRef[] {
+		const node = unwrapExpression(expression);
 		if (node.type === 'Identifier') {
 			const variable = findVariable(this.context, node);
 			if (variable === null || variable.name !== node.name) return [{ type: 'node', node }];
@@ -1079,11 +1304,19 @@ class UrlEvaluator {
 		if (this.shapesOnly) return false;
 		this.shapes ??= new UrlEvaluator(this.context, null, true);
 		const shapes = this.shapes;
-		return isMutated(
-			{ context: this.context, isPrimitive: (node) => shapes.isPrimitive(node) },
-			variable,
-			this.holds(variable)
-		);
+		const holds = this.holds(variable);
+		let results = this.mutations.get(variable);
+		if (!results) this.mutations.set(variable, (results = new Map()));
+		let result = results.get(holds);
+		if (result === undefined) {
+			result = isMutated(
+				{ context: this.context, isPrimitive: (node) => shapes.isPrimitive(node) },
+				variable,
+				holds
+			);
+			results.set(holds, result);
+		}
+		return result;
 	}
 
 	/**
@@ -1098,8 +1331,8 @@ class UrlEvaluator {
 			return (
 				sources.length > 0 &&
 				sources.every((source) => {
-					if (source.type !== 'node') return source.type === 'absent';
-					const target = unwrapTypeScript(source.node);
+					if (source.type !== 'node') return source.type !== 'unknown';
+					const target = unwrapExpression(source.node);
 					return (
 						this.isArrayLength(target) ||
 						target.type === 'Literal' ||
@@ -1117,8 +1350,7 @@ class UrlEvaluator {
 	}
 
 	/** `links.length` or `links?.length`, where `links` is known to be an array. */
-	private isArrayLength(node: TSESTree.Expression): boolean {
-		const target = node.type === 'ChainExpression' ? node.expression : node;
+	private isArrayLength(target: TSESTree.Expression): boolean {
 		if (
 			target.type !== 'MemberExpression' ||
 			getPropertyName(target, scopeOf(this.context, target)) !== 'length'
@@ -1148,7 +1380,7 @@ class UrlEvaluator {
 				if (source.type === 'node') values.push(source.node);
 			}
 		}
-		for (const ref of variable.references) {
+		for (const ref of referencesOf(this.context, variable)) {
 			const parent = ref.identifier.parent;
 			if (
 				ref.isWrite() &&
@@ -1213,6 +1445,15 @@ class UrlEvaluator {
 		for (const candidate of this.candidates(unwrapTypeScript(object))) {
 			if (candidate.type !== 'node') {
 				results.push(UNKNOWN_SOURCE);
+				continue;
+			}
+			const url = this.urlObjectOf(candidate.node);
+			const property =
+				key === 'url' && this.isPage(candidate.node)
+					? based('page.url')
+					: url && urlProperty(url, key);
+			if (property) {
+				results.push({ type: 'value', value: property });
 				continue;
 			}
 			const target = unwrapTypeScript(candidate.node);
@@ -1364,30 +1605,12 @@ class UrlEvaluator {
 		// `paths.base` with `import * as paths from '$app/paths'`
 		const path = this.pathsMember(node, ['base', 'assets']);
 		if (path !== null) return based(path);
-		// `page.url`, `page.url.pathname`, `page.url.href`
 		if (key === 'url' && this.isPage(node.object)) return based('page.url');
-		if ((key === 'pathname' || key === 'href') && this.isPageUrl(node.object)) {
-			return based(`page.url.${key}`);
-		}
-		// `page.url.search`, `url.hash`, `location.search`: empty or starting with `?` / `#`.
-		if (
-			(key === 'search' || key === 'hash') &&
-			(this.isPageUrl(node.object) ||
-				isGlobal(this.context, node.object, ['location']) ||
-				this.evaluateUrlObject(node.object) !== null)
-		) {
-			return union(text(''), [
-				[{ type: 'text', value: key === 'search' ? '?' : '#' }, STRING_PART]
-			]);
-		}
-		if (key === 'origin' && this.isPageUrl(node.object)) {
-			return [[{ type: 'unknown', string: true, origin: true }]];
-		}
-		// `new URL(...).href`
-		if (key === 'href') {
-			const url = this.evaluateUrlObject(node.object);
-			if (url !== null) return url;
-		}
+		if (isGlobal(this.context, node, ['location'])) return LOCATION;
+		// `page.url.pathname`, `location.origin`, `new URL(...).href`
+		const url = this.evaluateUrlObject(node.object);
+		const property = url && urlProperty(url, key);
+		if (property) return property;
 		const result = this.guard(
 			this.memberValues,
 			this.lookupKey(node.object, key),
@@ -1456,16 +1679,16 @@ class UrlEvaluator {
 
 	private evaluateCall(node: TSESTree.CallExpression): Value {
 		const fn = this.pathsMember(node.callee, ['resolve', 'asset', 'resolveRoute']);
-		if (fn !== null) return resolved(`${fn}()`);
+		if (fn !== null) return this.evaluateResolve(node, `${fn}()`);
 		// `page.url.toString()`, `new URL(...).toString()`
 		if (
 			node.callee.type === 'MemberExpression' &&
 			node.arguments.length === 0 &&
-			getPropertyName(node.callee, scopeOf(this.context, node.callee)) === 'toString'
+			['toString', 'toJSON'].includes(
+				getPropertyName(node.callee, scopeOf(this.context, node.callee)) ?? ''
+			)
 		) {
-			const object = node.callee.object;
-			if (this.isPageUrl(object)) return based('page.url');
-			const url = this.evaluateUrlObject(object);
+			const url = this.evaluateUrlObject(node.callee.object);
 			if (url !== null) return url;
 		}
 		// What a function returns is not known: a helper such as `<T>(href: T) => T` returns
@@ -1473,103 +1696,53 @@ class UrlEvaluator {
 		return untrustLiterals(this.refine(node));
 	}
 
+	/** `resolve('/a?b')` and `resolve('/a')`: only the first may be followed by any text. */
+	private evaluateResolve(node: TSESTree.CallExpression, label: string): Value {
+		const [arg] = node.arguments;
+		if (arg === undefined || arg.type === 'SpreadElement') return resolved(label);
+		const withQuery = this.evaluate(arg).map((alt) => alt != null && hasQuery(alt));
+		const result: Alt[] = [];
+		if (withQuery.includes(true)) result.push([{ type: 'resolved', label, query: true }]);
+		if (withQuery.length === 0 || withQuery.includes(false)) result.push(...resolved(label));
+		return result;
+	}
+
 	private evaluateNew(node: TSESTree.NewExpression): Value {
 		if (!this.isUrlConstructor(node)) return this.refine(node);
 		const [input, base] = node.arguments;
 		if (input === undefined || input.type === 'SpreadElement') return this.refine(node);
 		const value = this.evaluate(input);
-		if (base === undefined) return value;
-		if (base.type === 'SpreadElement') return UNKNOWN;
-		// A path keeps its meaning only against a base of this app, such as `page.url`.
-		// Against an external or unknown base, it may not be a path of this app.
+		if (base === undefined) return value.map((alt) => absolute(alt));
+		if (base.type === 'SpreadElement') return [[{ type: 'absolute' }, UNKNOWN_PART]];
 		const baseValue = this.evaluate(base);
-		// A base that only depends on itself has no value.
-		if (baseValue.length === 0) return [];
-		const sameApp = baseValue.every((alt) => alt != null && alt[0]?.type === 'based');
-		if (sameApp) return value;
-		// Only a root-relative path is the same against `page.url.origin` as against `page.url`.
-		const sameOrigin = baseValue.every(
-			(alt) => alt != null && (alt[0]?.type === 'based' || isPageOrigin(alt))
-		);
-		return value.map((alt) => {
-			const { kind } = classify(alt);
-			return kind === 'external' || (sameOrigin && kind === 'rootRelative') ? alt : [UNKNOWN_PART];
-		});
+		// A path keeps its meaning only against a base of this app, such as `page.url`.
+		const sameOrigin = baseValue.every(isSameOrigin);
+		// Only the first part of such a base matters.
+		const bases = sameOrigin ? union(baseValue.map((alt) => alt!.slice(0, 1))) : baseValue;
+		return union(...bases.map((alt) => value.map((input) => joinUrl(input, alt, sameOrigin))));
 	}
 
-	/** Whether `node` may be an absolute URL, such as `page.url.href` or `new URL(...).href`. */
-	public mayBeAbsoluteUrl(node: TSESTree.Expression): boolean {
-		this.budget = MAX_COMPUTATIONS;
-		this.temporaryCaches.clear();
-		try {
-			return this.isAbsoluteUrl(node, 0);
-		} catch (error) {
-			if (error !== OUT_OF_BUDGET) throw error;
-			return false;
-		}
+	/** The URL if `node` is `new URL(...)`, `page.url` or `location`, or null. */
+	private urlObjectOf(node: TSESTree.Expression): Value | null {
+		if (this.isUrlConstructor(node)) return this.evaluate(node);
+		if (this.isPageUrl(node)) return based('page.url');
+		return isGlobal(this.context, node, ['location']) ? LOCATION : null;
 	}
 
-	private isAbsoluteUrl(expression: TSESTree.Expression, depth: number): boolean {
-		if (depth > MAX_DEPTH) return false;
-		const node = unwrapTypeScript(expression);
-		const next = (child: TSESTree.Expression) => this.isAbsoluteUrl(child, depth + 1);
-		switch (node.type) {
-			case 'ChainExpression':
-				return next(node.expression);
-			case 'ConditionalExpression':
-				return next(node.consequent) || next(node.alternate);
-			case 'LogicalExpression':
-				return (node.operator !== '&&' && next(node.left)) || next(node.right);
-			case 'TemplateLiteral':
-				return node.quasis[0].value.raw === '' && node.expressions.length > 0
-					? next(node.expressions[0])
-					: false;
-			case 'BinaryExpression':
-				return node.operator === '+' && next(node.left);
-			case 'NewExpression':
-				return this.isUrlConstructor(node);
-			case 'CallExpression': {
-				if (node.callee.type !== 'MemberExpression') return false;
-				const name = getPropertyName(node.callee, scopeOf(this.context, node.callee));
-				return name === 'toString' && this.isUrlObject(node.callee.object);
-			}
-			case 'MemberExpression': {
-				if (this.isPageUrl(node)) return true;
-				const name = getPropertyName(node, scopeOf(this.context, node));
-				if (name === 'href' && this.isUrlObject(node.object)) return true;
-				break;
-			}
-			case 'Identifier':
-				break;
-			default:
-				return false;
-		}
-		return this.candidates(node).some(
-			(source) => source.type === 'node' && source.node !== node && next(source.node)
-		);
-	}
-
-	/** `page.url`, or a variable that holds it or `new URL(...)`. */
-	private isUrlObject(node: TSESTree.Expression): boolean {
-		return this.candidates(node).some(
-			(source) =>
-				source.type === 'node' &&
-				(this.isPageUrl(source.node) || this.isUrlConstructor(source.node))
-		);
-	}
-
-	/** If every value of `node` is `new URL(...)`, evaluate them. */
+	/** If every value of `node` is a URL object, evaluate them. */
 	private evaluateUrlObject(node: TSESTree.Expression): Value | null {
-		const candidates = this.candidates(node);
-		if (
-			candidates.length === 0 ||
-			!candidates.every((c) => c.type === 'node' && this.isUrlConstructor(c.node))
-		) {
-			return null;
+		const values: Value[] = [];
+		for (const candidate of this.candidates(node)) {
+			const value =
+				candidate.type === 'node'
+					? this.urlObjectOf(candidate.node)
+					: candidate.type === 'value' && candidate.value.every(isPageUrlValue)
+						? candidate.value
+						: null;
+			if (value === null) return null;
+			values.push(value);
 		}
-		return union(
-			...candidates.map((c) => this.evaluate((c as { node: TSESTree.Expression }).node))
-		);
+		return values.length > 0 ? union(...values) : null;
 	}
 
 	// A type guard: in the `false` branch, TypeScript removes every `NewExpression`.
@@ -1672,7 +1845,8 @@ class UrlEvaluator {
 	private isResolvedPathnameReference(node: TSESTree.TypeNode): boolean {
 		if (node.type !== 'TSTypeReference' || node.typeName.type !== 'Identifier') return false;
 		const variable = findVariable(this.context, node.typeName);
-		const info = variable && getImportInfo(variable);
+		const def = variable?.defs.find(({ type }) => type === 'ImportBinding');
+		const info = def && getImportInfo(def);
 		return info?.source === '$app/types' && info.imported === 'ResolvedPathname';
 	}
 
@@ -1863,6 +2037,10 @@ class UrlEvaluator {
 		if (target && target.flags & ts.SymbolFlags.Alias) {
 			target = this.checker().getAliasedSymbol(target);
 		}
+		// `import * as routes`: each export is checked on its own.
+		if (asObject && target && target.flags & (ts.SymbolFlags.ValueModule | ts.SymbolFlags.Enum)) {
+			return true;
+		}
 		const declarations = target?.declarations ?? [];
 		return (
 			declarations.length > 0 &&
@@ -1877,6 +2055,11 @@ class UrlEvaluator {
 					const initializer =
 						'initializer' in declaration ? (declaration.initializer as TS.Expression) : undefined;
 					return initializer !== undefined && this.isLiteralValue(initializer, asObject);
+				}
+				if (ts.isEnumMember(declaration)) {
+					return (
+						declaration.initializer !== undefined && this.isLiteralValue(declaration.initializer)
+					);
 				}
 				// `{ a: '/a' }`, but not `f({ a: '/a' })`, whose result may differ.
 				if (ts.isPropertyAssignment(declaration)) {
@@ -2030,6 +2213,7 @@ const TRANSPARENT_PARENTS = new Set([
 	'TSSatisfiesExpression',
 	'TSNonNullExpression',
 	'TSTypeAssertion',
+	'TSInstantiationExpression',
 	'ChainExpression',
 	'AwaitExpression'
 ]);
@@ -2054,17 +2238,17 @@ function isMutated(
 ): boolean {
 	if (visited.has(variable)) return false;
 	visited.add(variable);
-	return variable.references.some((ref) => {
+	return referencesOf(context.context, variable).some((ref) => {
 		if (ref.init || (ref.isWrite() && !ref.isRead()) || isExportReference(ref)) return false;
 		let node: TSESTree.Node = ref.identifier;
 		let parent = node.parent as TSESTree.Node | undefined;
-		let member = false;
+		let member: TSESTree.MemberExpression | null = null;
 		let last: string | null = null;
 		while (parent) {
 			if (TRANSPARENT_PARENTS.has(parent.type)) {
 				node = parent;
 			} else if (parent.type === 'MemberExpression' && parent.object === node) {
-				member = true;
+				member = parent;
 				last =
 					parent.property.type === 'Identifier' && !parent.computed ? parent.property.name : null;
 				// `url.searchParams.set(...)` only changes the query.
@@ -2102,7 +2286,7 @@ function isMutated(
 				if (last !== null && MUTATING_METHODS.has(last)) return true;
 				// Methods of a URL and of its properties, which are strings, do not change it.
 				if (holds !== 'object' || (last !== null && READ_ONLY_METHODS.has(last))) return false;
-				return !context.isPrimitive((node as TSESTree.MemberExpression).object);
+				return !context.isPrimitive(member.object);
 			}
 			// `url.href`, `url.pathname`...: strings.
 			if (holds === 'url') return false;
@@ -2217,6 +2401,7 @@ function escapes(
 		case 'TSSatisfiesExpression':
 		case 'TSNonNullExpression':
 		case 'TSTypeAssertion':
+		case 'TSInstantiationExpression':
 		case 'ChainExpression':
 		case 'AwaitExpression':
 		case 'LogicalExpression':
@@ -2224,6 +2409,7 @@ function escapes(
 		case 'ConditionalExpression':
 			return (
 				(parent as TSESTree.ConditionalExpression).test !== node &&
+				!mutation.isPrimitive(node as TSESTree.Expression) &&
 				escapes(mutation, parent, visited, depth + 1)
 			);
 		case 'SequenceExpression': {
@@ -2253,15 +2439,21 @@ function escapes(
 			return (
 				(parent as TSESTree.Property).value === node &&
 				parent.parent?.type === 'ObjectExpression' &&
+				!mutation.isPrimitive(node as TSESTree.Expression) &&
 				escapes(mutation, parent.parent, visited, depth + 1)
 			);
 		case 'ArrayExpression':
-			return escapes(mutation, parent, visited, depth + 1);
+			return (
+				!mutation.isPrimitive(node as TSESTree.Expression) &&
+				escapes(mutation, parent, visited, depth + 1)
+			);
 		// `y = x`: changed only if `y` is changed.
 		case 'AssignmentExpression': {
 			const assignment = parent as TSESTree.AssignmentExpression;
 			if (assignment.right !== node) return false;
-			if (assignment.left.type !== 'Identifier') return true;
+			if (assignment.left.type !== 'Identifier') {
+				return !mutation.isPrimitive(node as TSESTree.Expression);
+			}
 			const target = findVariable(context, assignment.left);
 			return target === null || isMutated(mutation, target, holds, visited);
 		}
@@ -2277,7 +2469,13 @@ function escapes(
 		case 'CallExpression':
 		case 'NewExpression': {
 			const call = parent as TSESTree.CallExpression;
-			if (call.callee === node) return false;
+			if (call.callee === node) {
+				// `(a ?? b).push!(...)`
+				const callee = unwrapExpression(call.callee);
+				if (callee.type !== 'MemberExpression') return false;
+				const name = getPropertyName(callee, scopeOf(context, callee));
+				return name === null || !READ_ONLY_METHODS.has(name);
+			}
 			// `$derived(x)` is `x`: changed only if the result is.
 			if (isRuneCall(context, call, ['$state', '$state.raw', '$derived', '$bindable'])) {
 				return (
@@ -2290,15 +2488,15 @@ function escapes(
 		// `$derived.by(() => x)` is `x` too.
 		case 'ArrowFunctionExpression': {
 			const call = parent.parent as TSESTree.Node;
-			return !(
-				(parent as TSESTree.ArrowFunctionExpression).body === node &&
-				isRuneCall(context, call, ['$derived.by']) &&
-				!escapes(mutation, call, visited, depth + 1, holds)
+			return (
+				!mutation.isPrimitive(node as TSESTree.Expression) &&
+				(!isRuneCall(context, call, ['$derived.by']) ||
+					escapes(mutation, call, visited, depth + 1, holds))
 			);
 		}
 		// Reading it: `a + x`, `` `${x}` ``, `if (x)`, `{x}`, `{#each x as y}`...
 		// The keys of `for (const key in x)` are strings.
-		// `export { x }` is the same as `export const x`.
+		// `export { x }` is the same as `export const x`. `typeof x` and `typeof x.a` are only types.
 		case 'BinaryExpression':
 		case 'TemplateLiteral':
 		case 'ExpressionStatement':
@@ -2313,6 +2511,8 @@ function escapes(
 		case 'SvelteElseBlock':
 		case 'SvelteKeyBlock':
 		case 'ExportSpecifier':
+		case 'TSTypeQuery':
+		case 'TSQualifiedName':
 			return false;
 		// `[...x]` / `{ ...x }` copies the elements, which are still shared.
 		case 'SpreadElement':
@@ -2352,8 +2552,9 @@ function escapes(
 			return false;
 		case 'SvelteDirective':
 			return mayChangeInDirective(mutation, node, parent);
+		// `return x.a`, `throw x`...: a string cannot be changed there.
 		default:
-			return true;
+			return !mutation.isPrimitive(node as TSESTree.Expression);
 	}
 }
 
@@ -2390,7 +2591,7 @@ function isGlobal(context: RuleContext, node: TSESTree.Node, names: string[]): b
 		target.type === 'MemberExpression' &&
 		!target.computed &&
 		target.object.type === 'Identifier' &&
-		(target.object.name === 'window' || target.object.name === 'globalThis') &&
+		['window', 'globalThis', 'self', 'document'].includes(target.object.name) &&
 		target.property.type === 'Identifier'
 	) {
 		if (!names.includes(target.property.name)) return false;
@@ -2467,6 +2668,13 @@ function hasAnnotation(name: TSESTree.Identifier): boolean {
 		node = node.parent;
 	} while (node && PATTERN_PARENTS.has(node.type));
 	return false;
+}
+
+/** Without TypeScript wrappers and `?.` chains. */
+function unwrapExpression(node: TSESTree.Expression): TSESTree.Expression {
+	let current = unwrapTypeScript(node);
+	while (current.type === 'ChainExpression') current = unwrapTypeScript(current.expression);
+	return current;
 }
 
 function unwrapTypeScript(node: TSESTree.Expression): TSESTree.Expression {
@@ -2547,9 +2755,6 @@ const LINK_ATTRIBUTES: Record<string, { attributes: string[]; kind: SinkKind }> 
 	button: { attributes: ['formaction'], kind: 'form' },
 	input: { attributes: ['formaction'], kind: 'form' }
 };
-
-/** The labels of `based` values that are absolute URLs, not pathnames. */
-const ABSOLUTE_LABELS = new Set(['page.url', 'page.url.href', 'URL']);
 
 const NAVIGATION_FUNCTIONS = [
 	'goto',
@@ -2647,6 +2852,10 @@ export default createRule('no-navigation-without-resolve', {
 			getSvelteContext(context)?.svelteKitVersion === '3' ||
 			(coerced !== null && coerced.major >= 3);
 
+		// `href="/a?q={x}"`: Svelte 5 writes `null` and `undefined` as an empty string. Svelte 3 and 4
+		// write `null` / `undefined`, like JavaScript.
+		const nullishIsEmpty = getSvelteContext(context)?.svelteVersion !== '3/4';
+
 		const options = context.options[0] ?? {};
 		const strict: boolean = options.strict ?? false;
 		// Relative URLs follow the base path and often work, so only `strict` reports them by default.
@@ -2673,7 +2882,7 @@ export default createRule('no-navigation-without-resolve', {
 			if (name !== 'preloadCode' && /^(?:https?:|[/\\]{2})/iu.test(finding.value)) {
 				return strict ? { messageId: 'strictUnknown', data: {}, finding } : null;
 			}
-			return { messageId: 'externalUrl', data: { name, value: finding.value }, finding };
+			return { messageId: 'externalUrl', data: { name, value: shorten(finding.value) }, finding };
 		}
 
 		function decide(finding: Finding, sink: SinkKind, name: string): Report | null {
@@ -2697,13 +2906,13 @@ export default createRule('no-navigation-without-resolve', {
 								: finding.complete && looksLikeFile(finding.value)
 									? 'rootRelativeFile'
 									: 'rootRelativeLink',
-						data: { value: finding.value },
+						data: { value: shorten(finding.value) },
 						finding
 					};
 				case 'pathRelative':
 					return allowRelativePaths
 						? null
-						: { messageId: 'pathRelative', data: { value: finding.value }, finding };
+						: { messageId: 'pathRelative', data: { value: shorten(finding.value) }, finding };
 				case 'prefix':
 					// `goto()` runs only in the browser, where `resolve()` returns an absolute path, so
 					// `location.origin + resolve(...)` works there. `page.url` is absolute everywhere.
@@ -2776,12 +2985,13 @@ export default createRule('no-navigation-without-resolve', {
 		}
 
 		/**
-		 * The code of `{x}` for a template literal. In `href="/a?q={x}"`, Svelte writes `null` and
-		 * `undefined` as an empty string, but a template literal does not.
+		 * The code of `{x}` for a template literal, which does not write `null` and `undefined` as an
+		 * empty string.
 		 */
 		function codeOfPart(expression: TSESTree.Expression, mixed: boolean): string {
 			const code = sourceCode.getText(expression);
-			if (!mixed || !mayBeNullish(evaluator.evaluateUrl(expression))) return code;
+			if (!mixed || !nullishIsEmpty || !mayBeNullish(evaluator.evaluateUrl(expression)))
+				return code;
 			const simple = ['Identifier', 'MemberExpression', 'CallExpression', 'ChainExpression'];
 			return `${simple.includes(expression.type) ? code : `(${code})`} ?? ''`;
 		}
@@ -2839,10 +3049,27 @@ export default createRule('no-navigation-without-resolve', {
 			];
 		}
 
+		/** Whether `resolve()` keeps the path (everything before `?` or `#`) as it is. */
+		function keepsPath(parts: readonly (Part | Segment)[]): boolean {
+			const url = parts.map((part) => (part.type === 'text' ? part.value : 'x')).join('');
+			const path = url.split(/[#?]/u)[0];
+			return !(
+				// Browsers remove tabs, newlines and trailing spaces from a URL, but `resolve()` does not.
+				(
+					/[\t\n\r]/u.test(path) ||
+					TRAILING_IGNORED.test(path) ||
+					// `[` would turn a pathname into a route ID, and `(group)` is a route ID segment.
+					// `resolve()` drops empty segments, so `//` would change the URL.
+					/[([]|\/\//u.test(path) ||
+					// `resolve('/foo/')` is a type error with the default `trailingSlash`.
+					(path.length > 1 && path.endsWith('/'))
+				)
+			);
+		}
+
 		/** Convert a root-relative pathname to the argument form of `resolve()` / `asset()`. */
 		function adjustForKit(segments: Segment[], fn: 'resolve' | 'asset'): Segment[] | null {
 			const [first, ...rest] = segments;
-			const last = segments[segments.length - 1];
 			if (
 				first?.type !== 'text' ||
 				!first.value.startsWith('/') ||
@@ -2850,27 +3077,7 @@ export default createRule('no-navigation-without-resolve', {
 			) {
 				return null;
 			}
-			// Browsers remove tabs, newlines and trailing spaces from a URL, but `resolve()` keeps them.
-			if (
-				segments.some((s) => s.type === 'text' && /[\t\n\r]/u.test(s.value)) ||
-				(last?.type === 'text' && TRAILING_IGNORED.test(last.value))
-			) {
-				return null;
-			}
-			// `[` would turn a pathname into a route ID, and `(group)` is a route ID segment.
-			// `resolve()` drops empty segments, so `//` would change the URL.
-			if (
-				segments.some((s) => s.type === 'text' && (s.value.includes('[') || s.value.includes('//')))
-			) {
-				return null;
-			}
-			// `resolve('/foo/')` is a type error with the default `trailingSlash`.
-			const path = segments
-				.map((s) => (s.type === 'text' ? s.value : 'x'))
-				.join('')
-				.split(/[#?]/u)[0];
-			if (path.length > 1 && path.endsWith('/')) return null;
-			if (path.includes('(')) return null;
+			if (!keepsPath(segments)) return null;
 			if (!isKit3) return segments;
 			// SvelteKit 3: pathnames are written without the leading slash (`/` stays as the root route ID).
 			if (fn === 'resolve' && first.value === '/' && rest.length === 0) return segments;
@@ -3001,6 +3208,8 @@ export default createRule('no-navigation-without-resolve', {
 				report.messageId === 'rootRelativeFile' && !/[#?]/u.test(report.finding.value)
 					? ['asset', 'resolve']
 					: ['resolve'];
+			// `/docs{suffix}` with `const suffix = '/'`: check the text that is known, too.
+			if (!keepsPath(pathOf(value[0] ?? []))) return [];
 			const suggestions: SuggestionReportDescriptor[] = [];
 			const imports = findPathsImport(at);
 			const [pathname, query] = splitQuery(segments);
@@ -3054,10 +3263,7 @@ export default createRule('no-navigation-without-resolve', {
 			for (const arg of args) {
 				if (arg.type === 'SpreadElement') continue;
 				const value = evaluator.evaluateUrl(arg);
-				if (
-					name === 'preloadCode' &&
-					(value.some(isNotPathname) || evaluator.mayBeAbsoluteUrl(arg))
-				) {
+				if (name === 'preloadCode' && value.some(isNotPathname)) {
 					context.report({ node: arg, messageId: 'preloadCodePathname' });
 					continue;
 				}
@@ -3085,6 +3291,7 @@ export default createRule('no-navigation-without-resolve', {
 			const first = alt.find((part) => part.type !== 'text' || part.value !== '');
 			if (!first) return true;
 			if (first.type === 'unknown') return Boolean(first.origin);
+			if (first.type === 'absolute') return true;
 			if (first.type === 'based') return ABSOLUTE_LABELS.has(first.label);
 			return first.type === 'text' && (isExternalText(first.value) || !first.value.startsWith('/'));
 		}
@@ -3099,10 +3306,9 @@ export default createRule('no-navigation-without-resolve', {
 					isNotPathname(alt) ||
 					alt?.[0]?.type === 'resolved' ||
 					alt?.[0]?.type === 'based' ||
-					alt?.some((part) => part.type === 'text' && /[#?]/u.test(part.value))
+					(alt != null && hasQuery(alt))
 			);
-			if (isUrl || evaluator.mayBeAbsoluteUrl(arg))
-				context.report({ node: arg, messageId: 'preloadCodeRouteId' });
+			if (isUrl) context.report({ node: arg, messageId: 'preloadCodeRouteId' });
 		}
 
 		function attributeValue(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): Value {
@@ -3119,7 +3325,9 @@ export default createRule('no-navigation-without-resolve', {
 				attribute.value.map((part) =>
 					part.type === 'SvelteLiteral'
 						? evaluator.evaluateUrl(part)
-						: evaluator.evaluateUrl(part.expression)
+						: evaluator
+								.evaluateUrl(part.expression)
+								.map((alt) => (nullishIsEmpty ? (alt ?? []) : alt))
 				)
 			);
 		}
@@ -3144,11 +3352,30 @@ export default createRule('no-navigation-without-resolve', {
 			return value[0]?.map((part) => (part.type === 'text' ? part.value : '')).join('');
 		}
 
+		/**
+		 * The values of an attribute in lower case. `null` means that there is no attribute (Svelte
+		 * removes one that is nullish), and `undefined` that the value is not known.
+		 */
+		function attributeTexts(
+			element: AST.SvelteElement,
+			name: string
+		): (string | null | undefined)[] {
+			const attribute = getAttribute(element, name);
+			if (!attribute) return [null];
+			return attributeValue(attribute).map((alt) =>
+				alt == null ? null : (textOf(alt)?.toLowerCase() ?? undefined)
+			);
+		}
+
 		const elements: AST.SvelteElement[] = [];
 
-		function formOwner(element: AST.SvelteElement): AST.SvelteElement | undefined {
-			if (getAttribute(element, 'form')) {
-				const id = literalAttribute(element, 'form');
+		/** The forms that may own the control. `undefined` means none, or one that is not known. */
+		function formOwners(element: AST.SvelteElement): (AST.SvelteElement | undefined)[] {
+			const attribute = getAttribute(element, 'form');
+			if (!attribute) return [parentForm(element)];
+			return attributeValue(attribute).map((alt) => {
+				if (alt == null) return parentForm(element);
+				const id = textOf(alt);
 				return id
 					? elements.find(
 							(candidate) =>
@@ -3158,7 +3385,10 @@ export default createRule('no-navigation-without-resolve', {
 								literalAttribute(candidate, 'id') === id
 						)
 					: undefined;
-			}
+			});
+		}
+
+		function parentForm(element: AST.SvelteElement): AST.SvelteElement | undefined {
 			let parent: AST.SvelteNode | null = element.parent;
 			while (parent) {
 				if (
@@ -3256,13 +3486,32 @@ export default createRule('no-navigation-without-resolve', {
 		function isSubmitControl(element: AST.SvelteElement): boolean {
 			if (element.kind !== 'html' || element.name.type !== 'SvelteName') return false;
 			const tag = element.name.name.toLowerCase();
-			const type = literalAttribute(element, 'type')?.toLowerCase();
-			if (tag === 'button') return type !== 'button' && type !== 'reset';
+			const types = attributeTexts(element, 'type');
+			if (tag === 'button') return types.some((type) => type !== 'button' && type !== 'reset');
 			return (
 				tag === 'input' &&
-				getAttribute(element, 'type') !== undefined &&
-				(type === undefined || type === 'submit' || type === 'image')
+				types.some((type) => type === undefined || type === 'submit' || type === 'image')
 			);
+		}
+
+		/** Whether every submission by the control to the form uses `method="dialog"`. */
+		function submitsAsDialog(
+			control: AST.SvelteElement,
+			form: AST.SvelteElement | undefined
+		): boolean {
+			return attributeTexts(control, 'formmethod')
+				.flatMap((method) => (method === null && form ? attributeTexts(form, 'method') : [method]))
+				.every((method) => method === 'dialog');
+		}
+
+		/** Whether the URL of the control does not matter when it submits the form. */
+		function isExemptControl(
+			control: AST.SvelteElement,
+			form: AST.SvelteElement | undefined
+		): boolean {
+			// A spread may set `rel="external"` or `method="dialog"` on the form.
+			if (form && (hasRelExternal(form.startTag) || (!strict && hasSpread(form)))) return true;
+			return submitsAsDialog(control, form);
 		}
 
 		/**
@@ -3270,21 +3519,26 @@ export default createRule('no-navigation-without-resolve', {
 		 * `formmethod` replaces the method, and there is no `formaction`.
 		 */
 		function submitsDialogForm(control: AST.SvelteElement, form: AST.SvelteElement): boolean {
-			const formmethod = getAttribute(control, 'formmethod');
-			if (
-				!formmethod ||
-				!isSubmitControl(control) ||
-				getAttribute(control, 'formaction') ||
-				(!strict && hasSpread(control)) ||
-				formOwner(control) !== form
-			) {
-				return false;
+			if (!isSubmitControl(control) || (!strict && hasSpread(control))) return false;
+			const methods = attributeTexts(control, 'formmethod');
+			const actions = attributeTexts(control, 'formaction');
+
+			function replaces(method: string | null | undefined) {
+				return method === undefined ? strict : method !== null && method !== 'dialog';
 			}
-			return attributeValue(formmethod).some((alt) => {
-				if (alt == null) return false;
-				if (alt.some((part) => part.type !== 'text')) return strict;
-				return render(alt).toLowerCase() !== 'dialog';
-			});
+
+			function isAbsent(action: string | null | undefined) {
+				return action === null || (strict && action === undefined);
+			}
+
+			// When both depend on a condition, it may be the same one.
+			const isCertain = strict || methods.every(replaces) || actions.every(isAbsent);
+			return (
+				isCertain &&
+				methods.some(replaces) &&
+				actions.some(isAbsent) &&
+				formOwners(control).includes(form)
+			);
 		}
 
 		function checkElement(element: AST.SvelteElement) {
@@ -3296,20 +3550,13 @@ export default createRule('no-navigation-without-resolve', {
 			if ((config.kind === 'link' || tag === 'form') && hasRelExternal(element.startTag)) return;
 			if (
 				tag === 'form' &&
-				literalAttribute(element, 'method')?.toLowerCase() === 'dialog' &&
+				attributeTexts(element, 'method').every((method) => method === 'dialog') &&
 				!elements.some((control) => submitsDialogForm(control, element))
 			)
 				return;
 			if (tag === 'button' || tag === 'input') {
 				if (!isSubmitControl(element)) return;
-				const form = formOwner(element);
-				if (form && hasRelExternal(form.startTag)) return;
-				// A spread may set `rel="external"` or `method="dialog"` on the form.
-				if (!strict && form && hasSpread(form)) return;
-				const method = getAttribute(element, 'formmethod')
-					? literalAttribute(element, 'formmethod')
-					: form && literalAttribute(form, 'method');
-				if (method?.toLowerCase() === 'dialog') return;
+				if (formOwners(element).every((form) => isExemptControl(element, form))) return;
 			}
 			// A spread may set `rel="external"` or replace the URL, so nothing can be proven.
 			if (!strict && hasSpread(element)) return;

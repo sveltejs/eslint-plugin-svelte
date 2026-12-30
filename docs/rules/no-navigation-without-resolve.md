@@ -28,14 +28,14 @@ The rule checks these places:
 - the URL argument of `goto()`, `pushState()`, `replaceState()` and `preloadData()`
 - the argument of `preloadCode()` on SvelteKit 2 (on SvelteKit 3 it takes a route ID, so a URL or a value that does not start with `/` is reported)
 
-It follows values through string concatenation, template literals, `? :`, `||`, `??`, local variables (every value assigned to them, in any order), `$state()`, `$derived()`, default values of `$props()`, arrays, objects and `{#each}` blocks. With TypeScript type information, it also uses declared string literal types and `ResolvedPathname`.
+It follows values through string concatenation, template literals, `? :`, `||`, `??`, local variables (every value assigned to them, in any order), `$state()`, `$derived()`, reactive declarations (`$: href = …`), default values of `$props()`, arrays, objects and `{#each}` blocks. With TypeScript type information, it also uses declared string literal types and `ResolvedPathname`.
 
 The rule reports:
 
 - **Root-relative URLs** like `/about`. Use `resolve('/about')`. For links to files in `static`, use `asset()`.
 - **Relative URLs** like `about`, `./about` and `../about`, only with `strict` or `allowRelativePaths: false`. They usually keep the base path, but depend on the current URL (and its trailing slash), so they may point to the wrong page or outside the base path. SvelteKit 2 `preloadCode()` requires a root-relative pathname, so relative URLs are always reported there.
 - **Anything before `resolve()`**, like `` `${page.url.origin}${resolve('/about')}` ``. During server rendering, `resolve()` can return a relative path such as `./about`, so the result breaks. `` `${base}${resolve('/about')}` `` adds the base path twice. An unknown value before `resolve()` (which may be empty) is reported only with `strict`.
-- **A path after `resolve()`**, like `resolve('/blog') + '/' + slug`. It bypasses the route type checks of `resolve()`, and `resolve('/') + '/about'` even becomes `//about` (another host) when there is no base path. Pass the whole path to `resolve()` instead: `resolve('/blog/[slug]', { slug })`. A query (`?…`) or a hash (`#…`) after `resolve()` is fine. A path after `asset()` is fine too.
+- **A path after `resolve()`**, like `resolve('/blog') + '/' + slug`. It bypasses the route type checks of `resolve()`, and `resolve('/') + '/about'` even becomes `//about` (another host) when there is no base path. Pass the whole path to `resolve()` instead: `resolve('/blog/[slug]', { slug })`. A query (`?…`) or a hash (`#…`) after `resolve()` is fine, and so is any text when the argument already has one (`resolve('/search?q=a') + '&page=2'`). A path after `asset()` is fine too.
 - **Non-HTTP(S) URLs in navigation calls**, such as `goto('mailto:hello@example.com')`. HTTP(S) and protocol-relative URLs may be same-origin, so they are skipped by default and reported as unverifiable with `strict`. SvelteKit 2 `preloadCode()` requires a pathname, so absolute URLs are reported there.
 
 For URL-taking sinks (excluding `preloadCode()`), these are accepted:
@@ -49,7 +49,7 @@ For URL-taking sinks (excluding `preloadCode()`), these are accepted:
 
 For forms, the exemption for `rel="external"` also applies to submit controls owned by that form (including a statically known `form="id"`). This follows the [HTML meaning of `external`](https://html.spec.whatwg.org/multipage/links.html#link-type-external); it is not a guarantee that SvelteKit will bypass its router or `use:enhance`. Use `data-sveltekit-reload` when a GET form must bypass the router, and do not use `use:enhance` for an endpoint that is not a SvelteKit form action. If a submit control intentionally targets a different application from its form, use an ESLint disable comment on that control.
 
-Non-submit buttons/inputs and submissions whose effective method is `dialog` are skipped. A submit control's `formmethod` overrides its owner's `method`, so the `action` of a `dialog` form is checked when a submit control uses it with another method. Empty actions and named actions such as `?/login` remain valid; an action on another route still needs a base-aware path.
+Non-submit buttons/inputs and submissions whose effective method is `dialog` are skipped. A submit control's `formmethod` overrides its owner's `method`, so the `action` of a `dialog` form is checked when a submit control uses it with another method. An attribute that is `null` or `undefined` counts as missing, as in Svelte. Empty actions and named actions such as `?/login` remain valid; an action on another route still needs a base-aware path.
 
 See SvelteKit's [link options](https://svelte.dev/docs/kit/link-options), [form actions](https://svelte.dev/docs/kit/form-actions), and [`$app/navigation`](https://svelte.dev/docs/kit/$app-navigation). `preloadCode()` takes one pathname on Kit 2 and one route ID on Kit 3; extra arguments are not URL sinks.
 
@@ -152,7 +152,8 @@ The rule also checks `goto()` and other calls in plain `.js` / `.ts` files (for 
 - The rule does not know what functions return. For example, a helper that builds a localized URL without the base path is not reported. Use `strict` if you need to catch those.
 - The rule does not know your router type. On SvelteKit 3 with `router.type: 'hash'`, `goto('#foo')` is not reported, although it does not work there. On SvelteKit 2 with `router.type: 'hash'` and a base path, `resolve()` itself returns a broken URL ([sveltejs/kit#14894](https://github.com/sveltejs/kit/issues/14894)).
 - An element with a spread attribute (`<a {...props} href="/about">`) is not checked, because the spread may set `rel` or replace the URL. The same goes for a submit control in a `<form>` with a spread attribute. `strict` checks them.
-- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, or passing it to a function), its value is treated as unknown. Passing only a string or the `length` of an array (e.g. `track(link.href)`, `format(links.length)`) is fine, but a destructured `length` is not recognized.
+- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, returning it from a function, calling one of its functions like `link.onclick()`, or passing it to a function), its value is treated as unknown. Passing or returning only a string or the `length` of an array (e.g. `track(link.href)`, `format(links.length)`) is fine, but a destructured `length` is not recognized.
+- `new URL(path, base)` is checked when the base is `page.url`, `location` or their `origin`, or a written-out URL such as `https://svelte.dev`. Other bases, such as `document.baseURI`, are unknown.
 - `<svelte:element this="a">` is not checked.
 - `redirect()` is not checked yet.
 

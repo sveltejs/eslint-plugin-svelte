@@ -146,6 +146,24 @@ describe('no-navigation-without-resolve with different SvelteKit versions', () =
 		]);
 	});
 
+	it('ignores unreachable values of `preloadCode()` on SvelteKit 3', () => {
+		const code = `<script>
+	import { preloadCode } from '$app/navigation';
+	import { page } from '$app/state';
+
+	const preview = false;
+	const target = preview ? page.url.href : '/home';
+
+	preloadCode(target);
+	preloadCode('/home' || page.url.href);
+	preloadCode(target || page.url.href);
+	preloadCode(page.data.preview ? page.url.href : '/home');
+</script>`;
+		assert.deepStrictEqual(lint('3.1.1', true, code), [
+			{ line: 11, messageId: 'preloadCodeRouteId', suggestions: [] }
+		]);
+	});
+
 	it('reports values that cannot be a route ID in `preloadCode()` on SvelteKit 3', () => {
 		const code = `<script>
 	import { preloadCode } from '$app/navigation';

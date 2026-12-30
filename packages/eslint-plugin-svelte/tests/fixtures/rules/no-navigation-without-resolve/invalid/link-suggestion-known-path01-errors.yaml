@@ -1,0 +1,90 @@
+- message: "'/docs/' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 10
+  column: 4
+  suggestions: null
+- message: "'/docs/[slug]' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 11
+  column: 4
+  suggestions: null
+- message: "'/docs/(intro)/a' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 12
+  column: 4
+  suggestions: null
+- message: "'/a//b' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 13
+  column: 4
+  suggestions: null
+- message: "'/docs/' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 14
+  column: 4
+  suggestions: null
+- message: "'/docs/intro' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 15
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+        	const suffix = '/';
+        	const slug = '[slug]';
+        	const group = '(intro)';
+        	const empty = '/docs/';
+        	const page = 'intro';
+        	const query = '/?next=/a/';
+        </script>
+
+        <a href="/docs{suffix}">Docs</a>
+        <a href="/docs/{slug}">Docs</a>
+        <a href="/docs/{group}/a">Docs</a>
+        <a href="/a{suffix}{suffix}b">Docs</a>
+        <a href={empty}>Docs</a>
+        <a href={resolve(`/docs/${page}`)}>Docs</a>
+        <a href="/docs?next={suffix}">Docs</a>
+        <a href="/docs{query}">Docs</a>
+- message: "'/docs?next=/' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 16
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+        	const suffix = '/';
+        	const slug = '[slug]';
+        	const group = '(intro)';
+        	const empty = '/docs/';
+        	const page = 'intro';
+        	const query = '/?next=/a/';
+        </script>
+
+        <a href="/docs{suffix}">Docs</a>
+        <a href="/docs/{slug}">Docs</a>
+        <a href="/docs/{group}/a">Docs</a>
+        <a href="/a{suffix}{suffix}b">Docs</a>
+        <a href={empty}>Docs</a>
+        <a href="/docs/{page}">Docs</a>
+        <a href={`${resolve('/docs')}?next=${suffix}`}>Docs</a>
+        <a href="/docs{query}">Docs</a>
+- message: "'/docs/?next=/a/' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 17
+  column: 4
+  suggestions: null

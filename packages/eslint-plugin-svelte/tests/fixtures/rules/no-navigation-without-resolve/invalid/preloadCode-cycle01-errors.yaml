@@ -1,0 +1,5 @@
+- message: On SvelteKit 2, `preloadCode()` takes a base-prefixed pathname, not an
+    absolute URL, relative URL, query, or fragment.
+  line: 9
+  column: 22
+  suggestions: null
