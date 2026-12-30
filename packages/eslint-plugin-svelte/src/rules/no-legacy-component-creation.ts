@@ -2,7 +2,7 @@ import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
 import { findVariable } from '../utils/ast-utils.js';
 import { prepareImport } from '../utils/import-fixer.js';
-import type { RuleContext } from '../types.js';
+import type { RuleContext, SuggestionReportDescriptor } from '../types.js';
 
 /** Options that `mount` also accepts. */
 const MOUNT_OPTIONS = ['target', 'anchor', 'props', 'context', 'intro'];
@@ -14,17 +14,64 @@ export default createRule('no-legacy-component-creation', {
 			category: 'Best Practices',
 			recommended: false
 		},
-		fixable: 'code',
+		hasSuggestions: true,
 		schema: [],
 		messages: {
 			unexpected:
-				'Svelte 5 components are no longer classes. Use `mount` or `hydrate` from `svelte` instead.'
+				'Svelte 5 components are no longer classes. Use `mount` or `hydrate` from `svelte` instead.',
+			useMount:
+				'Use `mount`. Unlike `new`, it does not run `onMount` right away, and the result has no `$destroy`, `$set` or `$on`.'
 		},
 		type: 'problem',
 		conditions: [{ svelteVersions: ['5'] }]
 	},
 	create(context) {
 		const { sourceCode } = context;
+
+		function getSuggestions(
+			node: TSESTree.NewExpression,
+			callee: TSESTree.Identifier,
+			options: TSESTree.ObjectExpression
+		): SuggestionReportDescriptor[] {
+			// `(` of the arguments
+			const openParen = sourceCode.getTokenAfter(node.typeArguments ?? callee, {
+				filter: (token) => token.value === '(',
+				includeComments: false
+			})!;
+			if (
+				sourceCode
+					.getCommentsInside(node)
+					.some((comment) => comment.range[1] <= openParen.range[1]) ||
+				!options.properties.every((property) =>
+					MOUNT_OPTIONS.includes(getKeyName(property) ?? '')
+				) ||
+				!isInstanceUnused(context, node)
+			) {
+				return [];
+			}
+			const mount = prepareImport(context, {
+				source: 'svelte',
+				imported: 'mount',
+				local: 'mount'
+			});
+			if (!mount) {
+				return [];
+			}
+			return [
+				{
+					messageId: 'useMount',
+					*fix(fixer) {
+						const space = /\s/u.test(sourceCode.text.charAt(openParen.range[1])) ? '' : ' ';
+						yield* mount.fix(fixer);
+						yield fixer.replaceTextRange(
+							[node.range[0], openParen.range[1]],
+							`${mount.local}(${sourceCode.getText(callee)},${space}`
+						);
+					}
+				}
+			];
+		}
+
 		return {
 			NewExpression(node: TSESTree.NewExpression) {
 				const { callee } = node;
@@ -41,38 +88,7 @@ export default createRule('no-legacy-component-creation', {
 				context.report({
 					node,
 					messageId: 'unexpected',
-					*fix(fixer) {
-						// `(` of the arguments
-						const openParen = sourceCode.getTokenAfter(node.typeArguments ?? callee, {
-							filter: (token) => token.value === '(',
-							includeComments: false
-						})!;
-						if (
-							sourceCode
-								.getCommentsInside(node)
-								.some((comment) => comment.range[1] <= openParen.range[1]) ||
-							!options.properties.every((property) =>
-								MOUNT_OPTIONS.includes(getKeyName(property) ?? '')
-							) ||
-							!isInstanceUnused(context, node)
-						) {
-							return;
-						}
-						const mount = prepareImport(context, {
-							source: 'svelte',
-							imported: 'mount',
-							local: 'mount'
-						});
-						if (!mount) {
-							return;
-						}
-						const space = /\s/u.test(sourceCode.text.charAt(openParen.range[1])) ? '' : ' ';
-						yield* mount.fix(fixer);
-						yield fixer.replaceTextRange(
-							[node.range[0], openParen.range[1]],
-							`${mount.local}(${sourceCode.getText(callee)},${space}`
-						);
-					}
+					suggest: getSuggestions(node, callee, options)
 				});
 			}
 		};
@@ -80,9 +96,10 @@ export default createRule('no-legacy-component-creation', {
 });
 
 function getKeyName(property: TSESTree.ObjectLiteralElement): string | null {
-	return property.type === 'Property' && !property.computed && property.key.type === 'Identifier'
-		? property.key.name
-		: null;
+	if (property.type !== 'Property' || property.computed) {
+		return null;
+	}
+	return property.key.type === 'Identifier' ? property.key.name : String(property.key.value);
 }
 
 /** Checks whether the given identifier is a default import from a `.svelte` file. */

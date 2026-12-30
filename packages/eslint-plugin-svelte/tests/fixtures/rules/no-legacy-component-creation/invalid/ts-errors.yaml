@@ -2,4 +2,12 @@
     from `svelte` instead.
   line: 3
   column: 1
-  suggestions: null
+  suggestions:
+    - desc: Use `mount`. Unlike `new`, it does not run `onMount` right away, and the
+        result has no `$destroy`, `$set` or `$on`.
+      messageId: useMount
+      output: |
+        import App from './App.svelte';
+        import { mount } from 'svelte';
+
+        mount(App, ({ target: document.body }));
