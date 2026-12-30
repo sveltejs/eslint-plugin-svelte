@@ -1,14 +1,6 @@
 - message: Unexpected class using the ternary operator.
-  line: 8
-  column: 15
-  suggestions: null
-- message: Unexpected class using the ternary operator.
-  line: 9
-  column: 13
-  suggestions: null
-- message: Unexpected class using the ternary operator.
   line: 10
-  column: 13
+  column: 15
   suggestions: null
 - message: Unexpected class using the ternary operator.
   line: 11
@@ -23,8 +15,12 @@
   column: 13
   suggestions: null
 - message: Unexpected class using the ternary operator.
+  line: 14
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
   line: 15
-  column: 15
+  column: 13
   suggestions: null
 - message: Unexpected class using the ternary operator.
   line: 16
@@ -32,5 +28,41 @@
   suggestions: null
 - message: Unexpected class using the ternary operator.
   line: 17
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 19
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 20
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 21
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 22
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 24
+  column: 12
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 25
+  column: 26
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 27
+  column: 15
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 28
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 29
   column: 13
   suggestions: null
