@@ -26,7 +26,9 @@ This rule reports `$derived()` calls whose argument is built only from:
 - `const` variables initialized with any of the above
 - `undefined`, `NaN` and `Infinity`
 
-Anything else may read a reactive value, so the rule does not report it. This includes function calls, `new`, property access, spread, the `in` operator, store subscriptions such as `$store`, `let` variables and function parameters.
+Anything else may read a reactive value, so the rule does not report it. This includes function calls, `new`, property access, spread, the `in` and `instanceof` operators, store subscriptions such as `$store`, `let` variables and function parameters.
+
+Converting an object to a string or number may also read reactive values, because it calls the object's `toString()` or `valueOf()`. For example, `` `${url}` `` reads the reactive state of a `SvelteURL`. So template literals, computed keys and operators that convert their operands, such as `+`, `*` or `<`, are only reported when their operands are primitive values, not imports, arrays, objects or functions.
 
 <!--eslint-skip-->
 

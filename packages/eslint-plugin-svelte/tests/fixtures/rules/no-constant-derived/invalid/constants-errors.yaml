@@ -1,30 +1,54 @@
 - message: This `$derived()` does not read any reactive values, so it never
     updates. Use `$state()` instead, or no rune at all if the value is never
     reassigned.
-  line: 9
-  column: 24
-  suggestions: null
-- message: This `$derived()` does not read any reactive values, so it never
-    updates. Use `$state()` instead, or no rune at all if the value is never
-    reassigned.
   line: 10
-  column: 23
+  column: 24
   suggestions: null
 - message: This `$derived()` does not read any reactive values, so it never
     updates. Use `$state()` instead, or no rune at all if the value is never
     reassigned.
   line: 11
-  column: 25
+  column: 23
   suggestions: null
 - message: This `$derived()` does not read any reactive values, so it never
     updates. Use `$state()` instead, or no rune at all if the value is never
     reassigned.
   line: 12
-  column: 24
+  column: 25
   suggestions: null
 - message: This `$derived()` does not read any reactive values, so it never
     updates. Use `$state()` instead, or no rune at all if the value is never
     reassigned.
   line: 13
+  column: 24
+  suggestions: null
+- message: This `$derived()` does not read any reactive values, so it never
+    updates. Use `$state()` instead, or no rune at all if the value is never
+    reassigned.
+  line: 14
   column: 26
+  suggestions: null
+- message: This `$derived()` does not read any reactive values, so it never
+    updates. Use `$state()` instead, or no rune at all if the value is never
+    reassigned.
+  line: 15
+  column: 30
+  suggestions: null
+- message: This `$derived()` does not read any reactive values, so it never
+    updates. Use `$state()` instead, or no rune at all if the value is never
+    reassigned.
+  line: 16
+  column: 22
+  suggestions: null
+- message: This `$derived()` does not read any reactive values, so it never
+    updates. Use `$state()` instead, or no rune at all if the value is never
+    reassigned.
+  line: 17
+  column: 26
+  suggestions: null
+- message: This `$derived()` does not read any reactive values, so it never
+    updates. Use `$state()` instead, or no rune at all if the value is never
+    reassigned.
+  line: 18
+  column: 22
   suggestions: null

@@ -1,10 +1,25 @@
 import type { TSESTree } from '@typescript-eslint/types';
-import type { Variable } from '@typescript-eslint/scope-manager';
+import type { Definition, Variable } from '@typescript-eslint/scope-manager';
 import { createRule } from '../utils/index.js';
 import { findVariable } from '../utils/ast-utils.js';
 
 /** Globals that always hold the same primitive value. */
 const CONSTANT_GLOBALS = new Set(['undefined', 'NaN', 'Infinity']);
+
+/**
+ * What is known about the value of an expression:
+ * - `primitive`: it is always the same primitive value.
+ * - `constant`: it is always the same value, but may be an object. Converting an object to a
+ *   string or number may call its `toString()` or `valueOf()`, which may read reactive values.
+ * - `unknown`: it may read reactive values.
+ */
+type ValueKind = 'primitive' | 'constant' | 'unknown';
+
+/** Gets what is known about a value that may come from any of the given kinds. */
+function combineKinds(kinds: ValueKind[]): ValueKind {
+	if (kinds.includes('unknown')) return 'unknown';
+	return kinds.includes('constant') ? 'constant' : 'primitive';
+}
 
 export default createRule('no-constant-derived', {
 	meta: {
@@ -31,90 +46,132 @@ export default createRule('no-constant-derived', {
 		]
 	},
 	create(context) {
-		const constantVariables = new Map<Variable, boolean>();
+		const variableKinds = new Map<Variable, ValueKind>();
+
+		/** Checks whether the given expression evaluates without reading any reactive value. */
+		function isConstant(node: TSESTree.Node): boolean {
+			return getValueKind(node) !== 'unknown';
+		}
+
+		/** Checks whether the given expression always evaluates to the same primitive value. */
+		function isPrimitive(node: TSESTree.Node): boolean {
+			return getValueKind(node) === 'primitive';
+		}
 
 		/**
-		 * Checks whether the given expression evaluates without reading any reactive value.
+		 * Gets what is known about the value of the given expression.
 		 * Anything that may run user code or read a property, such as calls, `new`,
-		 * member access, spread and `in`, is treated as possibly reactive.
+		 * member access, spread, `in` and `instanceof`, is treated as possibly reactive.
+		 * Operators that convert their operands to strings or numbers require primitive operands,
+		 * because converting an object may call its `toString()` or `valueOf()`.
 		 */
-		function isConstant(node: TSESTree.Node): boolean {
+		function getValueKind(node: TSESTree.Node): ValueKind {
 			switch (node.type) {
 				case 'Literal':
+					// RegExp literals create objects.
+					return 'regex' in node ? 'constant' : 'primitive';
 				case 'ArrowFunctionExpression':
 				case 'FunctionExpression':
-					return true;
+					return 'constant';
 				case 'Identifier':
-					return isConstantIdentifier(node);
+					return getIdentifierKind(node);
 				case 'TemplateLiteral':
-					return node.expressions.every(isConstant);
+					return node.expressions.every(isPrimitive) ? 'primitive' : 'unknown';
 				case 'ArrayExpression':
-					return node.elements.every((element) => element === null || isConstant(element));
+					return node.elements.every((element) => element === null || isConstant(element))
+						? 'constant'
+						: 'unknown';
 				case 'ObjectExpression':
 					return node.properties.every(
 						(property) =>
 							property.type === 'Property' &&
-							(!property.computed || isConstant(property.key)) &&
+							(!property.computed || isPrimitive(property.key)) &&
 							isConstant(property.value)
-					);
+					)
+						? 'constant'
+						: 'unknown';
 				case 'UnaryExpression':
-					return isConstant(node.argument);
+					if (node.operator === '+' || node.operator === '-' || node.operator === '~') {
+						return isPrimitive(node.argument) ? 'primitive' : 'unknown';
+					}
+					// `!`, `typeof`, `void` and `delete` don't convert the operand.
+					return isConstant(node.argument) ? 'primitive' : 'unknown';
 				case 'BinaryExpression':
-					// `in` reads the right operand, which may be a reactive object.
-					return node.operator !== 'in' && isConstant(node.left) && isConstant(node.right);
+					if (node.operator === '===' || node.operator === '!==') {
+						// Strict equality compares objects without converting them.
+						return isConstant(node.left) && isConstant(node.right) ? 'primitive' : 'unknown';
+					}
+					if (node.operator === 'in' || node.operator === 'instanceof') {
+						// `in` reads the right operand, which may be a reactive object,
+						// and `instanceof` may call the `Symbol.hasInstance` method of the right operand.
+						return 'unknown';
+					}
+					return isPrimitive(node.left) && isPrimitive(node.right) ? 'primitive' : 'unknown';
 				case 'LogicalExpression':
-					return isConstant(node.left) && isConstant(node.right);
+					return combineKinds([getValueKind(node.left), getValueKind(node.right)]);
 				case 'ConditionalExpression':
-					return isConstant(node.test) && isConstant(node.consequent) && isConstant(node.alternate);
+					return isConstant(node.test)
+						? combineKinds([getValueKind(node.consequent), getValueKind(node.alternate)])
+						: 'unknown';
 				case 'SequenceExpression':
-					return node.expressions.every(isConstant);
+					return node.expressions.every(isConstant)
+						? getValueKind(node.expressions[node.expressions.length - 1])
+						: 'unknown';
 				case 'TSAsExpression':
 				case 'TSSatisfiesExpression':
 				case 'TSNonNullExpression':
 				case 'TSTypeAssertion':
-					return isConstant(node.expression);
+					return getValueKind(node.expression);
 				default:
-					return false;
+					return 'unknown';
 			}
 		}
 
-		/** Checks whether the given identifier always refers to the same value. */
-		function isConstantIdentifier(node: TSESTree.Identifier): boolean {
+		/** Gets what is known about the value the given identifier refers to. */
+		function getIdentifierKind(node: TSESTree.Identifier): ValueKind {
 			if (node.name.startsWith('$')) {
 				// Store subscriptions and runes.
-				return false;
+				return 'unknown';
 			}
 			const variable = findVariable(context, node);
 			if (!variable || variable.defs.length === 0) {
-				return CONSTANT_GLOBALS.has(node.name);
+				return CONSTANT_GLOBALS.has(node.name) ? 'primitive' : 'unknown';
 			}
-			return isConstantVariable(variable);
+			return getVariableKind(variable);
 		}
 
 		/**
-		 * Checks whether the given variable is an import, or a `const` whose initializer is constant.
-		 * Destructured `$props()` and `$state()` objects are not constant because their initializers are calls.
+		 * Gets what is known about the value of the given variable.
+		 * Only imports and `const` variables whose initializer is constant never change.
+		 * Destructured `$props()` and `$state()` objects are unknown because their initializers are calls.
 		 */
-		function isConstantVariable(variable: Variable): boolean {
-			const cached = constantVariables.get(variable);
+		function getVariableKind(variable: Variable): ValueKind {
+			const cached = variableKinds.get(variable);
 			if (cached != null) {
 				return cached;
 			}
-			// Assume the variable is not constant while checking it, in case it refers to itself.
-			constantVariables.set(variable, false);
-			const result = variable.defs.every((def) => {
-				if (def.type === 'ImportBinding') {
-					return true;
-				}
-				return (
-					def.type === 'Variable' &&
-					def.parent.kind === 'const' &&
-					def.node.init != null &&
-					isConstant(def.node.init)
-				);
-			});
-			constantVariables.set(variable, result);
+			// Assume the variable is unknown while checking it, in case it refers to itself.
+			variableKinds.set(variable, 'unknown');
+			const result = combineKinds(variable.defs.map(getDefinitionKind));
+			variableKinds.set(variable, result);
 			return result;
+		}
+
+		/** Gets what is known about the value of the given variable definition. */
+		function getDefinitionKind(def: Definition): ValueKind {
+			if (def.type === 'ImportBinding') {
+				// Imports may be reactive objects, such as a `SvelteURL` exported from a `.svelte.js` module.
+				return 'constant';
+			}
+			if (def.type !== 'Variable' || def.parent.kind !== 'const' || def.node.init == null) {
+				return 'unknown';
+			}
+			const kind = getValueKind(def.node.init);
+			if (kind === 'unknown' || def.node.id.type === 'Identifier') {
+				return kind;
+			}
+			// A destructured value is a part of the initializer, which may be an object.
+			return 'constant';
 		}
 
 		return {
