@@ -1,0 +1,27 @@
+- message: Destructure roots from $tree for better change tracking & fewer redraws
+  line: 8
+  column: 8
+  suggestions:
+    - desc: Using the predefined reactive variable children
+      messageId: fixUseVariable
+      output: |
+        <script>
+        	import { writable } from 'svelte/store';
+        	const tree = writable({ roots: [{ children: [1, 2] }] });
+        	$: children = $tree.roots;
+        </script>
+
+        {children.length}
+        {#each children as { children }}{children.length}{/each}
+    - desc: "Using destructuring like $: ({ roots } = $tree); will run faster"
+      messageId: fixUseDestructuring
+      output: |
+        <script>
+        	import { writable } from 'svelte/store';
+        	const tree = writable({ roots: [{ children: [1, 2] }] });
+        	$: children = $tree.roots;
+        $: ({ roots } = $tree);
+        </script>
+
+        {children.length}
+        {#each roots as { children }}{children.length}{/each}

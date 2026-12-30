@@ -1,19 +1,14 @@
 import type { TSESTree } from '@typescript-eslint/types';
+import type { Scope } from '@typescript-eslint/scope-manager';
 import {
 	getPropertyName,
-	getInnermostScope,
 	findVariable as findVariableByName
 } from '@eslint-community/eslint-utils';
 import type { AST } from 'svelte-eslint-parser';
 import { keyword } from 'esutils';
 import type { SuggestionReportDescriptor } from '../types.js';
 import { createRule } from '../utils/index.js';
-import {
-	isExpressionIdentifier,
-	isModuleScript,
-	findVariable,
-	getScope
-} from '../utils/ast-utils.js';
+import { isModuleScript, findVariable } from '../utils/ast-utils.js';
 import { getSvelteContext } from '../utils/svelte-context.js';
 import { SVELTE_RUNES } from '../shared/runes.js';
 
@@ -43,6 +38,12 @@ export default createRule('prefer-destructured-store-props', {
 		let mainScript: AST.SvelteScriptElement | null = null;
 		const svelteContext = getSvelteContext(context);
 		const runes = svelteContext?.runes === true;
+
+		const references = new Map(
+			context.sourceCode.scopeManager.scopes
+				.flatMap((scope) => scope.references)
+				.map((reference) => [reference.identifier as TSESTree.Node, reference])
+		);
 
 		// Store off instances of probably-destructurable statements
 		const reports: StoreMemberExpression[] = [];
@@ -136,24 +137,45 @@ export default createRule('prefer-destructured-store-props', {
 			return moduleScope?.set.has(name) || false;
 		}
 
-		/** Checks whether the given name refers to a local variable (e.g. an `{#each}` item) at the given node. */
-		function hasLocalVariableAt(name: string, node: TSESTree.Node) {
-			const variable = findVariableByName(getInnermostScope(getScope(context, node), node), name);
-			return Boolean(
-				variable && variable.scope.type !== 'module' && variable.scope.type !== 'global'
-			);
+		/** Checks whether the given name refers to a local variable (e.g. an `{#each}` item) at the given store access. */
+		function hasLocalVariableAt(name: string, node: StoreMemberExpression) {
+			// `{#each $foo.bar as { id }}` is in the range of the `{#each}` scope, but `id` is not defined at `$foo.bar`.
+			const scope = references.get(node.object)?.from;
+			const variable = scope && findVariableByName(scope, name);
+			return Boolean(variable && isLocalScope(variable.scope));
 		}
 
 		/**
-		 * Get the variable that the identifier refers to.
-		 * `{#each $foo[id] as { id }}` is in the range of the `{#each}` scope, but the first `id` is from outside.
+		 * Checks whether the access only runs if a check of the store value passes, e.g. `$foo && $foo.bar`.
+		 * Destructuring would run without the check, and it throws if the store value is nullish.
 		 */
-		function resolveVariable(id: TSESTree.Identifier) {
-			for (const scope of context.sourceCode.scopeManager.scopes) {
-				const reference = scope.references.find((reference) => reference.identifier === id);
-				if (reference?.resolved) return reference.resolved;
+		function isGuarded(node: StoreMemberExpression): boolean {
+			const checks: (TSESTree.Node | AST.SvelteNode)[] = [];
+			let child: TSESTree.Node | AST.SvelteNode = node;
+			let parent = node.parent as TSESTree.Node | AST.SvelteNode | null;
+			while (parent) {
+				if (parent.type === 'LogicalExpression' && parent.right === child) {
+					checks.push(parent.left);
+				} else if (parent.type === 'ConditionalExpression' && parent.test !== child) {
+					checks.push(parent.test);
+				} else if (parent.type === 'SvelteIfBlock' && parent.expression !== child) {
+					checks.push(parent.expression);
+				}
+				child = parent;
+				parent = parent.parent as TSESTree.Node | AST.SvelteNode | null;
 			}
-			return findVariable(context, id);
+			return [...references.keys()].some(
+				(id) =>
+					id.type === 'Identifier' &&
+					id.name === node.object.name &&
+					// `$foo.a && $foo.b` already throws if `$foo` is nullish.
+					!(
+						id.parent.type === 'MemberExpression' &&
+						id.parent.object === id &&
+						!id.parent.optional
+					) &&
+					checks.some((check) => check.range[0] <= id.range[0] && id.range[1] <= check.range[1])
+			);
 		}
 
 		return {
@@ -182,7 +204,8 @@ export default createRule('prefer-destructured-store-props', {
 				storeMemberAccessStack.unshift({ node, identifiers: [] });
 			},
 			Identifier(node: TSESTree.Identifier) {
-				storeMemberAccessStack[0]?.identifiers.push(node);
+				// An outer access also depends on the variables in an inner access, e.g. `$foo[$bar[i]]`.
+				for (const { identifiers } of storeMemberAccessStack) identifiers.push(node);
 			},
 			"MemberExpression[object.type='Identifier'][object.name=/^\\$[^\\$]/]:exit"(
 				node: StoreMemberExpression
@@ -192,11 +215,8 @@ export default createRule('prefer-destructured-store-props', {
 				if (isWriteTarget(node)) return;
 
 				for (const id of identifiers) {
-					if (!isExpressionIdentifier(id)) continue;
-					const variable = resolveVariable(id);
-					const isTopLevel =
-						!variable || variable.scope.type === 'module' || variable.scope.type === 'global';
-					if (!isTopLevel) {
+					const variable = references.get(id)?.resolved;
+					if (variable && isLocalScope(variable.scope)) {
 						// Member expressions may use variables defined with {#each} etc.
 						return;
 					}
@@ -213,7 +233,9 @@ export default createRule('prefer-destructured-store-props', {
 					if (
 						// Avoid suggestions for:
 						//  dynamic accesses like {$foo[bar]}
-						!node.computed
+						!node.computed &&
+						//  method calls like {$foo.bar()}, because `bar` would lose `this`
+						!isCalled(node)
 					) {
 						for (const variable of new Set(findReactiveVariable(node.object, node.property.name))) {
 							// The name may be shadowed at the node, e.g. by an `{#each}` item.
@@ -236,7 +258,8 @@ export default createRule('prefer-destructured-store-props', {
 							//  no <script> ending
 							scriptEndTag &&
 							//  `$foo?.bar`, because destructuring throws if the store value is nullish
-							!node.optional
+							!node.optional &&
+							!isGuarded(node)
 						) {
 							suggest.push({
 								messageId: runes ? 'fixUseDerivedDestructuring' : 'fixUseDestructuring',
@@ -331,6 +354,30 @@ function isWriteTarget(node: TSESTree.Node): boolean {
 			return isWriteTarget(parent);
 		case 'AssignmentPattern':
 			return parent.left === node && isWriteTarget(parent);
+		default:
+			return false;
+	}
+}
+
+/** Checks whether the scope is in a block or a function. */
+function isLocalScope(scope: Scope): boolean {
+	return scope.type !== 'module' && scope.type !== 'global';
+}
+
+/** Checks whether the member is called as a method. */
+function isCalled(node: TSESTree.Node): boolean {
+	const { parent } = node;
+	switch (parent?.type) {
+		case 'CallExpression':
+			return parent.callee === node;
+		case 'TaggedTemplateExpression':
+			return parent.tag === node;
+		case 'TSAsExpression':
+		case 'TSTypeAssertion':
+		case 'TSNonNullExpression':
+		case 'TSSatisfiesExpression':
+		case 'ChainExpression':
+			return isCalled(parent);
 		default:
 			return false;
 	}

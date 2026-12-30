@@ -1,0 +1,21 @@
+- message: Destructure filter from $items for better change tracking & fewer redraws
+  line: 8
+  column: 6
+  suggestions: null
+- message: Destructure length from $items for better change tracking & fewer redraws
+  line: 8
+  column: 37
+  suggestions:
+    - desc: "Using destructuring like $: ({ length } = $items); will run faster"
+      messageId: fixUseDestructuring
+      output: |
+        <script>
+        	import { writable } from 'svelte/store';
+        	const items = writable([1, 2, 3]);
+        	const filters = [(n) => n > 1, (n) => n > 2];
+        $: ({ length: length1 } = $items);
+        </script>
+
+        {#each filters as filter}
+        	<p>{$items.filter(filter).length} {length1}</p>
+        {/each}
