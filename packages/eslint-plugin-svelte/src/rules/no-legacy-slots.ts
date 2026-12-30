@@ -3,7 +3,12 @@ import type { TSESTree } from '@typescript-eslint/types';
 import type { Rule } from 'eslint';
 import { keyword } from 'esutils';
 import { createRule } from '../utils/index.js';
-import { findAttribute, getStaticAttributeValue, isVoidHtmlElement } from '../utils/ast-utils.js';
+import {
+	findAttribute,
+	findVariable,
+	getStaticAttributeValue,
+	isVoidHtmlElement
+} from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
 
 /** Names that `keyword.isIdentifierES6` accepts, but that cannot be declared in a module. */
@@ -37,7 +42,8 @@ export default createRule('no-legacy-slots', {
 		const slotElements: AST.SvelteElement[] = [];
 		const styleElements: AST.SvelteStyleElement[] = [];
 		const slotAttributes: { element: AST.SvelteElement; attribute: AST.SvelteAttribute }[] = [];
-		const groupBindings: AST.SvelteBindingDirective[] = [];
+		/** The nodes that declare a variable which `bind:group={variable.value}` uses. */
+		const groupBindingDeclarations = new Set<unknown>();
 		let isCustomElement = isCustomElementByConfig(context);
 
 		/** Prepares the suggestion that wraps the slotted element in a snippet. */
@@ -67,7 +73,8 @@ export default createRule('no-legacy-slots', {
 				hasConstTag(component) ||
 				component.children.some((child) => child.type === 'SvelteDeclarationTag') ||
 				usesSiblingSnippetName(component, node) ||
-				hasGroupBindingToLet(node, letDirectives) ||
+				// Svelte does not allow `bind:group` with snippet parameters.
+				groupBindingDeclarations.has(node) ||
 				// Svelte allows only slotted elements next to `slot="default"`.
 				component.children.some(
 					(child) => child.type === 'SvelteElement' && getSlotName(child) === 'default'
@@ -93,7 +100,13 @@ export default createRule('no-legacy-slots', {
 			const close = '{/snippet}';
 
 			if (isSpecial(node, 'svelte:fragment')) {
-				if (!endTag || hasComment(startTag)) {
+				const lastChild = node.children.at(-1);
+				if (
+					!endTag ||
+					hasComment(startTag) ||
+					// `</svelte:fragment>` also closes this element, but `{/snippet}` does not.
+					(lastChild?.type === 'SvelteElement' && isImplicitlyClosed(lastChild))
+				) {
 					return null;
 				}
 				return function* (fixer) {
@@ -167,26 +180,6 @@ export default createRule('no-legacy-slots', {
 			);
 		}
 
-		/**
-		 * Checks for `bind:group={item.value}` where `item` comes from `let:`.
-		 * Svelte does not allow it with snippet parameters.
-		 */
-		function hasGroupBindingToLet(
-			node: AST.SvelteElement,
-			letDirectives: AST.SvelteLetDirective[]
-		): boolean {
-			const roots = groupBindings
-				.filter((directive) => isInRange(directive.range, node.range))
-				.map((directive) => getRootObject(directive.expression));
-			return getReferences(node).some(
-				(reference) =>
-					roots.includes(reference.identifier as TSESTree.Identifier) &&
-					reference.resolved?.defs.some((definition) =>
-						letDirectives.some((directive) => isInRange(definition.name.range, directive.range))
-					)
-			);
-		}
-
 		/** Takes the attribute out of the start tag without joining the text around it. */
 		function removeAttribute(
 			fixer: Rule.RuleFixer,
@@ -223,13 +216,18 @@ export default createRule('no-legacy-slots', {
 			},
 			SvelteDirective(node) {
 				if (node.kind === 'Binding' && node.key.name.name === 'group') {
-					groupBindings.push(node);
+					const root = getRootObject(node.expression);
+					const variable = root?.type === 'Identifier' && findVariable(context, root);
+					for (const definition of variable ? variable.defs : []) {
+						groupBindingDeclarations.add(definition.node);
+					}
 				}
 			},
 			SvelteElement(node) {
-				if (isSpecial(node, 'svelte:options') && findAttribute(node, 'customElement')) {
+				const customElement =
+					isSpecial(node, 'svelte:options') && findAttribute(node, 'customElement');
+				if (customElement && !isNull(customElement)) {
 					isCustomElement = true;
-					return;
 				}
 				if (node.kind !== 'component' && node.name.name === 'slot') {
 					slotElements.push(node);
@@ -295,6 +293,16 @@ function isCustomElementByConfig(context: RuleContext): boolean {
 		typeof customElement === 'function'
 			? customElement({ filename: context.filename })
 			: customElement
+	);
+}
+
+/** Checks for `customElement={null}`, which Svelte ignores. */
+function isNull(attribute: AST.SvelteAttribute): boolean {
+	const [value] = attribute.value;
+	return (
+		value?.type === 'SvelteMustacheTag' &&
+		value.expression.type === 'Literal' &&
+		value.expression.raw === 'null'
 	);
 }
 

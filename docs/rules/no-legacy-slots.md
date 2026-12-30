@@ -16,7 +16,7 @@ description: 'disallow slots in favor of snippets'
 
 This rule reports the slot syntax, which is deprecated in Svelte 5: `<slot>`, `$$slots`, `slot="..."` on children of a component, `let:` and `<svelte:fragment>`. Use snippets instead.
 
-Native slots of custom elements are not reported. The rule recognizes `<svelte:options customElement="my-element" />`. If you enable custom elements with `compilerOptions.customElement` in `svelte.config.js`, pass that config to ESLint as `parserOptions.svelteConfig` (see the [User Guide](../user-guide.md#configuration)).
+Native slots of custom elements are not reported. The rule recognizes `<svelte:options customElement="my-element" />`, but not `customElement={null}`, which Svelte ignores. If you enable custom elements with `compilerOptions.customElement` in `svelte.config.js`, pass that config to ESLint as `parserOptions.svelteConfig` (see the [User Guide](../user-guide.md#configuration)).
 
 <!--eslint-skip-->
 
@@ -60,7 +60,7 @@ These are reported without a suggestion:
 - Slot names that cannot be used as a snippet name, or that are already used in the component.
 - Named slots of a component with a spread attribute, because the spread may contain a prop with the same name.
 - Named slots in a file with a `[slot]` selector in `<style>`.
-- Elements without an end tag, such as `<p slot="name">text` before `</Foo>`.
+- Elements without an end tag, such as `<p slot="name">text` before `</Foo>`, and `<svelte:fragment>` if its last element has no end tag.
 
 ## :wrench: Options
 

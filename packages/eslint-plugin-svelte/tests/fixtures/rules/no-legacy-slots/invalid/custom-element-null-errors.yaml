@@ -1,0 +1,9 @@
+- message: "`$$slots` is deprecated. Check whether the corresponding snippet prop
+    was passed instead."
+  line: 3
+  column: 6
+  suggestions: null
+- message: "`<slot>` is deprecated. Use `{@render ...}` instead."
+  line: 3
+  column: 20
+  suggestions: null
