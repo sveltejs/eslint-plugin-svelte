@@ -2,23 +2,143 @@
     ...}` instead.
   line: 7
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use `{#snippet header(...)}`. The component also receives it as the prop
+        `header`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Foo from './Foo.svelte';
+        	import Bar from './Bar.svelte';
+        </script>
+
+
+        <Foo>
+        	{#snippet header()}<h1>a</h1>{/snippet}
+        	default
+        	<p class="a" slot="item" let:item let:index={i} let:data={{ value }}>{item} {i} {value}</p>
+        	<Bar slot="bar">bar</Bar>
+        	<svelte:fragment slot="footer" let:item>
+        		<p>{item}</p>
+        		text
+        	</svelte:fragment>
+        </Foo>
+
+        <svelte:component this={Foo}>
+        	<input slot="input" />
+        </svelte:component>
 - message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
     ...}` instead.
   line: 9
   column: 15
-  suggestions: null
+  suggestions:
+    - desc: Use `{#snippet item(...)}`. The component also receives it as the prop
+        `item`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Foo from './Foo.svelte';
+        	import Bar from './Bar.svelte';
+        </script>
+
+
+        <Foo>
+        	<h1 slot="header">a</h1>
+        	default
+        	{#snippet item({ item, index: i, data: { value } })}<p class="a">{item} {i} {value}</p>{/snippet}
+        	<Bar slot="bar">bar</Bar>
+        	<svelte:fragment slot="footer" let:item>
+        		<p>{item}</p>
+        		text
+        	</svelte:fragment>
+        </Foo>
+
+        <svelte:component this={Foo}>
+        	<input slot="input" />
+        </svelte:component>
 - message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
     ...}` instead.
   line: 10
   column: 7
-  suggestions: null
+  suggestions:
+    - desc: Use `{#snippet bar(...)}`. The component also receives it as the prop
+        `bar`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Foo from './Foo.svelte';
+        	import Bar from './Bar.svelte';
+        </script>
+
+
+        <Foo>
+        	<h1 slot="header">a</h1>
+        	default
+        	<p class="a" slot="item" let:item let:index={i} let:data={{ value }}>{item} {i} {value}</p>
+        	{#snippet bar()}<Bar>bar</Bar>{/snippet}
+        	<svelte:fragment slot="footer" let:item>
+        		<p>{item}</p>
+        		text
+        	</svelte:fragment>
+        </Foo>
+
+        <svelte:component this={Foo}>
+        	<input slot="input" />
+        </svelte:component>
 - message: "`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead."
   line: 11
   column: 2
-  suggestions: null
+  suggestions:
+    - desc: Use `{#snippet footer(...)}`. The component also receives it as the prop
+        `footer`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Foo from './Foo.svelte';
+        	import Bar from './Bar.svelte';
+        </script>
+
+
+        <Foo>
+        	<h1 slot="header">a</h1>
+        	default
+        	<p class="a" slot="item" let:item let:index={i} let:data={{ value }}>{item} {i} {value}</p>
+        	<Bar slot="bar">bar</Bar>
+        	{#snippet footer({ item })}
+        		<p>{item}</p>
+        		text
+        	{/snippet}
+        </Foo>
+
+        <svelte:component this={Foo}>
+        	<input slot="input" />
+        </svelte:component>
 - message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
     ...}` instead.
   line: 17
   column: 9
-  suggestions: null
+  suggestions:
+    - desc: Use `{#snippet input(...)}`. The component also receives it as the prop
+        `input`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Foo from './Foo.svelte';
+        	import Bar from './Bar.svelte';
+        </script>
+
+
+        <Foo>
+        	<h1 slot="header">a</h1>
+        	default
+        	<p class="a" slot="item" let:item let:index={i} let:data={{ value }}>{item} {i} {value}</p>
+        	<Bar slot="bar">bar</Bar>
+        	<svelte:fragment slot="footer" let:item>
+        		<p>{item}</p>
+        		text
+        	</svelte:fragment>
+        </Foo>
+
+        <svelte:component this={Foo}>
+        	{#snippet input()}<input />{/snippet}
+        </svelte:component>

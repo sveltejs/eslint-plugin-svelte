@@ -1,0 +1,23 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 5
+  column: 20
+  suggestions:
+    - desc: Use `{#snippet name(...)}`. The component also receives it as the prop
+        `name`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Greeting from './Greeting.svelte';
+        </script>
+
+
+        <pre><Greeting>{#snippet
+        name()}<em>world</em>{/snippet}</Greeting></pre>
+
+
+        <style>
+        	em {
+        		color: red;
+        	}
+        </style>

@@ -10,13 +10,13 @@ description: 'disallow slots in favor of snippets'
 > disallow slots in favor of snippets
 
 - :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
-- :wrench: The `--fix` option on the [command line](https://eslint.org/docs/user-guide/command-line-interface#fixing-problems) can automatically fix some of the problems reported by this rule.
+- :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
 
 This rule reports the slot syntax, which is deprecated in Svelte 5: `<slot>`, `$$slots`, `slot="..."` on children of a component, `let:` and `<svelte:fragment>`. Use snippets instead.
 
-Native slots of custom elements are not reported.
+Native slots of custom elements are not reported. A component is a custom element if it has `<svelte:options customElement>` or if `compilerOptions.customElement` is set in the Svelte config.
 
 <!--eslint-skip-->
 
@@ -42,14 +42,23 @@ Native slots of custom elements are not reported.
 </Foo>
 ```
 
-The auto-fix changes content with a `slot="name"` attribute into a snippet. This also works if the component still uses `<slot name="name">`.
+The rule gives a suggestion that changes content with a `slot="name"` attribute into a snippet. Svelte also renders it in a component that still uses `<slot name="name">`.
 
-These are reported but not fixed:
+The rule cannot see the component that receives the content, so check these before you apply the suggestion:
+
+- The snippet is also passed as a prop. If the component has a normal prop with the same name, such as `export let header = 'Untitled'`, the snippet replaces its value.
+- If the component still uses `<slot name="name">`, its types do not accept the snippet. `svelte-check` reports an error, and the snippet parameters have no types.
+- The `slot` attribute is removed. Styles in other files that use `[slot="name"]`, and child components that read a `slot` prop, no longer see it.
+
+These are reported without a suggestion:
 
 - `<slot>` and `$$slots`, because a component that renders snippets no longer accepts `slot="..."` content.
-- `let:` on the component itself, and `slot="default"`. Named slots of the same component are not fixed either.
+- `let:` on the component itself, and `slot="default"`. Named slots of the same component have no suggestion either.
 - Elements that have `{@const}` as a direct child, and named slots of a component that has one.
 - Slot names that cannot be used as a snippet name, or that are already used in the component.
+- Named slots of a component with a spread attribute, because the spread may contain a prop with the same name.
+- Named slots in a file with a `[slot]` selector in `<style>`.
+- Elements without an end tag, such as `<p slot="name">text` before `</Foo>`.
 
 ## :wrench: Options
 

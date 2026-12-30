@@ -1,9 +1,47 @@
 - message: "`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead."
   line: 7
   column: 2
-  suggestions: null
+  suggestions:
+    - desc: Use `{#snippet header(...)}`. The component also receives it as the prop
+        `header`.
+      messageId: useSnippet
+      output: |
+        <script>
+        	import Foo from './Foo.svelte';
+        	import Bar from './Bar.svelte';
+        </script>
+
+        <Foo>
+        	{#snippet header()}
+        		{@const title = 'Hello'}
+        		{title}
+        	{/snippet}
+        	<Bar slot="footer">
+        		{@const title = 'Hello'}
+        		{title}
+        	</Bar>
+        </Foo>
 - message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
     ...}` instead.
   line: 11
   column: 7
-  suggestions: null
+  suggestions:
+    - desc: Use `{#snippet footer(...)}`. The component also receives it as the prop
+        `footer`.
+      messageId: useSnippet
+      output: |
+        <script>
+        	import Foo from './Foo.svelte';
+        	import Bar from './Bar.svelte';
+        </script>
+
+        <Foo>
+        	<svelte:fragment slot="header">
+        		{@const title = 'Hello'}
+        		{title}
+        	</svelte:fragment>
+        	{#snippet footer()}<Bar>
+        		{@const title = 'Hello'}
+        		{title}
+        	</Bar>{/snippet}
+        </Foo>

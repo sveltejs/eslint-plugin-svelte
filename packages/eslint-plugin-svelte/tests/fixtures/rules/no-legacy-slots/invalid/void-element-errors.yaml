@@ -1,0 +1,14 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 5
+  column: 12
+  suggestions:
+    - desc: Use `{#snippet image(...)}`. The component also receives it as the prop
+        `image`.
+      messageId: useSnippet
+      output: |
+        <script>
+        	import Card from './Card.svelte';
+        </script>
+
+        <Card>{#snippet image()}<img alt="">{/snippet}</Card>

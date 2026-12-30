@@ -3,7 +3,8 @@ import type { TSESTree } from '@typescript-eslint/types';
 import type { Rule } from 'eslint';
 import { keyword } from 'esutils';
 import { createRule } from '../utils/index.js';
-import { findAttribute, getStaticAttributeValue } from '../utils/ast-utils.js';
+import { findAttribute, getStaticAttributeValue, isVoidHtmlElement } from '../utils/ast-utils.js';
+import type { RuleContext } from '../types.js';
 
 /** Names that `keyword.isIdentifierES6` accepts, but that cannot be declared in a module. */
 const RESTRICTED_NAMES = ['arguments', 'await', 'eval'];
@@ -15,7 +16,7 @@ export default createRule('no-legacy-slots', {
 			category: 'Best Practices',
 			recommended: false
 		},
-		fixable: 'code',
+		hasSuggestions: true,
 		schema: [],
 		messages: {
 			slotElement: '`<slot>` is deprecated. Use `{@render ...}` instead.',
@@ -24,7 +25,9 @@ export default createRule('no-legacy-slots', {
 			svelteFragment: '`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead.',
 			letDirective: '`let:` directives are deprecated. Use snippet parameters instead.',
 			slotsVariable:
-				'`$$slots` is deprecated. Check whether the corresponding snippet prop was passed instead.'
+				'`$$slots` is deprecated. Check whether the corresponding snippet prop was passed instead.',
+			useSnippet:
+				'Use `{#snippet {{name}}(...)}`. The component also receives it as the prop `{{name}}`.'
 		},
 		type: 'suggestion',
 		conditions: [{ svelteVersions: ['5'], svelteFileTypes: ['.svelte'] }]
@@ -32,9 +35,11 @@ export default createRule('no-legacy-slots', {
 	create(context) {
 		const { sourceCode } = context;
 		const slotElements: AST.SvelteElement[] = [];
-		let isCustomElement = false;
+		const styleElements: AST.SvelteStyleElement[] = [];
+		const slotAttributes: { element: AST.SvelteElement; attribute: AST.SvelteAttribute }[] = [];
+		let isCustomElement = isCustomElementByConfig(context);
 
-		/** Prepares the fix that wraps the slotted element in a snippet. */
+		/** Prepares the suggestion that wraps the slotted element in a snippet. */
 		function getSnippetFix(
 			node: AST.SvelteElement,
 			slotAttribute: AST.SvelteAttribute
@@ -42,11 +47,18 @@ export default createRule('no-legacy-slots', {
 			const component = node.parent as AST.SvelteElement;
 			const name = getStaticAttributeValue(slotAttribute);
 			const letDirectives = getLetDirectives(node);
+			const { endTag, startTag } = node;
 			if (
 				!name ||
 				name === 'default' ||
 				name === 'children' ||
 				!isDeclarableName(name) ||
+				// The snippet would end up inside an element that has no end tag.
+				component.children.some(
+					(child) => child.type === 'SvelteElement' && isImplicitlyClosed(child)
+				) ||
+				// `[slot="..."]` selectors need the attribute.
+				styleElements.some((style) => /\[\s*slot\b/iu.test(sourceCode.getText(style))) ||
 				// `let:` on a slotted component has different scoping.
 				(letDirectives.length > 0 && isComponent(node)) ||
 				// Snippets can use the variables that these declare, but slotted elements cannot.
@@ -77,22 +89,20 @@ export default createRule('no-legacy-slots', {
 			const close = '{/snippet}';
 
 			if (isSpecial(node, 'svelte:fragment')) {
-				const { endTag } = node;
-				if (!endTag || hasComment(node.startTag)) {
+				if (!endTag || hasComment(startTag)) {
 					return null;
 				}
 				return function* (fixer) {
-					yield fixer.replaceTextRange(node.startTag.range, open);
+					yield fixer.replaceTextRange(startTag.range, open);
 					yield fixer.replaceTextRange(endTag.range, close);
 				};
 			}
 			return function* (fixer) {
-				const indent = /^\s*/u.exec(sourceCode.lines[node.loc.start.line - 1])![0];
-				yield fixer.insertTextBeforeRange(node.range, `${open}\n${indent}`);
+				yield fixer.insertTextBeforeRange(node.range, open);
 				for (const attribute of [slotAttribute, ...letDirectives]) {
 					yield removeAttribute(fixer, node, attribute);
 				}
-				yield fixer.insertTextAfterRange(node.range, `\n${indent}${close}`);
+				yield fixer.insertTextAfterRange(node.range, close);
 			};
 		}
 
@@ -108,6 +118,8 @@ export default createRule('no-legacy-slots', {
 			return (
 				!component.startTag.attributes.some(
 					(attr) =>
+						// The spread object may have the same prop.
+						attr.type === 'SvelteSpreadAttribute' ||
 						((attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
 							attr.key.name === name) ||
 						(attr.type === 'SvelteDirective' &&
@@ -162,6 +174,9 @@ export default createRule('no-legacy-slots', {
 		}
 
 		return {
+			SvelteStyleElement(node) {
+				styleElements.push(node);
+			},
 			SvelteElement(node) {
 				if (isSpecial(node, 'svelte:options') && findAttribute(node, 'customElement')) {
 					isCustomElement = true;
@@ -175,12 +190,7 @@ export default createRule('no-legacy-slots', {
 				const isSlotted =
 					slotAttribute && node.parent.type === 'SvelteElement' && isComponent(node.parent);
 				if (isSlotted) {
-					const isFragment = isSpecial(node, 'svelte:fragment');
-					context.report({
-						node: isFragment ? node.startTag : slotAttribute,
-						messageId: isFragment ? 'svelteFragment' : 'slotAttribute',
-						fix: getSnippetFix(node, slotAttribute)
-					});
+					slotAttributes.push({ element: node, attribute: slotAttribute });
 					return;
 				}
 				if (isSpecial(node, 'svelte:fragment')) {
@@ -193,6 +203,25 @@ export default createRule('no-legacy-slots', {
 				}
 			},
 			'Program:exit'() {
+				for (const { element, attribute } of slotAttributes) {
+					const isFragment = isSpecial(element, 'svelte:fragment');
+					const fix = getSnippetFix(element, attribute);
+					context.report({
+						node: isFragment ? element.startTag : attribute,
+						messageId: isFragment ? 'svelteFragment' : 'slotAttribute',
+						suggest: fix && [
+							{
+								messageId: 'useSnippet',
+								data: { name: getStaticAttributeValue(attribute)! },
+								fix
+							}
+						]
+					});
+				}
+				// Custom elements use native slots.
+				if (isCustomElement) {
+					return;
+				}
 				for (const { references } of sourceCode.scopeManager.scopes) {
 					for (const { identifier, resolved } of references) {
 						if (identifier.name === '$$slots' && !resolved?.defs.length) {
@@ -203,10 +232,6 @@ export default createRule('no-legacy-slots', {
 						}
 					}
 				}
-				// Custom elements use native slots.
-				if (isCustomElement) {
-					return;
-				}
 				for (const node of slotElements) {
 					context.report({ node: node.startTag, messageId: 'slotElement' });
 				}
@@ -214,6 +239,18 @@ export default createRule('no-legacy-slots', {
 		};
 	}
 });
+
+/** Checks `compilerOptions.customElement` of the Svelte config, which can be a function. */
+function isCustomElementByConfig(context: RuleContext): boolean {
+	const customElement: unknown =
+		context.sourceCode.parserServices.svelteParseContext?.svelteConfig?.compilerOptions
+			?.customElement;
+	return Boolean(
+		typeof customElement === 'function'
+			? customElement({ filename: context.filename })
+			: customElement
+	);
+}
 
 function isSpecial(node: AST.SvelteElement, name: string): node is AST.SvelteSpecialElement {
 	return node.kind === 'special' && node.name.name === name;
@@ -236,6 +273,10 @@ function getLetDirectives(node: AST.SvelteElement): AST.SvelteLetDirective[] {
 	return node.startTag.attributes.filter(
 		(attr): attr is AST.SvelteLetDirective => attr.type === 'SvelteDirective' && attr.kind === 'Let'
 	);
+}
+
+function isImplicitlyClosed(node: AST.SvelteElement): boolean {
+	return !node.endTag && !node.startTag.selfClosing && !isVoidHtmlElement(node);
 }
 
 function hasConstTag(node: AST.SvelteElement): boolean {

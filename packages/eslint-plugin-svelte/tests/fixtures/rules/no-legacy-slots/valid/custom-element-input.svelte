@@ -1,3 +1,5 @@
 <svelte:options customElement="my-element" />
 
-<slot name="a" />
+{#if $$slots.a}
+	<slot name="a" />
+{/if}
