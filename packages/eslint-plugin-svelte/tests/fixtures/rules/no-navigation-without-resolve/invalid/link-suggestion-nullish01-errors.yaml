@@ -1,0 +1,123 @@
+- message: "'/search?q=…' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 8
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+
+        	let { data } = $props();
+        	const page = 2;
+        </script>
+
+        <a href={`${resolve('/search')}?q=${data.q ?? ''}`}>Search</a>
+        <a href="/blog/{data.slug}">Post</a>
+        <a href="/search?q={data.q || data.query}&page={page}">Search</a>
+        <a href="/search?q={`${data.q}`}">Search</a>
+        <a href={`/search?q=${data.q}`}>Search</a>
+        <a href="/search?q={data.a ? data.b : data.c}">Search</a>
+- message: "'/blog/…' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 9
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+
+        	let { data } = $props();
+        	const page = 2;
+        </script>
+
+        <a href="/search?q={data.q}">Search</a>
+        <a href={resolve(`/blog/${data.slug ?? ''}`)}>Post</a>
+        <a href="/search?q={data.q || data.query}&page={page}">Search</a>
+        <a href="/search?q={`${data.q}`}">Search</a>
+        <a href={`/search?q=${data.q}`}>Search</a>
+        <a href="/search?q={data.a ? data.b : data.c}">Search</a>
+- message: "'/search?q=…&page=2' does not include the base path. Use `resolve()`
+    from `$app/paths`, or add `rel=\"external\"` if another app on this origin
+    serves it."
+  line: 10
+  column: 4
+  suggestions: null
+- message: "'/search?q=…' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 11
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+
+        	let { data } = $props();
+        	const page = 2;
+        </script>
+
+        <a href="/search?q={data.q}">Search</a>
+        <a href="/blog/{data.slug}">Post</a>
+        <a href="/search?q={data.q || data.query}&page={page}">Search</a>
+        <a href={`${resolve('/search')}?q=${data.q}`}>Search</a>
+        <a href={`/search?q=${data.q}`}>Search</a>
+        <a href="/search?q={data.a ? data.b : data.c}">Search</a>
+- message: "'/search?q=…' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 12
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+
+        	let { data } = $props();
+        	const page = 2;
+        </script>
+
+        <a href="/search?q={data.q}">Search</a>
+        <a href="/blog/{data.slug}">Post</a>
+        <a href="/search?q={data.q || data.query}&page={page}">Search</a>
+        <a href="/search?q={`${data.q}`}">Search</a>
+        <a href={`${resolve('/search')}?q=${data.q}`}>Search</a>
+        <a href="/search?q={data.a ? data.b : data.c}">Search</a>
+- message: "'/search?q=…' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 13
+  column: 4
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: >
+        <script>
+        	import { resolve } from '$app/paths';
+
+        	let { data } = $props();
+        	const page = 2;
+        </script>
+
+
+        <a href="/search?q={data.q}">Search</a>
+
+        <a href="/blog/{data.slug}">Post</a>
+
+        <a href="/search?q={data.q || data.query}&page={page}">Search</a>
+
+        <a href="/search?q={`${data.q}`}">Search</a>
+
+        <a href={`/search?q=${data.q}`}>Search</a>
+
+        <a href={`${resolve('/search')}?q=${(data.a ? data.b : data.c) ??
+        ''}`}>Search</a>

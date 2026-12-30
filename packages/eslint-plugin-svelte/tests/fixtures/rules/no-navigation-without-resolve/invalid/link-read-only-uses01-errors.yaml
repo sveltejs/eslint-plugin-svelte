@@ -1,0 +1,18 @@
+- message: "'/home' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 20
+  column: 3
+  suggestions: null
+- message: "'/home' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 24
+  column: 18
+  suggestions: null
+- message: "'/home' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 28
+  column: 5
+  suggestions: null

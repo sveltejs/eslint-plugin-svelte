@@ -1,0 +1,16 @@
+- message: "'/home' does not include the base path. Use `resolve()` from `$app/paths`."
+  line: 6
+  column: 14
+  suggestions: null
+- message: "'/home' does not include the base path. Use `resolve()` from `$app/paths`."
+  line: 9
+  column: 14
+  suggestions: null
+- message: "'/home' does not include the base path. Use `resolve()` from `$app/paths`."
+  line: 12
+  column: 14
+  suggestions: null
+- message: "'/home' does not include the base path. Use `resolve()` from `$app/paths`."
+  line: 15
+  column: 14
+  suggestions: null

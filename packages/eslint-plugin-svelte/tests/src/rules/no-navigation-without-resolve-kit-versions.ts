@@ -145,4 +145,32 @@ describe('no-navigation-without-resolve with different SvelteKit versions', () =
 			{ line: 7, messageId: 'preloadCodeRouteId', suggestions: [] }
 		]);
 	});
+
+	it('reports values that cannot be a route ID in `preloadCode()` on SvelteKit 3', () => {
+		const code = `<script>
+	import { preloadCode } from '$app/navigation';
+	import { page } from '$app/state';
+
+	let { data } = $props();
+
+	preloadCode('https://example.com/blog');
+	preloadCode('//example.com/blog');
+	preloadCode('blog');
+	preloadCode('');
+	preloadCode('/blog?page=2');
+	preloadCode(page.url.origin);
+	preloadCode(new URL('/blog', page.url).href);
+	preloadCode('/blog');
+	preloadCode('/blog/' + data.id);
+	preloadCode(data.id);
+</script>`;
+		assert.deepStrictEqual(
+			lint('3.1.1', true, code),
+			[7, 8, 9, 10, 11, 12, 13].map((line) => ({
+				line,
+				messageId: 'preloadCodeRouteId',
+				suggestions: []
+			}))
+		);
+	});
 });

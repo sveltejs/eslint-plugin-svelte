@@ -175,6 +175,11 @@ function isBasePathOnly(alt: Alt): boolean {
 	);
 }
 
+/** Exactly `page.url.origin`, with nothing added. */
+function isPageOrigin(alt: Alt): boolean {
+	return alt != null && alt.length === 1 && alt[0].type === 'unknown' && alt[0].origin === true;
+}
+
 /**
  * The values used only when `base` / `assets` is empty: there is no base path, so a root-relative
  * path already includes it.
@@ -361,7 +366,8 @@ function classify(alt: Alt): Finding {
 type ImportInfo = { source: string; imported: string };
 
 type SourceRef =
-	| { readonly type: 'node'; readonly node: TSESTree.Expression }
+	/** `defined` means that a destructuring default replaces `undefined`. */
+	| { readonly type: 'node'; readonly node: TSESTree.Expression; readonly defined?: true }
 	| { readonly type: 'absent' }
 	| { readonly type: 'unknown' };
 
@@ -812,6 +818,28 @@ class UrlEvaluator {
 
 	private evaluateIdentifier(node: TSESTree.Identifier): Value {
 		const variable = findVariable(this.context, node);
+		return this.narrowNullish(node, variable, this.evaluateVariable(node, variable));
+	}
+
+	/**
+	 * Remove `null` / `undefined` when TypeScript knows that they are not possible at `node`, such
+	 * as inside `{#if href}`. The declared type must include them: without `strictNullChecks`, no
+	 * type does.
+	 */
+	private narrowNullish(node: TSESTree.Identifier, variable: Variable | null, value: Value): Value {
+		if (!this.tsTools || !variable || !value.some((alt) => alt == null)) return value;
+		const declaration = valueDefsOf(variable)[0]?.name;
+		const declared = declaration ? this.typeOf(declaration) : null;
+		const current = this.typeOf(node);
+		if (variable.name !== node.name || !declared || !current) return value;
+		const { ts } = this.tsTools;
+		if (isAnyType(current, ts) || isUnknownType(current, ts)) return value;
+		const possible = this.fromType(current);
+		const known = this.fromType(declared);
+		return value.filter((alt) => alt != null || !known.includes(alt) || possible.includes(alt));
+	}
+
+	private evaluateVariable(node: TSESTree.Identifier, variable: Variable | null): Value {
 		if (variable === null || valueDefsOf(variable).length === 0) {
 			return node.name === 'undefined' ? [undefined] : this.refine(node);
 		}
@@ -847,15 +875,7 @@ class UrlEvaluator {
 				const sources = this.variableSources(variable);
 				if (sources === null) return { value: [], unknown: true };
 				return {
-					value: union(
-						...sources.map((source) =>
-							source.type === 'node'
-								? this.evaluate(source.node)
-								: source.type === 'absent'
-									? [undefined]
-									: []
-						)
-					),
+					value: union(...sources.map((source) => this.evaluateSource(source))),
 					unknown: sources.some((source) => source.type === 'unknown')
 				};
 			}
@@ -864,6 +884,14 @@ class UrlEvaluator {
 		if (!result.unknown) return result.value;
 		const refined = this.refine(node);
 		return union(result.value, this.isCallResult(node) ? untrustLiterals(refined) : refined);
+	}
+
+	/** The known values of the source (none if it is unknown). */
+	private evaluateSource(source: SourceRef): Value {
+		if (source.type === 'absent') return [undefined];
+		if (source.type === 'unknown') return [];
+		const value = this.evaluate(source.node);
+		return source.defined ? value.filter((alt) => alt !== undefined) : value;
 	}
 
 	/**
@@ -948,8 +976,10 @@ class UrlEvaluator {
 				const defaultSource = this.unwrapRune(pattern.right);
 				let sources: SourceRef[];
 				if (source.type === 'absent') sources = [defaultSource];
-				else if (source.type === 'unknown' || this.mayBeUndefined(source.node))
-					sources = [source, defaultSource];
+				else if (source.type === 'unknown') sources = [source, defaultSource];
+				else if (this.isUndefined(source.node)) sources = [defaultSource];
+				else if (this.mayBeUndefined(source.node))
+					sources = [{ ...source, defined: true }, defaultSource];
 				else sources = [source];
 				return sources.flatMap((s) => this.patternSources(pattern.left, target, s));
 			}
@@ -979,6 +1009,11 @@ class UrlEvaluator {
 			default:
 				return [UNKNOWN_SOURCE];
 		}
+	}
+
+	private isUndefined(node: TSESTree.Expression): boolean {
+		const value = this.evaluate(node);
+		return value.length > 0 && value.every((alt) => alt === undefined);
 	}
 
 	private mayBeUndefined(node: TSESTree.Expression): boolean {
@@ -1066,6 +1101,7 @@ class UrlEvaluator {
 					if (source.type !== 'node') return source.type === 'absent';
 					const target = unwrapTypeScript(source.node);
 					return (
+						this.isArrayLength(target) ||
 						target.type === 'Literal' ||
 						target.type === 'TemplateLiteral' ||
 						target.type === 'BinaryExpression' ||
@@ -1078,6 +1114,25 @@ class UrlEvaluator {
 			if (error !== OUT_OF_BUDGET) throw error;
 			return false;
 		}
+	}
+
+	/** `links.length` or `links?.length`, where `links` is known to be an array. */
+	private isArrayLength(node: TSESTree.Expression): boolean {
+		const target = node.type === 'ChainExpression' ? node.expression : node;
+		if (
+			target.type !== 'MemberExpression' ||
+			getPropertyName(target, scopeOf(this.context, target)) !== 'length'
+		) {
+			return false;
+		}
+		const arrays = this.candidates(unwrapTypeScript(target.object));
+		return (
+			arrays.length > 0 &&
+			arrays.every(
+				(source) =>
+					source.type === 'node' && unwrapTypeScript(source.node).type === 'ArrayExpression'
+			)
+		);
 	}
 
 	/** What the variable is declared with: a URL, an object or array literal, or anything else. */
@@ -1341,15 +1396,7 @@ class UrlEvaluator {
 			() => {
 				const sources = this.lookup(node.object, key);
 				return {
-					value: union(
-						...sources.map((source) =>
-							source.type === 'node'
-								? this.evaluate(source.node)
-								: source.type === 'absent'
-									? [undefined]
-									: []
-						)
-					),
+					value: union(...sources.map((source) => this.evaluateSource(source))),
 					unknown: sources.some((source) => source.type === 'unknown')
 				};
 			}
@@ -1380,7 +1427,7 @@ class UrlEvaluator {
 				// `{#each items as item}`, `for (const item of items)` and callback parameters
 				// such as `items.map((item) => ...)`: their types may come from a function result.
 				if (def?.type === 'Parameter') {
-					return !(def.name as TSESTree.Identifier).typeAnnotation;
+					return !hasAnnotation(def.name as TSESTree.Identifier);
 				}
 				if (def && eachBlockOf(def.name as TSESTree.Identifier) !== null) return true;
 				if (def?.type === 'Variable' && def.node.type === 'VariableDeclarator') {
@@ -1440,7 +1487,75 @@ class UrlEvaluator {
 		if (baseValue.length === 0) return [];
 		const sameApp = baseValue.every((alt) => alt != null && alt[0]?.type === 'based');
 		if (sameApp) return value;
-		return value.map((alt) => (classify(alt).kind === 'external' ? alt : [UNKNOWN_PART]));
+		// Only a root-relative path is the same against `page.url.origin` as against `page.url`.
+		const sameOrigin = baseValue.every(
+			(alt) => alt != null && (alt[0]?.type === 'based' || isPageOrigin(alt))
+		);
+		return value.map((alt) => {
+			const { kind } = classify(alt);
+			return kind === 'external' || (sameOrigin && kind === 'rootRelative') ? alt : [UNKNOWN_PART];
+		});
+	}
+
+	/** Whether `node` may be an absolute URL, such as `page.url.href` or `new URL(...).href`. */
+	public mayBeAbsoluteUrl(node: TSESTree.Expression): boolean {
+		this.budget = MAX_COMPUTATIONS;
+		this.temporaryCaches.clear();
+		try {
+			return this.isAbsoluteUrl(node, 0);
+		} catch (error) {
+			if (error !== OUT_OF_BUDGET) throw error;
+			return false;
+		}
+	}
+
+	private isAbsoluteUrl(expression: TSESTree.Expression, depth: number): boolean {
+		if (depth > MAX_DEPTH) return false;
+		const node = unwrapTypeScript(expression);
+		const next = (child: TSESTree.Expression) => this.isAbsoluteUrl(child, depth + 1);
+		switch (node.type) {
+			case 'ChainExpression':
+				return next(node.expression);
+			case 'ConditionalExpression':
+				return next(node.consequent) || next(node.alternate);
+			case 'LogicalExpression':
+				return (node.operator !== '&&' && next(node.left)) || next(node.right);
+			case 'TemplateLiteral':
+				return node.quasis[0].value.raw === '' && node.expressions.length > 0
+					? next(node.expressions[0])
+					: false;
+			case 'BinaryExpression':
+				return node.operator === '+' && next(node.left);
+			case 'NewExpression':
+				return this.isUrlConstructor(node);
+			case 'CallExpression': {
+				if (node.callee.type !== 'MemberExpression') return false;
+				const name = getPropertyName(node.callee, scopeOf(this.context, node.callee));
+				return name === 'toString' && this.isUrlObject(node.callee.object);
+			}
+			case 'MemberExpression': {
+				if (this.isPageUrl(node)) return true;
+				const name = getPropertyName(node, scopeOf(this.context, node));
+				if (name === 'href' && this.isUrlObject(node.object)) return true;
+				break;
+			}
+			case 'Identifier':
+				break;
+			default:
+				return false;
+		}
+		return this.candidates(node).some(
+			(source) => source.type === 'node' && source.node !== node && next(source.node)
+		);
+	}
+
+	/** `page.url`, or a variable that holds it or `new URL(...)`. */
+	private isUrlObject(node: TSESTree.Expression): boolean {
+		return this.candidates(node).some(
+			(source) =>
+				source.type === 'node' &&
+				(this.isPageUrl(source.node) || this.isUrlConstructor(source.node))
+		);
 	}
 
 	/** If every value of `node` is `new URL(...)`, evaluate them. */
@@ -1968,7 +2083,9 @@ function isMutated(
 			}
 			if (parent.type === 'UpdateExpression') return true;
 			if (parent.type === 'UnaryExpression' && parent.operator === 'delete') return true;
-			if ((parent.type as string) === 'SvelteDirective') return true;
+			if ((parent.type as string) === 'SvelteDirective') {
+				return mayChangeInDirective(context, node, parent);
+			}
 			// `({ a: x.a } = ...)`, `[x.a] = ...`, `for (x.a of ...)`
 			if (parent.type === 'Property' && parent.value === node) {
 				if (parent.parent.type === 'ObjectPattern') return true;
@@ -2022,6 +2139,20 @@ function calleeName(call: TSESTree.CallExpression | TSESTree.NewExpression): str
 		return `${callee.object.name}.${callee.property.name}`;
 	}
 	return null;
+}
+
+/**
+ * Whether a directive may change its value. `class:a={x}` only reads it, and `on:click={x}` only
+ * calls it. `bind:` writes to it, and `use:`, `transition:` and `animate:` give it to a function.
+ */
+function mayChangeInDirective(
+	mutation: MutationContext,
+	value: TSESTree.Node,
+	directive: TSESTree.Node
+): boolean {
+	const { kind } = directive as unknown as AST.SvelteDirective;
+	if (kind === 'Class' || kind === 'EventHandler') return false;
+	return kind === 'Binding' || !mutation.isPrimitive(value as TSESTree.Expression);
 }
 
 /** Recognize trusted functions by their binding, including aliased and namespace imports. */
@@ -2147,7 +2278,23 @@ function escapes(
 		case 'NewExpression': {
 			const call = parent as TSESTree.CallExpression;
 			if (call.callee === node) return false;
+			// `$derived(x)` is `x`: changed only if the result is.
+			if (isRuneCall(context, call, ['$state', '$state.raw', '$derived', '$bindable'])) {
+				return (
+					!mutation.isPrimitive(node as TSESTree.Expression) &&
+					escapes(mutation, call, visited, depth + 1, holds)
+				);
+			}
 			return !isReadOnlyCall(context, call) && !mutation.isPrimitive(node as TSESTree.Expression);
+		}
+		// `$derived.by(() => x)` is `x` too.
+		case 'ArrowFunctionExpression': {
+			const call = parent.parent as TSESTree.Node;
+			return !(
+				(parent as TSESTree.ArrowFunctionExpression).body === node &&
+				isRuneCall(context, call, ['$derived.by']) &&
+				!escapes(mutation, call, visited, depth + 1, holds)
+			);
 		}
 		// Reading it: `a + x`, `` `${x}` ``, `if (x)`, `{x}`, `{#each x as y}`...
 		// The keys of `for (const key in x)` are strings.
@@ -2199,8 +2346,12 @@ function escapes(
 				!mutation.isPrimitive(node as TSESTree.Expression)
 			);
 		}
+		// `style:color`
+		case 'SvelteStyleDirective':
 		case 'SvelteAttribute':
 			return false;
+		case 'SvelteDirective':
+			return mayChangeInDirective(mutation, node, parent);
 		default:
 			return true;
 	}
@@ -2308,6 +2459,16 @@ function annotationOf(name: TSESTree.Identifier): Annotation | null {
 	return { type, optional: false, default: defaultValue };
 }
 
+/** Whether the name, or a pattern that it is destructured from, has a type annotation. */
+function hasAnnotation(name: TSESTree.Identifier): boolean {
+	let node: TSESTree.Node | undefined = name;
+	do {
+		if ('typeAnnotation' in node && node.typeAnnotation) return true;
+		node = node.parent;
+	} while (node && PATTERN_PARENTS.has(node.type));
+	return false;
+}
+
 function unwrapTypeScript(node: TSESTree.Expression): TSESTree.Expression {
 	let current = node;
 	while (
@@ -2386,6 +2547,9 @@ const LINK_ATTRIBUTES: Record<string, { attributes: string[]; kind: SinkKind }> 
 	button: { attributes: ['formaction'], kind: 'form' },
 	input: { attributes: ['formaction'], kind: 'form' }
 };
+
+/** The labels of `based` values that are absolute URLs, not pathnames. */
+const ABSOLUTE_LABELS = new Set(['page.url', 'page.url.href', 'URL']);
 
 const NAVIGATION_FUNCTIONS = [
 	'goto',
@@ -2611,8 +2775,20 @@ export default createRule('no-navigation-without-resolve', {
 			return null;
 		}
 
+		/**
+		 * The code of `{x}` for a template literal. In `href="/a?q={x}"`, Svelte writes `null` and
+		 * `undefined` as an empty string, but a template literal does not.
+		 */
+		function codeOfPart(expression: TSESTree.Expression, mixed: boolean): string {
+			const code = sourceCode.getText(expression);
+			if (!mixed || !mayBeNullish(evaluator.evaluateUrl(expression))) return code;
+			const simple = ['Identifier', 'MemberExpression', 'CallExpression', 'ChainExpression'];
+			return `${simple.includes(expression.type) ? code : `(${code})`} ?? ''`;
+		}
+
 		function segmentsOfAttribute(attribute: AST.SvelteAttribute): Segment[] | null {
 			const segments: Segment[] = [];
+			const mixed = attribute.value.length > 1;
 			for (const part of attribute.value) {
 				if (part.type === 'SvelteLiteral') {
 					// The value may contain HTML entities; do not try to convert them.
@@ -2621,7 +2797,7 @@ export default createRule('no-navigation-without-resolve', {
 				} else {
 					const expression = part.expression;
 					const nested = segmentsOfExpression(expression);
-					segments.push(...(nested ?? [{ type: 'code', value: sourceCode.getText(expression) }]));
+					segments.push(...(nested ?? [{ type: 'code', value: codeOfPart(expression, mixed) }]));
 				}
 			}
 			return segments;
@@ -2880,15 +3056,7 @@ export default createRule('no-navigation-without-resolve', {
 				const value = evaluator.evaluateUrl(arg);
 				if (
 					name === 'preloadCode' &&
-					value.some((alt) => {
-						if (alt == null) return false;
-						const first = alt.find((part) => part.type !== 'text' || part.value !== '');
-						if (!first) return true;
-						if (first.type === 'unknown') return Boolean(first.origin);
-						return (
-							first.type === 'text' && (isExternalText(first.value) || !first.value.startsWith('/'))
-						);
-					})
+					(value.some(isNotPathname) || evaluator.mayBeAbsoluteUrl(arg))
 				) {
 					context.report({ node: arg, messageId: 'preloadCodePathname' });
 					continue;
@@ -2911,16 +3079,30 @@ export default createRule('no-navigation-without-resolve', {
 			}
 		}
 
-		/** SvelteKit 3 `preloadCode()` takes a route ID, so a resolved URL is a mistake. */
+		/** Whether the value cannot start with a single `/`: an absolute or relative URL. */
+		function isNotPathname(alt: Alt): boolean {
+			if (alt == null) return false;
+			const first = alt.find((part) => part.type !== 'text' || part.value !== '');
+			if (!first) return true;
+			if (first.type === 'unknown') return Boolean(first.origin);
+			if (first.type === 'based') return ABSOLUTE_LABELS.has(first.label);
+			return first.type === 'text' && (isExternalText(first.value) || !first.value.startsWith('/'));
+		}
+
+		/** SvelteKit 3 `preloadCode()` takes a route ID, which starts with `/` and has no query or hash. */
 		function checkKit3PreloadCode(call: TSESTree.CallExpression) {
 			const [arg] = call.arguments;
 			if (arg === undefined || arg.type === 'SpreadElement') return;
 			const value = evaluator.evaluateUrl(arg);
-			const isUrl = value.some((alt) => {
-				const first = alt?.find((part) => part.type !== 'text' || part.value.trim() !== '');
-				return first !== undefined && (first.type === 'resolved' || first.type === 'based');
-			});
-			if (isUrl) context.report({ node: arg, messageId: 'preloadCodeRouteId' });
+			const isUrl = value.some(
+				(alt) =>
+					isNotPathname(alt) ||
+					alt?.[0]?.type === 'resolved' ||
+					alt?.[0]?.type === 'based' ||
+					alt?.some((part) => part.type === 'text' && /[#?]/u.test(part.value))
+			);
+			if (isUrl || evaluator.mayBeAbsoluteUrl(arg))
+				context.report({ node: arg, messageId: 'preloadCodeRouteId' });
 		}
 
 		function attributeValue(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): Value {
@@ -3070,6 +3252,41 @@ export default createRule('no-navigation-without-resolve', {
 			}
 		};
 
+		/** Whether the element is a `<button>` or `<input>` that may submit a form. */
+		function isSubmitControl(element: AST.SvelteElement): boolean {
+			if (element.kind !== 'html' || element.name.type !== 'SvelteName') return false;
+			const tag = element.name.name.toLowerCase();
+			const type = literalAttribute(element, 'type')?.toLowerCase();
+			if (tag === 'button') return type !== 'button' && type !== 'reset';
+			return (
+				tag === 'input' &&
+				getAttribute(element, 'type') !== undefined &&
+				(type === undefined || type === 'submit' || type === 'image')
+			);
+		}
+
+		/**
+		 * Whether the control submits `<form method="dialog">` to the action of the form:
+		 * `formmethod` replaces the method, and there is no `formaction`.
+		 */
+		function submitsDialogForm(control: AST.SvelteElement, form: AST.SvelteElement): boolean {
+			const formmethod = getAttribute(control, 'formmethod');
+			if (
+				!formmethod ||
+				!isSubmitControl(control) ||
+				getAttribute(control, 'formaction') ||
+				(!strict && hasSpread(control)) ||
+				formOwner(control) !== form
+			) {
+				return false;
+			}
+			return attributeValue(formmethod).some((alt) => {
+				if (alt == null) return false;
+				if (alt.some((part) => part.type !== 'text')) return strict;
+				return render(alt).toLowerCase() !== 'dialog';
+			});
+		}
+
 		function checkElement(element: AST.SvelteElement) {
 			if (element.kind !== 'html' || element.name.type !== 'SvelteName') return;
 			const config = LINK_ATTRIBUTES[element.name.name.toLowerCase()];
@@ -3077,16 +3294,14 @@ export default createRule('no-navigation-without-resolve', {
 			if (config.kind === 'link' && ignoreLinks) return;
 			const tag = element.name.name.toLowerCase();
 			if ((config.kind === 'link' || tag === 'form') && hasRelExternal(element.startTag)) return;
-			if (tag === 'form' && literalAttribute(element, 'method')?.toLowerCase() === 'dialog') return;
+			if (
+				tag === 'form' &&
+				literalAttribute(element, 'method')?.toLowerCase() === 'dialog' &&
+				!elements.some((control) => submitsDialogForm(control, element))
+			)
+				return;
 			if (tag === 'button' || tag === 'input') {
-				const type = literalAttribute(element, 'type')?.toLowerCase();
-				if (tag === 'button' && (type === 'button' || type === 'reset')) return;
-				if (
-					tag === 'input' &&
-					(!getAttribute(element, 'type') ||
-						(type !== undefined && type !== 'submit' && type !== 'image'))
-				)
-					return;
+				if (!isSubmitControl(element)) return;
 				const form = formOwner(element);
 				if (form && hasRelExternal(form.startTag)) return;
 				// A spread may set `rel="external"` or `method="dialog"` on the form.

@@ -26,7 +26,7 @@ The rule checks these places:
 - `href` of `<a>` (including SVG `<a>` and `xlink:href`) and `<area>`
 - `action` of `<form>` and `formaction` of `<button>` / `<input>`
 - the URL argument of `goto()`, `pushState()`, `replaceState()` and `preloadData()`
-- the argument of `preloadCode()` on SvelteKit 2 (on SvelteKit 3 it takes a route ID, so passing a resolved URL is reported)
+- the argument of `preloadCode()` on SvelteKit 2 (on SvelteKit 3 it takes a route ID, so a URL or a value that does not start with `/` is reported)
 
 It follows values through string concatenation, template literals, `? :`, `||`, `??`, local variables (every value assigned to them, in any order), `$state()`, `$derived()`, default values of `$props()`, arrays, objects and `{#each}` blocks. With TypeScript type information, it also uses declared string literal types and `ResolvedPathname`.
 
@@ -49,7 +49,7 @@ For URL-taking sinks (excluding `preloadCode()`), these are accepted:
 
 For forms, the exemption for `rel="external"` also applies to submit controls owned by that form (including a statically known `form="id"`). This follows the [HTML meaning of `external`](https://html.spec.whatwg.org/multipage/links.html#link-type-external); it is not a guarantee that SvelteKit will bypass its router or `use:enhance`. Use `data-sveltekit-reload` when a GET form must bypass the router, and do not use `use:enhance` for an endpoint that is not a SvelteKit form action. If a submit control intentionally targets a different application from its form, use an ESLint disable comment on that control.
 
-Non-submit buttons/inputs and submissions whose effective method is `dialog` are skipped. A submit control's `formmethod` overrides its owner's `method`. Empty actions and named actions such as `?/login` remain valid; an action on another route still needs a base-aware path.
+Non-submit buttons/inputs and submissions whose effective method is `dialog` are skipped. A submit control's `formmethod` overrides its owner's `method`, so the `action` of a `dialog` form is checked when a submit control uses it with another method. Empty actions and named actions such as `?/login` remain valid; an action on another route still needs a base-aware path.
 
 See SvelteKit's [link options](https://svelte.dev/docs/kit/link-options), [form actions](https://svelte.dev/docs/kit/form-actions), and [`$app/navigation`](https://svelte.dev/docs/kit/$app-navigation). `preloadCode()` takes one pathname on Kit 2 and one route ID on Kit 3; extra arguments are not URL sinks.
 
@@ -152,7 +152,7 @@ The rule also checks `goto()` and other calls in plain `.js` / `.ts` files (for 
 - The rule does not know what functions return. For example, a helper that builds a localized URL without the base path is not reported. Use `strict` if you need to catch those.
 - The rule does not know your router type. On SvelteKit 3 with `router.type: 'hash'`, `goto('#foo')` is not reported, although it does not work there. On SvelteKit 2 with `router.type: 'hash'` and a base path, `resolve()` itself returns a broken URL ([sveltejs/kit#14894](https://github.com/sveltejs/kit/issues/14894)).
 - An element with a spread attribute (`<a {...props} href="/about">`) is not checked, because the spread may set `rel` or replace the URL. The same goes for a submit control in a `<form>` with a spread attribute. `strict` checks them.
-- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, or passing it to a function), its value is treated as unknown. Passing only a string from it (e.g. `track(link.href)`) is fine.
+- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, or passing it to a function), its value is treated as unknown. Passing only a string or the `length` of an array (e.g. `track(link.href)`, `format(links.length)`) is fine, but a destructured `length` is not recognized.
 - `<svelte:element this="a">` is not checked.
 - `redirect()` is not checked yet.
 
