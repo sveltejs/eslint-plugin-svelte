@@ -18,6 +18,8 @@ This rule aims to replace a style attribute with the style directive.
 
 Style directive were added in Svelte v3.46.
 
+The fix replaces the whole `style` attribute with style directives. There is no fix if a part of the attribute can't become a directive, or if the fix can change the style.
+
 <!-- prettier-ignore-start -->
 
 <!--eslint-skip-->

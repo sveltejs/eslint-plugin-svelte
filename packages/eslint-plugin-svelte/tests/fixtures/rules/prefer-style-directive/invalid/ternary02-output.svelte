@@ -1,6 +1,4 @@
 <div
-  style:position="{position}" style="
-    {pointerEvents === false ? 'pointer-events:none;' : ''}
-  "
+  style:position="{position}" style:pointer-events={pointerEvents === false ? 'none' : null}
   style:top={position === "absolute" ? "20px" : null}
 />

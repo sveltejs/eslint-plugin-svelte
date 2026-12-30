@@ -1,5 +1,7 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
+import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
+import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import type {
 	SvelteStyleDeclaration,
@@ -7,9 +9,19 @@ import type {
 	SvelteStyleRoot
 } from '../utils/css-utils/index.js';
 import { parseStyleAttributeValue, SHORTHAND_PROPERTIES } from '../utils/css-utils/index.js';
-import type { RuleFixer } from '../types.js';
 import { isHTMLElementLike } from '../utils/ast-utils.js';
-import { getSvelteContext } from '../utils/svelte-context.js';
+
+/** Older versions write `null !important` on the server when the value of the directive is `null`. */
+const canUseNullWithImportant = semver.satisfies(SVELTE_VERSION, '>=5.22.5');
+
+/**
+ * Attributes that make Svelte render the element on the server like an element with a spread.
+ * It loses `|important` there. An `<option>` is always rendered this way.
+ */
+const SPREAD_LIKE_ATTRIBUTES = new Map([
+	['select', ['value', 'defaultvalue']],
+	['input', ['defaultvalue', 'defaultchecked']]
+]);
 
 /** Checks wether the given node is string literal or not  */
 function isStringLiteral(node: TSESTree.Expression): node is TSESTree.StringLiteral {
@@ -27,8 +39,9 @@ type StyleProperty = {
 	name: string;
 	/** Whether the value can change */
 	dynamic: boolean;
-	/** The node in the style attribute, or the style directive */
-	node: SvelteStyleRoot<AST.SvelteMustacheTagText>['nodes'][number] | AST.SvelteStyleDirective;
+	important: boolean;
+	/** The new style directive. It is null if the element already has a directive for the property. */
+	directive: string | null;
 };
 
 /** Checks whether the given property is the other one, or a shorthand of the other one */
@@ -65,21 +78,20 @@ export default createRule('prefer-style-directive', {
 		const sourceCode = context.sourceCode;
 
 		/**
-		 * Get all the properties that the element sets, in the order of the source code.
-		 * Returns null if the fix can change the style: a style directive always wins over the style
-		 * attribute, and Svelte rewrites the attribute if the element also has a directive.
-		 * So there is a fix only if every declaration can become a directive.
+		 * Get the style directives that replace the style attribute, in the order of the source code.
+		 * Returns null if the fix can change the style. A part can't stay in the attribute, because a
+		 * style directive always wins over it, and Svelte rewrites it if the element has a directive.
 		 */
-		function getFixableProperties(
+		function getStyleDirectives(
 			attrNode: AST.SvelteAttribute,
 			root: SvelteStyleRoot<AST.SvelteMustacheTagText>
-		): StyleProperty[] | null {
+		): string | null {
 			if (!isPlainStyle(attrNode, root)) return null;
 			const properties: StyleProperty[] = [];
 			for (const attr of attrNode.parent.attributes) {
 				if (attr === attrNode) {
 					for (const node of root.nodes) {
-						const property = getProperty(node);
+						const property = getProperty(attrNode, node);
 						if (!property) return null;
 						properties.push(property);
 					}
@@ -87,7 +99,8 @@ export default createRule('prefer-style-directive', {
 					properties.push({
 						name: normalizePropName(attr.key.name.name),
 						dynamic: attr.shorthand || attr.value.some((value) => value.type !== 'SvelteLiteral'),
-						node: attr
+						important: attr.key.modifiers.includes('important'),
+						directive: null
 					});
 				} else if (attr.type === 'SvelteSpreadAttribute') {
 					// The spread can have a `style`, which replaces the attribute but not the directives.
@@ -96,6 +109,10 @@ export default createRule('prefer-style-directive', {
 			}
 			for (const [index, property] of properties.entries()) {
 				for (const later of properties.slice(index + 1)) {
+					if (property.important && !later.important && later.dynamic) {
+						// Svelte evaluates the values with `|important` last.
+						return null;
+					}
 					if (
 						isOverlappingProperty(property.name, later.name) &&
 						// If a value is dynamic, an update can set one property without the other.
@@ -103,14 +120,13 @@ export default createRule('prefer-style-directive', {
 							property.dynamic ||
 							later.dynamic ||
 							// The directive wins now, but not after the fix.
-							(property.node.type === 'SvelteStyleDirective' &&
-								later.node.type !== 'SvelteStyleDirective'))
+							(property.directive === null && later.directive !== null))
 					) {
 						return null;
 					}
 				}
 			}
-			return properties;
+			return properties.flatMap(({ directive }) => directive ?? []).join(' ');
 		}
 
 		/** Checks whether the text of the style attribute has only declarations that are easy to move */
@@ -153,6 +169,7 @@ export default createRule('prefer-style-directive', {
 
 		/** Get the property that the given node sets. Returns null if it can't become a directive. */
 		function getProperty(
+			attrNode: AST.SvelteAttribute,
 			node: SvelteStyleRoot<AST.SvelteMustacheTagText>['nodes'][number]
 		): StyleProperty | null {
 			const conditional = node.type === 'inline' ? parseConditionalStyle(node) : null;
@@ -167,20 +184,45 @@ export default createRule('prefer-style-directive', {
 				decl.unknownInterpolations.length ||
 				!decl.value.value ||
 				// e.g. `width: {c ? '1px; color: red' : '2px'}`
-				/;|\/\*|!\s*important/iu.test(decl.value.value)
+				/;|\/\*|!\s*important/iu.test(decl.value.value) ||
+				// e.g. `color: red{extra}`, where `extra` can be `; width: 1px`
+				decl.value.interpolations.some((tag) =>
+					/(?:^|[\s(,])[^\s{}]*["%')a-z_]$/iu.test(
+						sourceCode.text.slice(decl.value.range[0], tag.range[0])
+					)
+				)
 			) {
 				return null;
 			}
-			if (decl.important) {
-				// Svelte 3 and 4 write `null !important` on the server when the condition is false.
-				if (node.type !== 'inline' || getSvelteContext(context)?.svelteVersion === '3/4')
-					return null;
+			if (decl.important && !(conditional && canUseImportant(attrNode.parent))) {
+				return null;
 			}
 			return {
 				name: normalizePropName(decl.prop.name),
 				dynamic: node.type === 'inline' || decl.value.interpolations.length > 0,
-				node
+				important: decl.important,
+				directive: conditional
+					? `style:${decl.prop.name}${decl.important ? '|important' : ''}={${getConditionalValue(conditional)}}`
+					: `style:${decl.prop.name}="${decl.value.value}"`
 			};
+		}
+
+		/** Checks whether `style:name|important={c ? 'value' : null}` works on the server */
+		function canUseImportant(startTag: AST.SvelteStartTag): boolean {
+			if (!canUseNullWithImportant) return false;
+			const { name } = startTag.parent;
+			const elementName = name.type === 'SvelteName' ? name.name.toLowerCase() : '';
+			if (elementName === 'option') return false;
+			const attributeNames = SPREAD_LIKE_ATTRIBUTES.get(elementName);
+			return !startTag.attributes.some(
+				(attr) =>
+					(attr.type === 'SvelteAttribute' ||
+						attr.type === 'SvelteShorthandAttribute' ||
+						(attr.type === 'SvelteDirective' && attr.kind === 'Binding')) &&
+					attributeNames?.includes(
+						(typeof attr.key.name === 'string' ? attr.key.name : attr.key.name.name).toLowerCase()
+					)
+			);
 		}
 
 		/** Parse a ternary with one declaration and an empty string, e.g. `c ? 'color: red' : ''` */
@@ -200,26 +242,20 @@ export default createRule('prefer-style-directive', {
 			if (nodes?.length !== 1 || nodes[0].type !== 'decl') {
 				return null;
 			}
-			return { node, positive: literal === node.consequent, literal, decl: nodes[0] };
+			return { node, literal, decl: nodes[0] };
 		}
 
-		/**
-		 * Checks whether the given node can be moved now.
-		 * The new directive is next to the attribute, so a later overlapping property has to be moved first.
-		 */
-		function canMove(
-			properties: StyleProperty[] | null,
-			node: SvelteStyleRoot<AST.SvelteMustacheTagText>['nodes'][number]
-		): boolean {
-			if (!properties) return false;
-			const index = properties.findIndex((property) => property.node === node);
-			return !properties
-				.slice(index + 1)
-				.some(
-					(later) =>
-						later.node.type !== 'SvelteStyleDirective' &&
-						isOverlappingProperty(properties[index].name, later.name)
-				);
+		/** Get the value of the new style directive for a ternary */
+		function getConditionalValue({
+			node,
+			literal,
+			decl
+		}: NonNullable<ReturnType<typeof parseConditionalStyle>>): string {
+			const [start, end] = literal.range;
+			const value = sourceCode.text[start] + decl.value.value + sourceCode.text[end - 1];
+			const [consequent, alternate] =
+				literal === node.consequent ? [value, 'null'] : ['null', value];
+			return `${sourceCode.text.slice(node.test.range[0], node.consequent.range[0])}${consequent}${sourceCode.text.slice(node.consequent.range[1], node.alternate.range[0])}${alternate}`;
 		}
 
 		/**
@@ -229,13 +265,13 @@ export default createRule('prefer-style-directive', {
 			node: AST.SvelteAttribute,
 			root: SvelteStyleRoot<AST.SvelteMustacheTagText>
 		) {
-			const properties = getFixableProperties(node, root);
+			const directives = getStyleDirectives(node, root);
 
 			for (const child of root.nodes) {
 				if (child.type === 'decl') {
-					processDeclaration(node, root, child, properties);
+					processDeclaration(node, child, directives);
 				} else if (child.type === 'inline') {
-					processInline(node, root, child, properties);
+					processInline(node, child, directives);
 				}
 			}
 		}
@@ -245,9 +281,8 @@ export default createRule('prefer-style-directive', {
 		 */
 		function processDeclaration(
 			attrNode: AST.SvelteAttribute,
-			root: SvelteStyleRoot<AST.SvelteMustacheTagText>,
 			decl: SvelteStyleDeclaration<AST.SvelteMustacheTagText>,
-			properties: StyleProperty[] | null
+			directives: string | null
 		) {
 			if (decl.important || decl.unknownInterpolations.length || decl.prop.interpolations.length)
 				return;
@@ -263,20 +298,8 @@ export default createRule('prefer-style-directive', {
 				node: attrNode,
 				loc: decl.loc,
 				messageId: 'unexpected',
-				*fix(fixer) {
-					if (!canMove(properties, decl)) return;
-					const styleDirective = `style:${decl.prop.name}="${decl.value.value}"`;
-					if (root.nodes.length === 1 && root.nodes[0] === decl) {
-						yield fixer.replaceTextRange(attrNode.range, styleDirective);
-					} else {
-						yield removeStyle(fixer, root, decl);
-						if (root.nodes[0] === decl) {
-							yield fixer.insertTextBeforeRange(attrNode.range, `${styleDirective} `);
-						} else {
-							yield fixer.insertTextAfterRange(attrNode.range, ` ${styleDirective}`);
-						}
-					}
-				}
+				// All the reports have the same fix, and ESLint applies it once.
+				fix: directives === null ? null : (fixer) => fixer.replaceText(attrNode, directives)
 			});
 		}
 
@@ -285,15 +308,14 @@ export default createRule('prefer-style-directive', {
 		 */
 		function processInline(
 			attrNode: AST.SvelteAttribute,
-			root: SvelteStyleRoot<AST.SvelteMustacheTagText>,
 			inline: SvelteStyleInline<AST.SvelteMustacheTagText>,
-			properties: StyleProperty[] | null
+			directives: string | null
 		) {
 			const conditional = parseConditionalStyle(inline);
 			if (!conditional) {
 				return;
 			}
-			const { node, positive, decl } = conditional;
+			const { node, decl } = conditional;
 			if (
 				attrNode.parent.attributes.some(
 					(attr) => attr.type === 'SvelteStyleDirective' && attr.key.name.name === decl.prop.name
@@ -306,61 +328,8 @@ export default createRule('prefer-style-directive', {
 			context.report({
 				node,
 				messageId: 'unexpected',
-				*fix(fixer) {
-					if (!canMove(properties, inline)) return;
-					let valueText = sourceCode.text.slice(node.test.range[0], node.consequent.range[0]);
-					if (positive) {
-						valueText +=
-							sourceCode.text[node.consequent.range[0]] +
-							decl.value.value +
-							sourceCode.text[node.consequent.range[1] - 1];
-					} else {
-						valueText += 'null';
-					}
-					valueText += sourceCode.text.slice(node.consequent.range[1], node.alternate.range[0]);
-					if (positive) {
-						valueText += 'null';
-					} else {
-						valueText +=
-							sourceCode.text[node.alternate.range[0]] +
-							decl.value.value +
-							sourceCode.text[node.alternate.range[1] - 1];
-					}
-					const styleDirective = `style:${decl.prop.name}${
-						decl.important ? '|important' : ''
-					}={${valueText}}`;
-					if (root.nodes.length === 1 && root.nodes[0] === inline) {
-						yield fixer.replaceTextRange(attrNode.range, styleDirective);
-					} else {
-						yield removeStyle(fixer, root, inline);
-						if (root.nodes[0] === inline) {
-							yield fixer.insertTextBeforeRange(attrNode.range, `${styleDirective} `);
-						} else {
-							yield fixer.insertTextAfterRange(attrNode.range, ` ${styleDirective}`);
-						}
-					}
-				}
+				fix: directives === null ? null : (fixer) => fixer.replaceText(attrNode, directives)
 			});
-		}
-
-		/** Remove style */
-		function removeStyle(
-			fixer: RuleFixer,
-			root: SvelteStyleRoot<AST.SvelteMustacheTagText>,
-			node:
-				| SvelteStyleDeclaration<AST.SvelteMustacheTagText>
-				| SvelteStyleInline<AST.SvelteMustacheTagText>
-		) {
-			const index = root.nodes.indexOf(node);
-			const after = root.nodes[index + 1];
-			if (after) {
-				return fixer.removeRange([node.range[0], after.range[0]]);
-			}
-			const before = root.nodes[index - 1];
-			if (before) {
-				return fixer.removeRange([before.range[1], node.range[1]]);
-			}
-			return fixer.removeRange(node.range);
 		}
 
 		return {

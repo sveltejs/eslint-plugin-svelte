@@ -1,3 +1,3 @@
-<div style:display="block" style='position:relative;'>
+<div style:display="block" style:position="relative">
     foo
 </div>

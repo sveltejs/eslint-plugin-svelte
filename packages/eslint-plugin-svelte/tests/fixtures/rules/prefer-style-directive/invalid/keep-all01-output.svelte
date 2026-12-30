@@ -14,6 +14,6 @@
 <div style="margin: 4px; padding: {c ? 0 : 2}px" style:margin-top={c ? '0' : null}>7</div>
 <div style="padding: {gap}px" style:margin="4px" style:margin-top={c ? '0' : null}>8</div>
 <div style:margin-top="1px" style="margin: 4px; color: red">9</div>
-<!-- Static values keep the order: fix one after the other -->
-<div style="margin: 4px; margin-top: 1px" style:color="red">10</div>
-<div style:margin="4px" style="color: red" style:margin-top="1px">11</div>
+<!-- Static values keep the order: fix -->
+<div style:margin="4px" style:color="red" style:margin-top="1px">10</div>
+<div style:margin="4px" style:color="red" style:margin-top="1px">11</div>

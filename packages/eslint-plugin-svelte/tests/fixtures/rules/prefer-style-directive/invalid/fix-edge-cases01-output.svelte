@@ -18,7 +18,7 @@
 
 <!-- duplicated properties: no fix for the whole element -->
 <div style="COLOR: red; color: blue">14</div>
-<div style:--x="red" style="--X: blue">15</div>
+<div style:--x="red" style:--X="blue">15</div>
 <div style="color: red; width: 1px; color: blue">16</div>
 <div style="color: blue; {c ? 'color: red' : ''}">17</div>
 <div style="{c ? 'color: red' : ''}; color: blue">18</div>

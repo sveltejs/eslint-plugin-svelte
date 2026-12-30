@@ -1,4 +1,6 @@
 import { createRule } from '../utils/index.js';
+import type { AST } from 'svelte-eslint-parser';
+import type { SvelteStyleDeclaration } from '../utils/css-utils/index.js';
 import { parseStyleAttributeValue } from '../utils/css-utils/index.js';
 
 export default createRule('require-optimized-style-attribute', {
@@ -19,6 +21,58 @@ export default createRule('require-optimized-style-attribute', {
 		type: 'suggestion'
 	},
 	create(context) {
+		const sourceCode = context.sourceCode;
+
+		/**
+		 * Checks whether a comment in the declaration breaks the optimizer of Svelte.
+		 * It does not know comments: it needs a `:` just after the property name, and `;`, quotes and
+		 * `url(` in a comment also work as if they were a part of the value.
+		 * https://github.com/sveltejs/svelte/blob/svelte%404.2.20/packages/svelte/src/compiler/compile/render_dom/wrappers/Element/StyleAttribute.js
+		 */
+		function hasUnsafeComment(
+			node: AST.SvelteAttribute,
+			decl: SvelteStyleDeclaration<AST.SvelteMustacheTagText>
+		): boolean {
+			const [, propEnd] = decl.prop.range;
+			// An interpolation can't end the declaration.
+			const declText = node.value
+				.filter((value) => value.type === 'SvelteLiteral')
+				.map(({ range }) =>
+					sourceCode.text.slice(
+						Math.max(range[0], propEnd),
+						Math.max(Math.min(range[1], decl.range[1]), propEnd)
+					)
+				)
+				.join('')
+				.replace(/;$/u, '');
+			if (!declText.includes('/*')) return false;
+			if (!declText.startsWith(':')) return true;
+
+			let inUrl = false;
+			let quote: string | null = null;
+			for (let index = 0; index < declText.length; index++) {
+				const char = declText[index];
+				if (char === '\\') {
+					index++;
+				} else if (quote) {
+					if (char === quote) quote = null;
+				} else if (char === '"' || char === "'") {
+					quote = char;
+				} else if (inUrl) {
+					if (char === ')') inUrl = false;
+				} else if (declText.startsWith('url(', index)) {
+					inUrl = true;
+				} else if (char === ';') {
+					return true;
+				}
+			}
+			// The next declaration would become a part of this one.
+			return (
+				(inUrl || Boolean(quote)) &&
+				Boolean(sourceCode.text.slice(decl.range[1], node.value.at(-1)!.range[1]).trim())
+			);
+		}
+
 		return {
 			SvelteShorthandAttribute(node) {
 				if (node.key.name !== 'style') {
@@ -45,7 +99,7 @@ export default createRule('require-optimized-style-attribute', {
 
 				for (const child of root.nodes) {
 					if (child.type === 'decl') {
-						if (child.unknownInterpolations.length) {
+						if (child.unknownInterpolations.length || hasUnsafeComment(node, child)) {
 							context.report({
 								node,
 								loc: child.loc,

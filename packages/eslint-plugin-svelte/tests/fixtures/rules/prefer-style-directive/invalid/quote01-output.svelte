@@ -3,4 +3,4 @@
 <div style="width: 1px; background: url(a?b=1&c=2)">2</div>
 <div style="background: url(a?b=1&c=2)">3</div>
 <!-- fix -->
-<div style:width="1px" style="font-family: 'Arial', sans-serif">4</div>
+<div style:width="1px" style:font-family="'Arial', sans-serif">4</div>

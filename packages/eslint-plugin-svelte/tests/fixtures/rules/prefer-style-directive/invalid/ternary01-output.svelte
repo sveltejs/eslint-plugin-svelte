@@ -1,7 +1,5 @@
 <div
-  style:position="{position}" style="
-    {position === 'absolute' ? 'top: 20px;' : ''}
-  " style:pointer-events={pointerEvents === false ? 'none' : null}
+  style:position="{position}" style:top={position === 'absolute' ? '20px' : null} style:pointer-events={pointerEvents === false ? 'none' : null}
 />
 
 <div style:top={position === "absolute" ? "20px" : null} />
