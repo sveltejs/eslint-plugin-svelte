@@ -151,7 +151,15 @@ function getEndWithComments(context: RuleContext, node: TSESTree.ProgramStatemen
 		(comment) => comment.loc.start.line === line
 	);
 	const last = comments.at(-1);
-	if (!last || last.loc.end.line !== line) {
+	if (
+		!last ||
+		last.loc.end.line !== line ||
+		// These comments are for the next statement.
+		comments.some(
+			(comment) =>
+				isTSNextLineDirective(comment) || /^[\s*]*eslint-disable-next-line\b/u.test(comment.value)
+		)
+	) {
 		return node.range[1];
 	}
 	const rest = sourceCode.lines[line - 1].slice(last.loc.end.column);
@@ -175,17 +183,22 @@ function getFirstWithComments(
 			break;
 		}
 		detached ||= comment.loc.end.line < first.loc.start.line - 1;
-		// TypeScript also reads these comments if they are followed by blank lines.
+		// These comments also apply to the statement if they are followed by blank lines.
 		if (
 			!detached ||
 			isJSDoc(comment) ||
-			/^[\s*/]*@ts-(?:expect-error|ignore)\b/u.test(comment.value)
+			isTSNextLineDirective(comment) ||
+			/^\s*svelte-ignore\s/u.test(comment.value)
 		) {
 			first = comment;
 			detached = false;
 		}
 	}
 	return first;
+}
+
+function isTSNextLineDirective(comment: TSESTree.Comment): boolean {
+	return /^[\s*/]*@ts-(?:expect-error|ignore)\b/u.test(comment.value);
 }
 
 function isJSDoc(comment: { type: string; value: string }): boolean {
