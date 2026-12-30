@@ -271,23 +271,22 @@ export default createRule('no-class-directive', {
 		): TSESTree.Node | null {
 			const literal = getLiteral(node, visited);
 			if (literal?.type === 'ArrayExpression') {
-				return literal.elements.some((element) => element?.type === 'SpreadElement')
+				const elements = literal.elements.slice(0, Number(key) + 1);
+				return elements.some((element) => element?.type === 'SpreadElement')
 					? null
-					: (literal.elements[Number(key)] ?? null);
+					: (elements[Number(key)] ?? null);
 			}
-			if (
-				!literal ||
-				literal.properties.some(
-					(property) => property.type !== 'Property' || getPropertyName(property) == null
-				)
-			) {
-				return null;
+			// A later spread or an unknown key can override the property.
+			for (const property of [...(literal?.properties ?? [])].reverse()) {
+				const name = property.type === 'Property' ? getPropertyName(property) : null;
+				if (property.type !== 'Property' || name == null) {
+					return null;
+				}
+				if (name === key) {
+					return property.value;
+				}
 			}
-			const property = literal.properties
-				.filter((property) => property.type === 'Property')
-				.filter((property) => getPropertyName(property) === key)
-				.at(-1);
-			return property?.value ?? null;
+			return null;
 		}
 
 		function getKnownText(node: TSESTree.Node): string | null {

@@ -1,0 +1,59 @@
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 9
+  column: 24
+  suggestions: null
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 10
+  column: 23
+  suggestions: null
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 11
+  column: 30
+  suggestions: null
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 12
+  column: 22
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
+      output: |
+        <script>
+        	let { defaults, rounded } = $props();
+        	const { button } = { ...defaults, button: 'btn rounded' };
+        	const { late } = { late: 'btn rounded', ...defaults };
+        	const [first, , third] = ['btn rounded', ...defaults, 'btn rounded'];
+        	const theme = { button: 'rounded', ...defaults };
+        </script>
+
+        <button class={button} class:rounded>No suggestion</button>
+        <button class={first} class:rounded>No suggestion</button>
+        <button class={theme.button} class:rounded>No suggestion</button>
+        <button class={[late, { rounded }]}>Suggestion</button>
+        <button class={third} class:rounded>Suggestion</button>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 13
+  column: 23
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
+      output: |
+        <script>
+        	let { defaults, rounded } = $props();
+        	const { button } = { ...defaults, button: 'btn rounded' };
+        	const { late } = { late: 'btn rounded', ...defaults };
+        	const [first, , third] = ['btn rounded', ...defaults, 'btn rounded'];
+        	const theme = { button: 'rounded', ...defaults };
+        </script>
+
+        <button class={button} class:rounded>No suggestion</button>
+        <button class={first} class:rounded>No suggestion</button>
+        <button class={theme.button} class:rounded>No suggestion</button>
+        <button class={late} class:rounded>Suggestion</button>
+        <button class={[third, { rounded }]}>Suggestion</button>
