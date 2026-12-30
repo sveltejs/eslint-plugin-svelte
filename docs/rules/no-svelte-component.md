@@ -35,6 +35,8 @@ This rule reports `<svelte:component>`, which is deprecated in Svelte 5. In rune
 
 The auto-fix only runs in runes mode, because `<X>` is not dynamic in legacy mode. It also needs an expression that can be used as a tag name. For other expressions, such as `cond ? A : B`, create a `$derived` value first.
 
+Svelte does not treat plain variables, named imports and imports from JavaScript modules as dynamic. `<X>` throws an error if such a value is `null` or `undefined`, but `<svelte:component this={X}>` renders nothing. So these are reported but not fixed. The default import of a `.svelte` file is fixed, because it is always a component.
+
 ## :wrench: Options
 
 Nothing.
