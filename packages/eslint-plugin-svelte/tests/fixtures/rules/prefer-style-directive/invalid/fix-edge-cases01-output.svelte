@@ -12,7 +12,7 @@
 
 <!-- quotes -->
 <div style:font-family="'Arial'">5</div>
-<div style='font-family: "Arial", sans-serif;' style:width="1px">6</div>
+<div style='font-family: "Arial", sans-serif; width: 1px'>6</div>
 <div style:color="{c ? "red" : "blue"}">7</div>
 <div style='font-family: {font} "x"'>8</div>
 
