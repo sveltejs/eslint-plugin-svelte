@@ -1,13 +1,12 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
 import type { Rule } from 'eslint';
-import { getStaticValue } from '@eslint-community/eslint-utils';
+import { getPropertyName, getStaticValue } from '@eslint-community/eslint-utils';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import {
 	findAttribute,
-	findVariable,
 	getScope,
 	getStaticAttributeValue,
 	getStringIfConstant
@@ -15,6 +14,13 @@ import {
 
 // The `class` attribute accepts objects and arrays since Svelte 5.16.0, and on custom elements since 5.16.3.
 const shouldRun = semver.satisfies(SVELTE_VERSION, '>=5.16.3');
+
+const CALL_NODE_TYPES = [
+	'CallExpression',
+	'NewExpression',
+	'TaggedTemplateExpression',
+	'ImportExpression'
+];
 
 type Conversion = {
 	fix: (fixer: Rule.RuleFixer) => IterableIterator<Rule.Fix>;
@@ -45,6 +51,11 @@ export default createRule('no-class-directive', {
 			return {};
 		}
 		const { sourceCode } = context;
+		const variables = new Map(
+			sourceCode.scopeManager.scopes
+				.flatMap((scope) => scope.references)
+				.map((reference) => [reference.identifier as TSESTree.Node, reference.resolved])
+		);
 
 		function convert(
 			startTag: AST.SvelteStartTag,
@@ -69,13 +80,19 @@ export default createRule('no-class-directive', {
 				return null;
 			}
 			const classAttribute = findAttribute(startTag, 'class');
-			const attributes = [...directives, ...(classAttribute ? [classAttribute] : [])];
+			const expressions = [...directives, ...(classAttribute ? [classAttribute] : [])].flatMap(
+				getExpressions
+			);
+			const isCombined =
+				directives.length + (classAttribute ? getExpressions(classAttribute).length : 0) > 1;
+			// All conditions would wait for `await`, and calls would run again when another one changes.
 			if (
-				// All conditions would wait for it.
-				attributes.some(hasAwait) ||
-				// It would also run again when the other expressions change.
-				(attributes.some(hasCall) &&
-					directives.length + (classAttribute ? getExpressions(classAttribute).length : 0) > 1)
+				expressions.some((expression) =>
+					containsNode(
+						expression,
+						isCombined ? ['AwaitExpression', ...CALL_NODE_TYPES] : ['AwaitExpression']
+					)
+				)
 			) {
 				return null;
 			}
@@ -156,26 +173,9 @@ export default createRule('no-class-directive', {
 			}
 		}
 
-		function hasAwait(node: AST.SvelteAttribute | AST.SvelteClassDirective): boolean {
-			return getExpressions(node).some((expression) =>
-				sourceCode
-					.getTokens(expression as never)
-					.some((token) => token.value === 'await' && token.type !== 'String')
-			);
-		}
-
-		function hasCall(node: AST.SvelteAttribute | AST.SvelteClassDirective): boolean {
-			return getExpressions(node).some(containsCall);
-		}
-
-		function containsCall(node: TSESTree.Node): boolean {
+		function containsNode(node: TSESTree.Node, types: string[]): boolean {
 			return (
-				[
-					'CallExpression',
-					'NewExpression',
-					'TaggedTemplateExpression',
-					'ImportExpression'
-				].includes(node.type) || getChildren(node).some(containsCall)
+				types.includes(node.type) || getChildren(node).some((child) => containsNode(child, types))
 			);
 		}
 
@@ -185,15 +185,109 @@ export default createRule('no-class-directive', {
 				.filter((child) => child != null);
 		}
 
-		/** Get the initial value of the variable that the identifier refers to. */
-		function getInitialValue(node: TSESTree.Identifier): TSESTree.Expression | null {
-			const variable = findVariable(context, node);
-			const definition = variable?.defs[0];
-			return definition?.type === 'Variable' &&
-				definition.node.id.type === 'Identifier' &&
-				variable!.references.some((reference) => reference.identifier === node)
-				? definition.node.init
-				: null;
+		/**
+		 * Get the initial values of the variable that the identifier refers to.
+		 * There are two for `{ a = 'default' } = { a: 'value' }`.
+		 */
+		function getInitialValues(
+			node: TSESTree.Identifier,
+			visited: Set<TSESTree.Node>
+		): TSESTree.Node[] {
+			const definition = variables.get(node)?.defs[0];
+			if (definition?.type !== 'Variable') {
+				return [];
+			}
+			const values: TSESTree.Node[] = [];
+			const keys: string[] = [];
+			let current: TSESTree.Node = definition.name;
+			while (current !== definition.node.id) {
+				const parent: TSESTree.Node = current.parent;
+				if (parent.type === 'AssignmentPattern') {
+					if (!keys.length) {
+						values.push(parent.right);
+					}
+				} else if (parent.type === 'Property') {
+					const key = getPropertyName(parent);
+					if (key == null) {
+						return values;
+					}
+					keys.unshift(key);
+				} else if (parent.type === 'ArrayPattern') {
+					keys.unshift(String(parent.elements.indexOf(current as never)));
+				} else if (parent.type !== 'ObjectPattern') {
+					return values;
+				}
+				current = parent;
+			}
+			let value: TSESTree.Node | null = definition.node.init;
+			for (const key of keys) {
+				value = value && getMember(value, key, visited);
+			}
+			return value ? [...values, value] : values;
+		}
+
+		/** Get the object or array literal that the expression refers to. */
+		function getLiteral(
+			node: TSESTree.Node,
+			visited: Set<TSESTree.Node>
+		): TSESTree.ObjectExpression | TSESTree.ArrayExpression | null {
+			if (visited.has(node)) {
+				return null;
+			}
+			switch (node.type) {
+				case 'ObjectExpression':
+				case 'ArrayExpression':
+					return node;
+				case 'TSAsExpression':
+				case 'TSSatisfiesExpression':
+				case 'TSNonNullExpression':
+					return getLiteral(node.expression, visited);
+				case 'Identifier': {
+					const values = getInitialValues(node, new Set([...visited, node]));
+					return values.length === 1 ? getLiteral(values[0], new Set([...visited, node])) : null;
+				}
+				case 'MemberExpression': {
+					const member = getMemberValue(node, new Set([...visited, node]));
+					return member && getLiteral(member, new Set([...visited, node]));
+				}
+				default:
+					return null;
+			}
+		}
+
+		function getMemberValue(
+			node: TSESTree.MemberExpression,
+			visited: Set<TSESTree.Node>
+		): TSESTree.Node | null {
+			const key = getPropertyName(node, getScope(context, node));
+			return key == null ? null : getMember(node.object, key, visited);
+		}
+
+		/** Get the value of `key` in the object or array literal that the expression refers to. */
+		function getMember(
+			node: TSESTree.Node,
+			key: string,
+			visited: Set<TSESTree.Node>
+		): TSESTree.Node | null {
+			const literal = getLiteral(node, visited);
+			if (literal?.type === 'ArrayExpression') {
+				return literal.elements.some((element) => element?.type === 'SpreadElement')
+					? null
+					: (literal.elements[Number(key)] ?? null);
+			}
+			if (
+				!literal ||
+				literal.properties.some(
+					(property) => property.type !== 'Property' || getPropertyName(property) == null
+				)
+			) {
+				return null;
+			}
+			const property = literal.properties
+				.filter((property) => property.type === 'Property')
+				.filter((property) => getPropertyName(property) === key)
+				.at(-1);
+			return property?.value ?? null;
 		}
 
 		function getKnownText(node: TSESTree.Node): string | null {
@@ -225,14 +319,30 @@ export default createRule('no-class-directive', {
 			if (node.type === 'BinaryExpression' && node.operator !== '+') {
 				return [];
 			}
+			if (node.type === 'MemberExpression') {
+				const value = getMemberValue(node, new Set());
+				if (value) {
+					return collectKnownClassNames(value, visited);
+				}
+				const literal = getLiteral(node.object, new Set());
+				if (literal?.type === 'ObjectExpression') {
+					// e.g. `sizes[size]`. The keys are not class names.
+					return literal.properties.flatMap((property) =>
+						collectKnownClassNames(
+							property.type === 'Property' ? property.value : property.argument,
+							visited
+						)
+					);
+				}
+			}
 			const names =
 				node.type === 'Property' && !node.computed && node.key.type === 'Identifier'
 					? [node.key.name]
 					: [];
-			const initialValue = node.type === 'Identifier' ? getInitialValue(node) : null;
+			const initialValues = node.type === 'Identifier' ? getInitialValues(node, new Set()) : [];
 			return [
 				...names,
-				...[...getChildren(node), ...(initialValue ? [initialValue] : [])].flatMap((child) =>
+				...[...getChildren(node), ...initialValues].flatMap((child) =>
 					collectKnownClassNames(child, visited)
 				)
 			];
