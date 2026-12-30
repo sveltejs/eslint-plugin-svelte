@@ -2,7 +2,7 @@ import type { TSESTree } from '@typescript-eslint/types';
 import type { Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import { createRule } from '../utils/index.js';
-import { findVariable, getScope } from '../utils/ast-utils.js';
+import { findAttribute, findBindDirective, findVariable, getScope } from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
@@ -349,6 +349,12 @@ function isPropsPattern(pattern: TSESTree.Node): boolean {
 	);
 }
 
+function isOptionElement(element: AST.SvelteNode): element is AST.SvelteHTMLElement {
+	return (
+		element.type === 'SvelteElement' && element.kind === 'html' && element.name.name === 'option'
+	);
+}
+
 /**
  * Checks whether the tag is the value of an `<option>`, e.g. `<option>{v}</option>`.
  * Svelte does this only when it is the only child (spaces count) and there is no `value` attribute.
@@ -358,9 +364,7 @@ function isOptionValue(tag: AST.SvelteMustacheTag): boolean {
 	const element = tag.parent;
 	return (
 		tag.kind === 'text' &&
-		element.type === 'SvelteElement' &&
-		element.kind === 'html' &&
-		element.name.name === 'option' &&
+		isOptionElement(element) &&
 		element.children.length === 1 &&
 		!element.startTag.attributes.some(
 			(attr) =>
@@ -371,29 +375,27 @@ function isOptionValue(tag: AST.SvelteMustacheTag): boolean {
 }
 
 /**
- * Checks whether an attribute may give its value to code that can change it.
+ * Checks whether the element may give a value back to code that can change it.
  * Components, custom elements and `<slot>` may give it back (e.g. through a callback or a binding).
+ */
+function isElementEscaping(element: AST.SvelteStartTag['parent']): boolean {
+	if (element.type !== 'SvelteElement' || element.kind !== 'html') return true;
+	if (element.name.name === 'slot' || element.name.name.includes('-')) return true;
+	return findAttribute(element, 'is') != null;
+}
+
+/**
+ * Checks whether an attribute may give its value to code that can change it.
  * `value` of `<option>` and of an element with `bind:group` is given back by `bind:value` and `bind:group`.
  */
 function isAttributeEscaping(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute) {
 	// e.g. `value="a{v}"`. It makes a string.
 	if (attribute.type === 'SvelteAttribute' && attribute.value.length > 1) return false;
 	const element = attribute.parent.parent;
-	if (element.type !== 'SvelteElement' || element.kind !== 'html') return true;
-	if (element.name.name === 'slot' || element.name.name.includes('-')) return true;
-	const { attributes } = element.startTag;
-	if (attributes.some((attr) => attr.type === 'SvelteAttribute' && attr.key.name === 'is')) {
-		return true;
-	}
+	if (isElementEscaping(element)) return true;
 	return (
 		attribute.key.name === 'value' &&
-		(element.name.name === 'option' ||
-			attributes.some(
-				(attr) =>
-					attr.type === 'SvelteDirective' &&
-					attr.kind === 'Binding' &&
-					attr.key.name.name === 'group'
-			))
+		(isOptionElement(element) || findBindDirective(element.startTag, 'group') != null)
 	);
 }
 
@@ -723,13 +725,7 @@ function createMutationChecker(context: RuleContext) {
 						parent.kind === 'Binding' &&
 						node === expression &&
 						node.type === 'Identifier' &&
-						element.type === 'SvelteElement' &&
-						element.kind === 'html' &&
-						element.name.name !== 'slot' &&
-						!element.name.name.includes('-') &&
-						!element.startTag.attributes.some(
-							(attr) => attr.type === 'SvelteAttribute' && attr.key.name === 'is'
-						)
+						!isElementEscaping(element)
 					);
 				}
 				case 'SvelteEachBlock':
