@@ -262,6 +262,12 @@ const TS_WRAPPERS = new Set([
 	'TSTypeAssertion'
 ]);
 
+/** Checks whether the variable is defined by `{#each}` or `{:then}`. */
+function isBlockVariable(def: Variable['defs'][number]): boolean {
+	const type: string = def.node.type;
+	return type === 'SvelteEachBlock' || type === 'SvelteAwaitThenBlock';
+}
+
 /** Removes TS wrappers like `x as T`. */
 function unwrapTS(node: TSESTree.Node): TSESTree.Node {
 	let result = node;
@@ -343,27 +349,52 @@ function isPropsPattern(pattern: TSESTree.Node): boolean {
 	);
 }
 
-function isOptionElement(node: AnyNode | null | undefined): boolean {
-	return node?.type === 'SvelteElement' && node.kind === 'html' && node.name.name === 'option';
+/**
+ * Checks whether the tag is the value of an `<option>`, e.g. `<option>{v}</option>`.
+ * Svelte does this only when it is the only child (spaces count) and there is no `value` attribute.
+ * `bind:value` of the `<select>` gives the value back.
+ */
+function isOptionValue(tag: AST.SvelteMustacheTag): boolean {
+	const element = tag.parent;
+	return (
+		tag.kind === 'text' &&
+		element.type === 'SvelteElement' &&
+		element.kind === 'html' &&
+		element.name.name === 'option' &&
+		element.children.length === 1 &&
+		!element.startTag.attributes.some(
+			(attr) =>
+				(attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
+				attr.key.name === 'value'
+		)
+	);
 }
 
 /**
  * Checks whether an attribute may give its value to code that can change it.
  * Components, custom elements and `<slot>` may give it back (e.g. through a callback or a binding).
- * `value` of `<input>` and `<option>` is given back by `bind:value` and `bind:group`.
+ * `value` of `<option>` and of an element with `bind:group` is given back by `bind:value` and `bind:group`.
  */
 function isAttributeEscaping(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute) {
+	// e.g. `value="a{v}"`. It makes a string.
+	if (attribute.type === 'SvelteAttribute' && attribute.value.length > 1) return false;
 	const element = attribute.parent.parent;
 	if (element.type !== 'SvelteElement' || element.kind !== 'html') return true;
 	if (element.name.name === 'slot' || element.name.name.includes('-')) return true;
-	if (
-		element.startTag.attributes.some(
-			(attr) => attr.type === 'SvelteAttribute' && attr.key.name === 'is'
-		)
-	) {
+	const { attributes } = element.startTag;
+	if (attributes.some((attr) => attr.type === 'SvelteAttribute' && attr.key.name === 'is')) {
 		return true;
 	}
-	return attribute.key.name === 'value';
+	return (
+		attribute.key.name === 'value' &&
+		(element.name.name === 'option' ||
+			attributes.some(
+				(attr) =>
+					attr.type === 'SvelteDirective' &&
+					attr.kind === 'Binding' &&
+					attr.key.name.name === 'group'
+			))
+	);
 }
 
 /**
@@ -376,8 +407,6 @@ function isAttributeEscaping(attribute: AST.SvelteAttribute | AST.SvelteShorthan
 function createMutationChecker(context: RuleContext) {
 	// The variables being checked. A variable found again is checked by the first visit.
 	const visited = new Set<Variable>();
-	// `{#each}` items. Assigning to them changes the array.
-	const eachItems = new Set<Variable>();
 
 	/** Returns the name of the global function or rune, e.g. `JSON.stringify` or `$state.snapshot`. */
 	function getGlobalName(callee: TSESTree.Node): string | null {
@@ -421,16 +450,15 @@ function createMutationChecker(context: RuleContext) {
 					// e.g. `picked = v` with `let { picked } = $props()`. A custom element exposes it.
 					isPropsPattern(def.name) ||
 					// e.g. `item = v` for a parameter. It may be returned to a built-in method.
-					// (`{#each}` items are parameters of the block, too.)
-					(def.type === 'Parameter' &&
-						def.node.type !== ('SvelteEachBlock' as string) &&
-						def.node !== callback)
+					// (`{#each}` items and `{:then}` values are parameters of the block, too.)
+					(def.type === 'Parameter' && !isBlockVariable(def) && def.node !== callback)
 			) ||
 			variable.references.some((reference) => {
 				if (reference.init) return false;
 				if (reference.isWrite()) {
 					// e.g. `item = 1` in `{#each v as item}` changes the array.
-					if (eachItems.has(variable)) return true;
+					if (variable.defs.some((def) => def.node.type === ('SvelteEachBlock' as string)))
+						return true;
 					// e.g. `a = x`. Reassigning doesn't change the object.
 					if (!reference.isRead()) return false;
 				}
@@ -440,35 +468,29 @@ function createMutationChecker(context: RuleContext) {
 	}
 
 	/** Checks a pattern that gets the object or a part of it, e.g. `{ a }` in `const { a } = v`. */
-	function isPatternMutated(
-		pattern: TSESTree.Node,
-		callback: InlineFunction | null,
-		isEachItem = false
-	): boolean {
+	function isPatternMutated(pattern: TSESTree.Node, callback: InlineFunction | null): boolean {
 		switch (pattern.type) {
 			case 'Identifier': {
 				// eslint-disable-next-line internal/prefer-find-variable-safe -- `visited` stops the recursion, and one node may be looked up twice.
 				const variable = findVariable(context, pattern);
 				if (variable == null) return true;
-				if (isEachItem) eachItems.add(variable);
 				return isVariableMutated(variable, callback);
 			}
 			case 'ObjectPattern':
 				return pattern.properties.some((property) =>
 					isPatternMutated(
 						property.type === 'Property' ? property.value : property.argument,
-						callback,
-						isEachItem
+						callback
 					)
 				);
 			case 'ArrayPattern':
 				return pattern.elements.some(
-					(element) => element != null && isPatternMutated(element, callback, isEachItem)
+					(element) => element != null && isPatternMutated(element, callback)
 				);
 			case 'RestElement':
-				return isPatternMutated(pattern.argument, callback, isEachItem);
+				return isPatternMutated(pattern.argument, callback);
 			case 'AssignmentPattern':
-				return isPatternMutated(pattern.left, callback, isEachItem);
+				return isPatternMutated(pattern.left, callback);
 			default:
 				// e.g. `[a.b] = [v]` stores it in another object.
 				return true;
@@ -635,7 +657,7 @@ function createMutationChecker(context: RuleContext) {
 					}
 					if (!['=', '||=', '&&=', '??='].includes(parent.operator)) return false;
 					// e.g. `a = v`. The result has it, too.
-					if (isPatternMutated(parent.left, null)) return true;
+					if (isPatternMutated(parent.left, callback)) return true;
 					node = parent;
 					continue;
 				case 'AssignmentPattern': {
@@ -643,11 +665,11 @@ function createMutationChecker(context: RuleContext) {
 					// e.g. `const { a = v } = x`. Defaults of parameters and `$props()` are not followed.
 					const root = getRootPattern(parent);
 					if (root.parent?.type !== 'VariableDeclarator' || isPropsPattern(root)) return true;
-					return isPatternMutated(parent.left, null);
+					return isPatternMutated(parent.left, callback);
 				}
 				case 'VariableDeclarator':
 					// e.g. `const a = v`
-					return parent.init !== node || isPatternMutated(parent.id, null);
+					return parent.init !== node || isPatternMutated(parent.id, callback);
 				case 'ForOfStatement':
 					if (parent.right !== node) return true;
 					// e.g. `for (const item of v)`
@@ -655,7 +677,7 @@ function createMutationChecker(context: RuleContext) {
 						parent.left.type === 'VariableDeclaration'
 							? parent.left.declarations[0].id
 							: parent.left,
-						null
+						callback
 					);
 				case 'ReturnStatement':
 					return isReturnMutated(parent, callback);
@@ -677,15 +699,17 @@ function createMutationChecker(context: RuleContext) {
 				case 'SvelteIfBlock':
 				case 'SvelteKeyBlock':
 				case 'SvelteDebugTag':
+				case 'SvelteElement':
+				case 'SvelteMemberExpressionName':
+				case 'SvelteSpecialDirective':
+					// The last ones are e.g. `<Icon />`, `<v.Icon />` and `<svelte:element this={v.tag}>`.
 					return false;
 				case 'SvelteDirectiveKey':
 					// e.g. `<div style:color>`. The others, e.g. `use:v`, are functions that get called.
 					return parent.parent.type !== 'SvelteStyleDirective';
 				case 'SvelteMustacheTag': {
+					if (isOptionValue(parent)) return true;
 					const owner = parent.parent as AnyNode | null;
-					// e.g. `<option>{v}</option>`. Svelte uses it as the value of the option,
-					// and `bind:value` of the `<select>` gives it back.
-					if (isOptionElement(owner)) return true;
 					return owner?.type === 'SvelteAttribute' && isAttributeEscaping(owner);
 				}
 				case 'SvelteShorthandAttribute':
@@ -693,14 +717,12 @@ function createMutationChecker(context: RuleContext) {
 				case 'SvelteDirective': {
 					if (parent.kind === 'Class') return false;
 					// e.g. `<input bind:value={a} />`. It only reassigns the variable.
-					// `bind:value={a.b}` and binding an `{#each}` item change the object.
+					// `bind:value={a.b}` changes the object.
 					const element = parent.parent.parent;
 					return !(
 						parent.kind === 'Binding' &&
 						node === expression &&
 						node.type === 'Identifier' &&
-						// eslint-disable-next-line internal/prefer-find-variable-safe -- `visited` stops the recursion, and one node may be looked up twice.
-						!eachItems.has(findVariable(context, node)!) &&
 						element.type === 'SvelteElement' &&
 						element.kind === 'html' &&
 						element.name.name !== 'slot' &&
@@ -713,7 +735,10 @@ function createMutationChecker(context: RuleContext) {
 				case 'SvelteEachBlock':
 					// e.g. `{#each v as item}`. The key is only read.
 					if (parent.expression !== node) return false;
-					return parent.context != null && isPatternMutated(parent.context, null, true);
+					return parent.context != null && isPatternMutated(parent.context, null);
+				case 'SvelteAwaitBlock':
+					// e.g. `{#await v then value}`. The value is `v` when `v` isn't a promise.
+					return parent.then?.value != null && isPatternMutated(parent.then.value, null);
 				default:
 					return true;
 			}
@@ -793,7 +818,6 @@ function createMutationChecker(context: RuleContext) {
 
 	return (variable: Variable) => {
 		visited.clear();
-		eachItems.clear();
 		const values = getAssignedValues(variable);
 		// e.g. `v = count * 2`. A primitive can't be mutated.
 		if (values?.every(isPrimitive)) return false;

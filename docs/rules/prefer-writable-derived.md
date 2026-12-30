@@ -48,14 +48,14 @@ The rule does not report a variable whose object may be mutated (e.g. `value.nam
 To be safe, the rule reports a variable only when it can see every use of the object:
 
 - If every value assigned to the variable is a primitive (e.g. `count * 2`), the object can't be mutated, so the rule reports it.
-- It follows values that share the object or a part of it: `const { profile } = value`, `{#each value.items as item}`, parameters of callbacks of built-in array methods (e.g. `value.items.filter((item) => ...)`), results of such methods (e.g. `value.items.slice()` or `[...value.items]`), and `$derived(...)`.
-- Reading is fine: text and attributes of HTML elements in the template, built-in methods that don't mutate (e.g. `value.items.includes(x)`, `value.name.trim()`), and functions such as `JSON.stringify(value)`, `$state.snapshot(value)` and `console.log(value)`.
+- It follows values that share the object or a part of it: `const { profile } = value`, `{#each value.items as item}`, `{#await value then result}`, parameters of callbacks of built-in array methods (e.g. `value.items.filter((item) => ...)`), results of such methods (e.g. `value.items.slice()` or `[...value.items]`), and `$derived(...)`.
+- Reading is fine: text and attributes of HTML elements in the template, rendering it as a component or a tag name (e.g. `<value.Icon />` or `<svelte:element this={value.tag}>`), built-in methods that don't mutate (e.g. `value.items.includes(x)`, `value.name.trim()`), and functions such as `JSON.stringify(value)`, `$state.snapshot(value)` and `console.log(value)`.
 - Any other use is treated as a mutation. This includes:
   - calling a mutating or unknown method (e.g. `value.push(item)` or `value.save()`), also on a copy such as `[...value].sort()`;
   - passing the object to any other function, including local functions and snippets (e.g. `setContext('user', value)` or `{@render row(value)}`);
-  - returning it from a function. The exceptions are `$derived.by()` and returning a callback parameter (or a part of it) from a callback of a built-in array method;
+  - returning it from a function. The exceptions are `$derived.by()` and returning a callback parameter (or a part of it, also through a local variable) from a callback of a built-in array method;
   - storing it in an object (e.g. `{ ...value }` or `box.user = value`);
-  - giving it to a component, a custom element, `<svelte:element>` or `<slot>`, or as `value` (or the only text) of `<option>` or `value` of `<input>`;
+  - giving it as an attribute to a component, a custom element, `<svelte:element>` or `<slot>`, or as `value` of `<option>` or of an `<input>` with `bind:group`. `<option>{value}</option>` without a `value` attribute also counts;
   - `bind:` of a part of it, or of an `{#each}` item;
   - `instanceof` with a class that is not a global identifier;
   - a default value of a prop or an assignment to a prop (a custom element exposes it).
