@@ -1,0 +1,40 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 4
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+        	const { data } = $props();
+        	let theme = $derived(data.theme);
+        	;
+        	let colors = $state(data.colors);
+        	$effect(() => {
+        		colors = data.colors;
+        	});
+        </script>
+
+        <Child --color={theme.primary} />
+        <svelte:component this={Child} --color={colors.primary} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 8
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+        	const { data } = $props();
+        	let theme = $state(data.theme);
+        	$effect(() => {
+        		theme = data.theme;
+        	});
+        	let colors = $derived(data.colors);
+        	;
+        </script>
+
+        <Child --color={theme.primary} />
+        <svelte:component this={Child} --color={colors.primary} />

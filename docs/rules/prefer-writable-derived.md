@@ -49,18 +49,19 @@ To be safe, the rule reports a variable only when it can see every use of the ob
 
 - If every value assigned to the variable is a primitive (e.g. `count * 2`), the object can't be mutated, so the rule reports it.
 - It follows values that share the object or a part of it: `const { profile } = value`, `{#each value.items as item}`, `{#await value then result}`, parameters of callbacks of built-in array methods (e.g. `value.items.filter((item) => ...)`), results of such methods (e.g. `value.items.slice()` or `[...value.items]`), and `$derived(...)`.
-- Reading is fine: text and attributes of HTML elements in the template, rendering it as a component or a tag name (e.g. `<value.Icon />` or `<svelte:element this={value.tag}>`), built-in methods that don't mutate (e.g. `value.items.includes(x)`, `value.name.trim()`), and functions such as `JSON.stringify(value)`, `$state.snapshot(value)` and `console.log(value)`.
+- Values that are not a part of the object are not followed: `length`, the index parameter of a callback, keys of `Object.entries(value)`, and results of `map()` or `reduce()` whose callback returns no part of the object (e.g. `value.items.map((item) => item.name.trim())`).
+- Reading is fine: text and attributes of HTML elements in the template, rendering it as a component or a tag name (e.g. `<value.Icon />` or `<svelte:element this={value.tag}>`), built-in methods that don't mutate (e.g. `value.items.includes(x)`, `value.name.trim()`), `['a', 'b'].includes(value.type)`, `new Date(value.date)`, `--css-prop={value.color}` on a component, and functions such as `JSON.stringify(value)`, `$state.snapshot(value)` and `console.log(value)`.
 - Any other use is treated as a mutation. This includes:
   - calling a mutating or unknown method (e.g. `value.push(item)` or `value.save()`), also on a copy such as `[...value].sort()`;
   - passing the object to any other function, including local functions and snippets (e.g. `setContext('user', value)` or `{@render row(value)}`);
   - returning it from a function. The exceptions are `$derived.by()` and returning a callback parameter (or a part of it, also through a local variable) from a callback of a built-in array method;
-  - storing it in an object (e.g. `{ ...value }` or `box.user = value`);
+  - storing it in an object (e.g. `{ ...value }` or `box.user = value`), except an object literal that is read in place (e.g. `class={{ active: value.active }}` or `JSON.stringify({ name: value.name })`);
   - giving it as an attribute to a component, a custom element, `<svelte:element>` or `<slot>`, or as `value` of `<option>` or of an `<input>` with `bind:group`. `<option>{value}</option>` without a `value` attribute also counts;
   - `bind:` of a part of it, or of an `{#each}` item;
   - `instanceof` with a class that is not a global identifier;
   - a default value of a prop or an assignment to a prop (a custom element exposes it).
 
-The rule assumes that the object is data: it doesn't have getters, setters or methods that change it (e.g. `{ get first() { this.items[0].done = true } }`). `$state` proxies such plain objects too, so if the object has them, check it yourself before applying the suggestion. It also assumes that global names such as `JSON`, `console` and `Array` are the built-in ones.
+The rule assumes that the object is data: it doesn't have getters, setters or methods that change it (e.g. `{ get first() { this.items[0].done = true } }`). `$state` proxies such plain objects too, so if the object has them, check it yourself before applying the suggestion. It also assumes that `length` is a number and that global names such as `JSON`, `console` and `Array` are the built-in ones.
 
 <!--eslint-skip-->
 

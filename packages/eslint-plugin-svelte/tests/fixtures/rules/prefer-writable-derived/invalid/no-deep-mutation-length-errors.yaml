@@ -1,0 +1,75 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 4
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+        	const { data } = $props();
+        	let rows = $derived(data.rows);
+        	;
+        	let items = $state(data.items);
+        	$effect(() => {
+        		items = data.items;
+        	});
+        	let names = $state(data.names);
+        	$effect(() => {
+        		names = data.names;
+        	});
+        	const total = $derived(rows.filter((row) => row.active).length);
+        	const { length } = names;
+        </script>
+
+        <Child {total} count={items.length} {length} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 8
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+        	const { data } = $props();
+        	let rows = $state(data.rows);
+        	$effect(() => {
+        		rows = data.rows;
+        	});
+        	let items = $derived(data.items);
+        	;
+        	let names = $state(data.names);
+        	$effect(() => {
+        		names = data.names;
+        	});
+        	const total = $derived(rows.filter((row) => row.active).length);
+        	const { length } = names;
+        </script>
+
+        <Child {total} count={items.length} {length} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 12
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+        	const { data } = $props();
+        	let rows = $state(data.rows);
+        	$effect(() => {
+        		rows = data.rows;
+        	});
+        	let items = $state(data.items);
+        	$effect(() => {
+        		items = data.items;
+        	});
+        	let names = $derived(data.names);
+        	;
+        	const total = $derived(rows.filter((row) => row.active).length);
+        	const { length } = names;
+        </script>
+
+        <Child {total} count={items.length} {length} />
