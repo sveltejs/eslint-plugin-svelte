@@ -36,6 +36,8 @@ This rule reports actions (`use:`), which are deprecated since Svelte 5.62. Use 
 
 The auto-fix wraps the action with `fromAction` and adds the import.
 
+The rule only reports, without an auto-fix, if the action may be missing, may change, or may need `this`. The auto-fix handles imported actions, functions declared in the component, and members of a namespace import (`import * as actions`).
+
 An action with an argument is only fixed in runes mode. In legacy mode, the attachment would be destroyed and created again each time the argument changes, instead of calling `update`.
 
 ## :wrench: Options

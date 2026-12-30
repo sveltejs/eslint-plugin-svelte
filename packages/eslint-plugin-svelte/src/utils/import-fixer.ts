@@ -20,7 +20,7 @@ type ImportResult = {
 
 /**
  * Finds the requested import, or prepares a fix that adds it.
- * Returns null if the import cannot be added because the local name is already in use.
+ * Returns null if no import can be used because its local name is already in use or shadowed.
  */
 export function prepareImport(context: RuleContext, request: ImportRequest): ImportResult | null {
 	const { sourceCode } = context;
@@ -41,7 +41,10 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 	);
 	for (const node of sameSourceImports) {
 		for (const specifier of node.specifiers) {
-			if (getImportedName(specifier) === request.imported) {
+			if (
+				getImportedName(specifier) === request.imported &&
+				!isShadowed(context, specifier.local.name)
+			) {
 				return { local: specifier.local.name, fix: () => [] };
 			}
 		}
@@ -55,29 +58,33 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 
 	/** Adds the import */
 	function* fix(fixer: Rule.RuleFixer): Iterable<Rule.Fix> {
+		const namedSpecifier =
+			request.imported === request.local
+				? request.local
+				: `${request.imported} as ${request.local}`;
 		if (request.imported !== 'default') {
 			for (const node of sameSourceImports) {
 				const last = node.specifiers.at(-1);
 				if (last?.type === 'ImportSpecifier') {
-					yield fixer.insertTextAfterRange(last.range, `, ${request.local}`);
+					yield fixer.insertTextAfterRange(last.range, `, ${namedSpecifier}`);
 					return;
 				}
 			}
 		}
 
-		const specifier = request.imported === 'default' ? request.local : `{ ${request.local} }`;
+		const specifier = request.imported === 'default' ? request.local : `{ ${namedSpecifier} }`;
 		const text = `import ${specifier} from '${request.source}';`;
 
 		const lastImport = imports.at(-1);
 		if (lastImport) {
 			yield fixer.insertTextAfterRange(
-				lastImport.range,
+				[lastImport.range[0], getEndWithComments(context, lastImport)],
 				`\n${getIndent(context, lastImport)}${text}`
 			);
 			return;
 		}
 		if (statements.length) {
-			const first = statements[0];
+			const first = getFirstWithComments(context, statements[0]);
 			yield fixer.insertTextBeforeRange(first.range, `${text}\n${getIndent(context, first)}`);
 			return;
 		}
@@ -112,6 +119,49 @@ function isNameUsed(context: RuleContext, name: string): boolean {
 	);
 }
 
-function getIndent(context: RuleContext, node: TSESTree.Node): string {
+/** Checks whether a name of the module is declared again in an inner scope. */
+function isShadowed(context: RuleContext, name: string): boolean {
+	return context.sourceCode.scopeManager.scopes.some(
+		(scope) => scope.type !== 'global' && scope.type !== 'module' && scope.set.has(name)
+	);
+}
+
+/** Get the end of the statement, including the comments that follow it on the same line. */
+function getEndWithComments(context: RuleContext, node: TSESTree.ProgramStatement): number {
+	const { sourceCode } = context;
+	const { line } = node.loc.end;
+	const comments = (sourceCode.getCommentsAfter(node) as TSESTree.Comment[]).filter(
+		(comment) => comment.loc.start.line === line
+	);
+	const last = comments.at(-1);
+	if (!last || last.loc.end.line !== line) {
+		return node.range[1];
+	}
+	const rest = sourceCode.lines[line - 1].slice(last.loc.end.column);
+	return rest.trim() ? node.range[1] : last.range[1];
+}
+
+/** Get the first of the comments attached to the statement (e.g. JSDoc), or the statement itself. */
+function getFirstWithComments(
+	context: RuleContext,
+	node: TSESTree.ProgramStatement
+): TSESTree.ProgramStatement | TSESTree.Comment {
+	let first: TSESTree.ProgramStatement | TSESTree.Comment = node;
+	const comments = context.sourceCode.getCommentsBefore(node) as TSESTree.Comment[];
+	for (const comment of comments.reverse()) {
+		if (
+			comment.loc.end.line < first.loc.start.line - 1 ||
+			// These must stay at the top of the file.
+			(comment.type as string) === 'Shebang' ||
+			/^\s*@ts-(?:no)?check\b/u.test(comment.value)
+		) {
+			break;
+		}
+		first = comment;
+	}
+	return first;
+}
+
+function getIndent(context: RuleContext, node: TSESTree.Node | TSESTree.Comment): string {
 	return /^\s*/u.exec(context.sourceCode.lines[node.loc.start.line - 1])![0];
 }

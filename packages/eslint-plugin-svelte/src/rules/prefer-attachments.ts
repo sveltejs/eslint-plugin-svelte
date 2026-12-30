@@ -1,9 +1,12 @@
 import type { AST } from 'svelte-eslint-parser';
+import type { TSESTree } from '@typescript-eslint/types';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import { prepareImport } from '../utils/import-fixer.js';
 import { getSvelteContext } from '../utils/svelte-context.js';
+import { findVariable } from '../utils/ast-utils.js';
+import type { RuleContext } from '../types.js';
 
 // `fromAction` was added in Svelte 5.32.0.
 const shouldRun = semver.satisfies(SVELTE_VERSION, '>=5.32.0');
@@ -35,7 +38,7 @@ export default createRule('prefer-attachments', {
 				return '';
 			}
 			// Outside runes mode, the attachment would be recreated whenever the argument changes.
-			if (!isRunes || hasComment(node)) {
+			if (!isRunes || hasComment(node) || hasAwait(node.expression)) {
 				return null;
 			}
 			const text = sourceCode.getText(node.expression);
@@ -44,9 +47,23 @@ export default createRule('prefer-attachments', {
 		}
 
 		function hasComment(node: AST.SvelteActionDirective): boolean {
-			return sourceCode.ast.comments.some(
-				(comment) => comment.range[0] >= node.range[0] && comment.range[1] <= node.range[1]
+			// The parser does not collect the comments next to the parentheses, e.g. `{/* c */ (a)}`.
+			const before = sourceCode.text.slice(node.key.range[1], node.expression!.range[0]);
+			const after = sourceCode.text.slice(node.expression!.range[1], node.range[1]);
+			return (
+				!/^[\s"'(={]*$/u.test(before) ||
+				!/^[\s"')}]*$/u.test(after) ||
+				sourceCode.ast.comments.some(
+					(comment) => comment.range[0] >= node.range[0] && comment.range[1] <= node.range[1]
+				)
 			);
+		}
+
+		/** The argument is moved into a function that is not async. */
+		function hasAwait(node: TSESTree.Expression): boolean {
+			return sourceCode
+				.getTokens(node as never)
+				.some((token) => token.value === 'await' && token.type !== 'String');
 		}
 
 		return {
@@ -58,6 +75,9 @@ export default createRule('prefer-attachments', {
 					node,
 					messageId: 'unexpected',
 					*fix(fixer) {
+						if (!isKnownAction(context, node.key.name)) {
+							return;
+						}
 						const argument = getArgumentText(node);
 						if (argument == null) {
 							return;
@@ -79,3 +99,34 @@ export default createRule('prefer-attachments', {
 		};
 	}
 });
+
+/**
+ * Checks whether the action is a function that is never replaced and does not need `this`.
+ * Unlike `use:`, `fromAction` throws if the action is nullish, runs it again if it changes,
+ * and calls `object.action` without `this`.
+ */
+function isKnownAction(
+	context: RuleContext,
+	node: AST.SvelteActionDirective['key']['name']
+): boolean {
+	if (node.type === 'Identifier') {
+		const definitions = findVariable(context, node)?.defs ?? [];
+		if (definitions.length !== 1) {
+			return false;
+		}
+		const [definition] = definitions;
+		return (
+			definition.type === 'ImportBinding' ||
+			definition.type === 'FunctionName' ||
+			(definition.type === 'Variable' &&
+				definition.parent.kind === 'const' &&
+				(definition.node.init?.type === 'ArrowFunctionExpression' ||
+					definition.node.init?.type === 'FunctionExpression'))
+		);
+	}
+	return (
+		node.type === 'MemberExpression' &&
+		node.object.type === 'Identifier' &&
+		findVariable(context, node.object)?.defs[0]?.node.type === 'ImportNamespaceSpecifier'
+	);
+}
