@@ -105,7 +105,7 @@ export default createRule('valid-prop-names-in-kit-pages', {
 				for (const p of node.id.properties) {
 					if (p.type !== 'Property' || !p.computed) continue;
 					for (const id of iterateIdentifiers(p.value as TSESTree.DestructuringPattern)) {
-						if (!LEGACY_PAGE_PROP_NAMES.includes(id.name)) {
+						if (![...LEGACY_PAGE_PROP_NAMES, ...expectedPropNames].includes(id.name)) {
 							context.report({
 								node: id,
 								loc: id.loc,
