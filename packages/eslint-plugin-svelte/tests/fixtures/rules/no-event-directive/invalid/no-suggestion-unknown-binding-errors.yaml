@@ -1,4 +1,6 @@
-- message: "`on:play` is deprecated. Use the event attribute `onplay` instead."
+- message: "`on:play` is deprecated. Use the event attribute `onplay` instead. The
+    attribute can run in a different order than the binding that uses the same
+    event."
   line: 7
   column: 8
   suggestions: null

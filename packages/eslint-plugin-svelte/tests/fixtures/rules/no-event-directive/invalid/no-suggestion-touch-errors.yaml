@@ -1,14 +1,14 @@
-- message: "`on:touchstart` is deprecated. The event attribute `ontouchstart` adds
-    a passive listener, in which `preventDefault()` does nothing. If the handler
-    needs it, use `on` from `svelte/events` with `{ passive: false }`. Otherwise
-    use `ontouchstart`."
+- message: "`on:touchstart` is deprecated. Use the event attribute `ontouchstart`
+    instead. The attribute adds a passive listener, in which `preventDefault()`
+    does nothing. If this is a problem, use `on` from `svelte/events` with `{
+    passive: false }` instead."
   line: 5
   column: 6
   suggestions: null
-- message: "`on:touchmove` is deprecated. The event attribute `ontouchmove` adds a
-    passive listener, in which `preventDefault()` does nothing. If the handler
-    needs it, use `on` from `svelte/events` with `{ passive: false }`. Otherwise
-    use `ontouchmove`."
+- message: "`on:touchmove` is deprecated. Use the event attribute `ontouchmove`
+    instead. The attribute adds a passive listener, in which `preventDefault()`
+    does nothing. If this is a problem, use `on` from `svelte/events` with `{
+    passive: false }` instead."
   line: 5
   column: 30
   suggestions: null

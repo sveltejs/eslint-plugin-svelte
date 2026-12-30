@@ -1,0 +1,9 @@
+- message: "`on:pick` is deprecated. Use the event attribute `onpick` instead. If
+    an action or your own types declare `on:pick`, also declare `onpick` there."
+  line: 5
+  column: 15
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 6
+  column: 9
+  suggestions: null

@@ -1,0 +1,11 @@
+- message: "`on:change|capture` is deprecated. Use the event attribute
+    `onchangecapture` instead. If an action or your own types declare
+    `on:change`, also declare `onchangecapture` there."
+  line: 5
+  column: 15
+  suggestions: null
+- message: "`on:pick` is deprecated. Use the event attribute `onpick` instead. If
+    an action or your own types declare `on:pick`, also declare `onpick` there."
+  line: 5
+  column: 43
+  suggestions: null

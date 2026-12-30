@@ -1,6 +1,6 @@
-- message: "`on:click` is deprecated. While the element is disabled, the event
-    attribute `onclick` does not receive events from its child elements. If the
-    handler needs them, use `on` from `svelte/events`. Otherwise use `onclick`."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    The attribute does not receive events from child elements while the element
+    is disabled. If this is a problem, use `on` from `svelte/events` instead."
   line: 6
   column: 20
   suggestions: null

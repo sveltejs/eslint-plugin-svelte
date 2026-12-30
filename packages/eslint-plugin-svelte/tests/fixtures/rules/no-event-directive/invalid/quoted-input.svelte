@@ -4,6 +4,6 @@
 	const handler = () => {};
 </script>
 
-<color-picker on:pick="{(e) => console.log(e.detail)}"></color-picker>
-<color-picker on:pick='{handler}'on:open = "{handler}"class="a"></color-picker>
+<button is="my-button" on:focus="{(e) => console.log(e.type)}">a</button>
+<button is="my-button" on:focus='{handler}'on:blur = "{handler}"class="a">b</button>
 <button on:click="{handler}"/>

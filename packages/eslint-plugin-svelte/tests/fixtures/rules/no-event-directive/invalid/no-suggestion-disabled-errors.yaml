@@ -1,7 +1,7 @@
-- message: "`on:pointerover` is deprecated. While the element is disabled, the
-    event attribute `onpointerover` does not receive events from its child
-    elements. If the handler needs them, use `on` from `svelte/events`.
-    Otherwise use `onpointerover`."
+- message: "`on:pointerover` is deprecated. Use the event attribute
+    `onpointerover` instead. The attribute does not receive events from child
+    elements while the element is disabled. If this is a problem, use `on` from
+    `svelte/events` instead."
   line: 5
   column: 18
   suggestions: null

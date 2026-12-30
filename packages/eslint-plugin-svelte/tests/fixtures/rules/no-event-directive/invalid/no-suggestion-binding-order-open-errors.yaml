@@ -1,4 +1,6 @@
-- message: "`on:toggle` is deprecated. Use the event attribute `ontoggle` instead."
+- message: "`on:toggle` is deprecated. Use the event attribute `ontoggle` instead.
+    The attribute can run in a different order than the binding that uses the
+    same event."
   line: 6
   column: 20
   suggestions: null

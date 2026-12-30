@@ -46,13 +46,13 @@ There is no suggestion for the elements of a file if one of them has one of thes
 - A forwarded event (`on:click` without a value).
 - A modifier other than `capture`. The handler has to do what the modifier does, for example call `event.preventDefault()`.
 - `capture` with an event that has no capture attribute in the types of Svelte, such as `on:mouseenter|capture`.
-- A custom event such as `on:ready`, except on custom elements. An action or your own types may declare `on:ready` but not `onready`.
+- A custom event such as `on:ready`. An action or your own types may declare `on:ready` but not `onready`.
 - A delegated event on an element with a `disabled` attribute, such as `<button {disabled} on:pointerover={handler}>`. While the element is disabled, Svelte does not call the event attribute for events from its child elements.
 - `touchstart` or `touchmove`, because their event attributes add passive listeners.
 - An event name that has no equivalent event attribute, such as `on:mycapture` or `on:htmx:afterSwap`. Use [`on`](https://svelte.dev/docs/svelte/svelte-events#on) from `svelte/events` for these and for the `passive` and `nonpassive` modifiers.
 - A spread attribute, or more than one handler for the same event.
 - A binding that uses the same event, such as `<input on:input={handler} bind:value>`, because the handler could run on the other side of the binding.
-- A delegated event on a custom element, such as `<color-picker on:change={handler}>`, because events of custom elements often do not bubble.
+- A custom element, such as `<color-picker on:change={handler}>`. Its types may not declare the event attribute, and its events often do not bubble, so a delegated handler does not receive them.
 - `<svelte:element>`, unless `this` is a known HTML tag and the handler is a function in the same file. It reads an event attribute when it renders, not when the event fires.
 
 Component events have no suggestion either, because the child component has to accept a callback prop.

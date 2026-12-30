@@ -1,0 +1,12 @@
+- message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead.
+    If an action or your own types declare `on:focus`, also declare `onfocus`
+    there."
+  line: 5
+  column: 15
+  suggestions: null
+- message: "`on:change|capture` is deprecated. Use the event attribute
+    `onchangecapture` instead. If an action or your own types declare
+    `on:change`, also declare `onchangecapture` there."
+  line: 5
+  column: 34
+  suggestions: null

@@ -1,4 +1,6 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    `<svelte:element>` reads the attribute when it renders, so the handler has
+    to exist by then."
   line: 9
   column: 33
   suggestions: null

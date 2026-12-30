@@ -1,4 +1,6 @@
-- message: "`on:input` is deprecated. Use the event attribute `oninput` instead."
+- message: "`on:input` is deprecated. Use the event attribute `oninput` instead.
+    The attribute can run in a different order than the binding that uses the
+    same event."
   line: 7
   column: 8
   suggestions: null

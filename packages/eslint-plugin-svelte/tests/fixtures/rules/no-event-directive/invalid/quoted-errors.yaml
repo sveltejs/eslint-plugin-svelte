@@ -1,6 +1,6 @@
-- message: "`on:pick` is deprecated. Use the event attribute `onpick` instead."
+- message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
   line: 7
-  column: 15
+  column: 24
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
         They can run in a different order.
@@ -14,15 +14,15 @@
         </script>
 
 
-        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+        <button is="my-button" onfocus={(e) => console.log(e.type)}>a</button>
 
-        <color-picker onpick={handler} onopen={handler}
-        class="a"></color-picker>
+        <button is="my-button" onfocus={handler} onblur={handler}
+        class="a">b</button>
 
         <button onclick={handler}/>
-- message: "`on:pick` is deprecated. Use the event attribute `onpick` instead."
+- message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
   line: 8
-  column: 15
+  column: 24
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
         They can run in a different order.
@@ -36,15 +36,15 @@
         </script>
 
 
-        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+        <button is="my-button" onfocus={(e) => console.log(e.type)}>a</button>
 
-        <color-picker onpick={handler} onopen={handler}
-        class="a"></color-picker>
+        <button is="my-button" onfocus={handler} onblur={handler}
+        class="a">b</button>
 
         <button onclick={handler}/>
-- message: "`on:open` is deprecated. Use the event attribute `onopen` instead."
+- message: "`on:blur` is deprecated. Use the event attribute `onblur` instead."
   line: 8
-  column: 34
+  column: 44
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
         They can run in a different order.
@@ -58,10 +58,10 @@
         </script>
 
 
-        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+        <button is="my-button" onfocus={(e) => console.log(e.type)}>a</button>
 
-        <color-picker onpick={handler} onopen={handler}
-        class="a"></color-picker>
+        <button is="my-button" onfocus={handler} onblur={handler}
+        class="a">b</button>
 
         <button onclick={handler}/>
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
@@ -80,9 +80,9 @@
         </script>
 
 
-        <color-picker onpick={(e) => console.log(e.detail)}></color-picker>
+        <button is="my-button" onfocus={(e) => console.log(e.type)}>a</button>
 
-        <color-picker onpick={handler} onopen={handler}
-        class="a"></color-picker>
+        <button is="my-button" onfocus={handler} onblur={handler}
+        class="a">b</button>
 
         <button onclick={handler}/>

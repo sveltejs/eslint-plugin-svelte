@@ -1,6 +1,6 @@
 - message: "`on:my-event` is deprecated. Use the event attribute `onmy-event`
-    instead. The types of Svelte do not have it, so if an action or your own
-    types declare `on:my-event`, also declare `onmy-event` there."
+    instead. If an action or your own types declare `on:my-event`, also declare
+    `onmy-event` there."
   line: 5
   column: 16
   suggestions: null
