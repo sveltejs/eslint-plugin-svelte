@@ -149,14 +149,13 @@ function extractSvelteIgnore(
 		}
 		lastSeparatorEnd = separator.index + separator[0].length;
 	}
-	// The last code has no separator after it, e.g. `b` in `// svelte-ignore a, b`.
-	const lastCode = processedCodeList.slice(lastSeparatorEnd);
-	if (lastCode) {
+	if (results.length === 0) {
+		const code = processedCodeList;
 		results.push({
-			code: lastCode,
-			codeForV5: V5_REPLACEMENTS[lastCode] || lastCode.replace(/-/gu, '_'),
-			readInRunesMode: runesModeCodeStarts.has(lastSeparatorEnd),
-			range: [start + lastSeparatorEnd, start + processedCodeList.length],
+			code,
+			codeForV5: V5_REPLACEMENTS[code] || code.replace(/-/gu, '_'),
+			readInRunesMode: runesModeCodeStarts.has(0),
+			range: [start, start + code.length],
 			token
 		});
 	}

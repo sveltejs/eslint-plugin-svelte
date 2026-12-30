@@ -1,6 +1,5 @@
 import path from 'path';
 import { createRule } from '../utils/index.js';
-import { getSvelteIgnoreItems } from '../shared/svelte-compile-warns/ignore-comment.js';
 import { prepareImport } from '../utils/import-fixer.js';
 
 export default createRule('no-svelte-self', {
@@ -20,9 +19,7 @@ export default createRule('no-svelte-self', {
 	},
 	create(context) {
 		// The fix would leave an unused `svelte-ignore` comment.
-		const isIgnored = getSvelteIgnoreItems(context).some(
-			(item) => item.code != null && item.codeForV5 === 'svelte_self_deprecated'
-		);
+		const isIgnored = /\bsvelte[-_]self[-_]deprecated\b/u.test(context.sourceCode.text);
 		const usesLegacyProps = context.sourceCode.scopeManager.scopes.some((scope) =>
 			scope.references.some((reference) =>
 				['$$props', '$$restProps'].includes(reference.identifier.name)
