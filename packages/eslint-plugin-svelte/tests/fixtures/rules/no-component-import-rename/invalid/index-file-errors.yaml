@@ -1,0 +1,8 @@
+- message: Component 'Foo' should be named 'Button' to match its file name.
+  line: 2
+  column: 9
+  suggestions: null
+- message: Component 'Index' should be named 'Modal' to match its file name.
+  line: 3
+  column: 9
+  suggestions: null

@@ -8,7 +8,7 @@ import { createRule } from '../utils/index.js';
  */
 function getExpectedName(fileName: string): string | null {
 	const name = fileName
-		.split(/[^\p{L}\p{N}$]+/u)
+		.split(/[^\p{L}\p{N}]+/u)
 		.filter(Boolean)
 		.map((word) => word[0].toUpperCase() + word.slice(1))
 		.join('');
@@ -17,14 +17,21 @@ function getExpectedName(fileName: string): string | null {
 
 /**
  * Get the file name, without the `.svelte` extension, from the given module source.
- * Returns `null` if the source does not refer to a `.svelte` file.
+ * For `index.svelte` files, the name of the parent directory is used instead,
+ * such as `Button` for `./Button/index.svelte`.
+ * Returns `null` if the source does not refer to a `.svelte` file or no name can be found in it.
  */
 function getComponentFileName(source: string): string | null {
 	if (!source.endsWith('.svelte')) {
 		return null;
 	}
-	const fileName = source.slice(source.lastIndexOf('/') + 1, -'.svelte'.length);
-	return fileName || null;
+	const segments = source.slice(0, -'.svelte'.length).split('/');
+	const fileName = segments.pop();
+	if (fileName !== 'index') {
+		return fileName || null;
+	}
+	const dirName = segments.pop();
+	return dirName && dirName !== '.' && dirName !== '..' ? dirName : null;
 }
 
 /**

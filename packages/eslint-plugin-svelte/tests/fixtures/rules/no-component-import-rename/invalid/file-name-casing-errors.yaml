@@ -14,3 +14,7 @@
   line: 5
   column: 9
   suggestions: null
+- message: Component 'Foo' should be named 'Store' to match its file name.
+  line: 6
+  column: 9
+  suggestions: null

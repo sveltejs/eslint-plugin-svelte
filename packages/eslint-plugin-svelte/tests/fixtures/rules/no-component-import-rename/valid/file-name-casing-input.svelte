@@ -7,4 +7,5 @@
 	import NavBarItem from './nav-bar.item.svelte';
 	import Page from './+page.svelte';
 	import Layout from './+layout.svelte';
+	import Store from './$store.svelte';
 </script>

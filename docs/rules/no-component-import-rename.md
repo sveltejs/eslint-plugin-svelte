@@ -55,7 +55,9 @@ The name matches the file name if it is either:
 - the file name without the `.svelte` extension, such as `Bar` for `Bar.svelte`, or
 - the file name converted to PascalCase, such as `MyButton` for `my-button.svelte`, `UserCard` for `user_card.svelte` and `Page` for `+page.svelte`.
 
-Only default imports and re-exports of the default export are checked. Named imports, namespace imports and dynamic imports are ignored, as are files whose name cannot be converted to a valid identifier, such as `404.svelte`.
+For `index.svelte` files, the name of the parent directory is used as the file name, so `./Button/index.svelte` can be imported as `Button`.
+
+Only default imports and re-exports of the default export are checked. Named imports, namespace imports and dynamic imports are ignored, as are files whose name cannot be converted to a valid identifier, such as `404.svelte`, and `index.svelte` files imported without their directory name, such as `./index.svelte`.
 
 ## :wrench: Options
 
