@@ -39,6 +39,8 @@ Svelte does not treat plain variables, named imports and imports from JavaScript
 
 Before Svelte 5.48.3, only these default imports are fixed, because `<X>` throws an error on the server if `X` is `null` or `undefined`.
 
+The auto-fix does nothing if the file has a `svelte-ignore svelte_component_deprecated` comment. Remove the comment first.
+
 ## :wrench: Options
 
 Nothing.
