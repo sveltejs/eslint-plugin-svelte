@@ -64,6 +64,8 @@ export default createRule('no-legacy-slots', {
 				// Snippets can use the variables that these declare, but slotted elements cannot.
 				getLetDirectives(component).length > 0 ||
 				hasConstTag(component) ||
+				component.children.some((child) => child.type === 'SvelteDeclarationTag') ||
+				usesSiblingSnippetName(component, node) ||
 				// Svelte allows only slotted elements next to `slot="default"`.
 				component.children.some(
 					(child) => child.type === 'SvelteElement' && getSlotName(child) === 'default'
@@ -140,6 +142,26 @@ export default createRule('no-legacy-slots', {
 							component.children.some((child) => isInRange(definition.name.range, child.range))
 						)
 				)
+			);
+		}
+
+		/**
+		 * Checks whether the element uses a name that a snippet of the component also declares.
+		 * Slotted elements use the variable outside of the component, but snippets see each other.
+		 */
+		function usesSiblingSnippetName(
+			component: AST.SvelteElement,
+			node: AST.SvelteElement
+		): boolean {
+			const names = component.children.flatMap((child) =>
+				child.type === 'SvelteSnippetBlock' ? [child.id.name, `$${child.id.name}`] : []
+			);
+			return getReferences(node).some(
+				(reference) =>
+					names.includes(reference.identifier.name) &&
+					!reference.resolved?.defs.some((definition) =>
+						isInRange(definition.name.range, node.range)
+					)
 			);
 		}
 

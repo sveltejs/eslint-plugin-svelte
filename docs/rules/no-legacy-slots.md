@@ -16,7 +16,7 @@ description: 'disallow slots in favor of snippets'
 
 This rule reports the slot syntax, which is deprecated in Svelte 5: `<slot>`, `$$slots`, `slot="..."` on children of a component, `let:` and `<svelte:fragment>`. Use snippets instead.
 
-Native slots of custom elements are not reported. A component is a custom element if it has `<svelte:options customElement>` or if `compilerOptions.customElement` is set in the Svelte config.
+Native slots of custom elements are not reported. The rule recognizes `<svelte:options customElement="my-element" />`. If you enable custom elements with `compilerOptions.customElement` in `svelte.config.js`, pass that config to ESLint as `parserOptions.svelteConfig` (see the [User Guide](../user-guide.md#configuration)).
 
 <!--eslint-skip-->
 
@@ -54,7 +54,8 @@ These are reported without a suggestion:
 
 - `<slot>` and `$$slots`, because a component that renders snippets no longer accepts `slot="..."` content.
 - `let:` on the component itself, and `slot="default"`. Named slots of the same component have no suggestion either.
-- Elements that have `{@const}` as a direct child, and named slots of a component that has one.
+- Elements that have `{@const}` as a direct child, and named slots of a component that has `{@const}`, `{const ...}` or `{let ...}` as a direct child.
+- Named slots that use a variable with the same name as another snippet of the component, because the snippet hides the variable.
 - Slot names that cannot be used as a snippet name, or that are already used in the component.
 - Named slots of a component with a spread attribute, because the spread may contain a prop with the same name.
 - Named slots in a file with a `[slot]` selector in `<style>`.

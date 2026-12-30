@@ -1,0 +1,9 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 8
+  column: 5
+  suggestions: null
+- message: "`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead."
+  line: 9
+  column: 2
+  suggestions: null
