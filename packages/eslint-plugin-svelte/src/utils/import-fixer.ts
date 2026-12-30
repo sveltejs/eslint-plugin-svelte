@@ -89,7 +89,14 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 			return;
 		}
 		if (scripts.length) {
-			yield fixer.insertTextAfterRange(scripts[0].startTag.range, `\n\t${text}\n`);
+			// Comments such as `@ts-nocheck` must stay at the top.
+			const [start, end] = scripts[0].range;
+			const lastComment = sourceCode.ast.comments
+				.filter((comment) => start <= comment.range[0] && comment.range[1] <= end)
+				.at(-1);
+			yield lastComment
+				? fixer.insertTextAfterRange(lastComment.range, `\n\t${text}`)
+				: fixer.insertTextAfterRange(scripts[0].startTag.range, `\n\t${text}\n`);
 			return;
 		}
 		yield fixer.insertTextBeforeRange(
@@ -119,11 +126,11 @@ function isNameUsed(context: RuleContext, name: string): boolean {
 				scope.set.has(name) ||
 				scope.references.some((reference) => reference.identifier.name === name)
 		) ||
-		// Types can also be declared in JSDoc, e.g. `@import { name } from './types'`.
+		// JSDoc can also declare types or use global ones, e.g. `@import { name } from './types'` or `@type {name}`.
 		sourceCode.ast.comments.some(
 			(comment) =>
 				isJSDoc(comment) &&
-				/@(?:callback|enum|import|template|typedef)\b/u.test(comment.value) &&
+				comment.value.includes('@') &&
 				comment.value.split(/[^\w$]+/u).includes(name)
 		)
 	);
@@ -161,12 +168,19 @@ function getFirstWithComments(
 	let detached = false;
 	for (const comment of comments.reverse()) {
 		// These must stay at the top of the file.
-		if ((comment.type as string) === 'Shebang' || /^\s*@ts-(?:no)?check\b/u.test(comment.value)) {
+		if (
+			(comment.type as string) === 'Shebang' ||
+			/^[\s*/]*@ts-(?:no)?check\b/u.test(comment.value)
+		) {
 			break;
 		}
 		detached ||= comment.loc.end.line < first.loc.start.line - 1;
-		// TypeScript also reads a JSDoc comment that is followed by blank lines.
-		if (!detached || isJSDoc(comment)) {
+		// TypeScript also reads these comments if they are followed by blank lines.
+		if (
+			!detached ||
+			isJSDoc(comment) ||
+			/^[\s*/]*@ts-(?:expect-error|ignore)\b/u.test(comment.value)
+		) {
 			first = comment;
 			detached = false;
 		}
