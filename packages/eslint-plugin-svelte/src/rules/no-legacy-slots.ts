@@ -5,6 +5,7 @@ import { keyword } from 'esutils';
 import { createRule } from '../utils/index.js';
 import {
 	findAttribute,
+	findShorthandAttribute,
 	findVariable,
 	getStaticAttributeValue,
 	isVoidHtmlElement
@@ -229,7 +230,7 @@ export default createRule('no-legacy-slots', {
 				if (customElement && !isNull(customElement)) {
 					isCustomElement = true;
 				}
-				if (node.kind !== 'component' && node.name.name === 'slot') {
+				if (node.kind !== 'component' && node.name.name === 'slot' && !isInShadowRoot(node)) {
 					slotElements.push(node);
 				}
 
@@ -344,6 +345,23 @@ function getRootObject(
 		default:
 			return node;
 	}
+}
+
+/** Checks for `<template shadowrootmode="open">` around the element. Its `<slot>`s are native. */
+function isInShadowRoot(node: AST.SvelteElement): boolean {
+	let ancestor: AST.SvelteNode | null = node.parent;
+	while (ancestor) {
+		if (
+			ancestor.type === 'SvelteElement' &&
+			ancestor.kind === 'html' &&
+			(findAttribute(ancestor, 'shadowrootmode') ||
+				findShorthandAttribute(ancestor, 'shadowrootmode'))
+		) {
+			return true;
+		}
+		ancestor = ancestor.parent as AST.SvelteNode | null;
+	}
+	return false;
 }
 
 function isImplicitlyClosed(node: AST.SvelteElement): boolean {

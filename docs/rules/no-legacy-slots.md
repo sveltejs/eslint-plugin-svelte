@@ -16,7 +16,7 @@ description: 'disallow slots in favor of snippets'
 
 This rule reports the slot syntax, which is deprecated in Svelte 5: `<slot>`, `$$slots`, `slot="..."` on children of a component, `let:` and `<svelte:fragment>`. Use snippets instead.
 
-Native slots of custom elements are not reported. The rule recognizes `<svelte:options customElement="my-element" />`, but not `customElement={null}`, which Svelte ignores. If you enable custom elements with `compilerOptions.customElement` in `svelte.config.js`, pass that config to ESLint as `parserOptions.svelteConfig` (see the [User Guide](../user-guide.md#configuration)).
+Native slots of custom elements are not reported. The rule recognizes `<svelte:options customElement="my-element" />`, but not `customElement={null}`, which Svelte ignores. If you enable custom elements with `compilerOptions.customElement` in `svelte.config.js`, pass that config to ESLint as `parserOptions.svelteConfig` (see the [User Guide](../user-guide.md#configuration)). A `<slot>` inside `<template shadowrootmode="open">` is also native and not reported.
 
 <!--eslint-skip-->
 
