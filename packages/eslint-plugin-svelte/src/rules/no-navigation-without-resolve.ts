@@ -11,7 +11,11 @@ import {
 } from '@eslint-community/eslint-utils';
 import semver from 'semver';
 import { createRule } from '../utils/index.js';
-import { findVariable as findVariableByPosition, getScope } from '../utils/ast-utils.js';
+import {
+	findVariable as findVariableByPosition,
+	getScope,
+	isModuleScript
+} from '../utils/ast-utils.js';
 import {
 	getDeclaredSvelteKitVersionRange,
 	getInstalledSvelteKitVersion,
@@ -372,8 +376,13 @@ const PATTERN_PARENTS = new Set([
 	'RestElement'
 ]);
 
+/** The definitions of a value: `type Foo = ...` can share the name of a constant or an import. */
+function valueDefsOf(variable: Variable): Variable['defs'] {
+	return variable.defs.filter((def) => def.type !== 'Type');
+}
+
 function getImportInfo(variable: Variable): ImportInfo | null {
-	const def = variable.defs[0];
+	const def = valueDefsOf(variable)[0];
 	// `import x = require('...')` / `import x = NS.y` is also an `ImportBinding`.
 	if (def?.type !== 'ImportBinding' || def.parent?.type !== 'ImportDeclaration') return null;
 	const declaration = def.parent;
@@ -429,6 +438,15 @@ function isExportReference(reference: Reference): boolean {
 	return (reference as Reference & { sveltePropReference?: true }).sveltePropReference === true;
 }
 
+/** Whether `node` is in the instance script, not in `<script module>` or a JS/TS module. */
+function isInInstanceScript(node: TSESTree.Node): boolean {
+	let current: TSESTree.Node | AST.SvelteScriptElement | null | undefined = node;
+	while (current && current.type !== 'SvelteScriptElement') {
+		current = current.parent as TSESTree.Node | AST.SvelteScriptElement | null | undefined;
+	}
+	return current != null && !isModuleScript(current);
+}
+
 function arrayIndex(key: string): number | null {
 	const index = Number(key);
 	return Number.isInteger(index) && index >= 0 && String(index) === key ? index : null;
@@ -454,7 +472,7 @@ function isRuneCall(context: RuleContext, node: TSESTree.Node, names: string[]):
 	}
 	if (!names.includes(name)) return false;
 	const variable = findVariable(context, root);
-	return variable === null || variable.defs.length === 0;
+	return variable === null || valueDefsOf(variable).length === 0;
 }
 
 class UrlEvaluator {
@@ -794,7 +812,7 @@ class UrlEvaluator {
 
 	private evaluateIdentifier(node: TSESTree.Identifier): Value {
 		const variable = findVariable(this.context, node);
-		if (variable === null || variable.defs.length === 0) {
+		if (variable === null || valueDefsOf(variable).length === 0) {
 			return node.name === 'undefined' ? [undefined] : this.refine(node);
 		}
 		const info = getImportInfo(variable);
@@ -804,7 +822,7 @@ class UrlEvaluator {
 		// `$store` reads the value of the store, not the store itself.
 		if (variable.name !== node.name) return this.refine(node);
 		// `const href: ResolvedPathname = ...` is a deliberate escape hatch, like a cast.
-		const declared = variable.defs[0].name as TSESTree.Identifier;
+		const declared = valueDefsOf(variable)[0].name as TSESTree.Identifier;
 		const annotation = annotationOf(declared);
 		const annotated = annotation && this.resolvedPathnameOf(annotation.type, declared);
 		if (annotation && annotated) {
@@ -853,9 +871,10 @@ class UrlEvaluator {
 	 * local variable that can be followed (an import, a parameter, a global...).
 	 */
 	private variableSources(variable: Variable): SourceRef[] | null {
-		const def = variable.defs[0];
+		const defs = valueDefsOf(variable);
+		const def = defs[0];
 		// `var x = ...; var x = ...` declares it more than once.
-		if (def === undefined || def.type === 'ImportBinding' || variable.defs.length > 1) return null;
+		if (def === undefined || def.type === 'ImportBinding' || defs.length > 1) return null;
 		const name = def.name as TSESTree.Identifier;
 		const each = eachBlockOf(name);
 		if (each !== null) return this.eachSources(each, name);
@@ -877,14 +896,14 @@ class UrlEvaluator {
 		const init = declarator.init ? this.unwrapRune(declarator.init) : ABSENT_SOURCE;
 		if (declarator.id === name) sources.push(init);
 		else sources.push(...this.patternSources(declarator.id, name, init));
-		// Svelte 4 props: `export let href = '/'`.
-		if (declaration.parent.type === 'ExportNamedDeclaration' && declaration.kind !== 'const') {
+		// Svelte 4 props (`export let href = '/'`) can be set by the parent component.
+		const settable = declaration.kind !== 'const' && isInInstanceScript(declaration);
+		if (settable && declaration.parent.type === 'ExportNamedDeclaration') {
 			sources.push(UNKNOWN_SOURCE);
 		}
 		for (const ref of variable.references) {
 			if (ref.init || !ref.isWrite()) continue;
-			// Only `let foo; export { foo }` can be set by the parent component.
-			if (declaration.kind === 'const' && isExportReference(ref)) continue;
+			if (!settable && isExportReference(ref)) continue;
 			const parent = ref.identifier.parent;
 			if (
 				parent?.type === 'AssignmentExpression' &&
@@ -1064,7 +1083,7 @@ class UrlEvaluator {
 	/** What the variable is declared with: a URL, an object or array literal, or anything else. */
 	private holds(variable: Variable): 'url' | 'object' | 'other' {
 		const values: TSESTree.Expression[] = [];
-		const def = variable.defs[0];
+		const def = valueDefsOf(variable)[0];
 		if (def?.type === 'Variable' && def.node.type === 'VariableDeclarator' && def.node.init) {
 			const init = this.unwrapRune(def.node.init);
 			const name = def.name;
@@ -1356,7 +1375,8 @@ class UrlEvaluator {
 			case 'MemberExpression':
 				return this.isCallResult(target.object, depth + 1);
 			case 'Identifier': {
-				const def = findVariable(this.context, target)?.defs[0];
+				const variable = findVariable(this.context, target);
+				const def = variable ? valueDefsOf(variable)[0] : undefined;
 				// `{#each items as item}`, `for (const item of items)` and callback parameters
 				// such as `items.map((item) => ...)`: their types may come from a function result.
 				if (def?.type === 'Parameter') {
@@ -1447,7 +1467,7 @@ class UrlEvaluator {
 			return false;
 		}
 		const variable = findVariable(this.context, node.callee);
-		return variable === null || variable.defs.length === 0;
+		return variable === null || valueDefsOf(variable).length === 0;
 	}
 
 	private isPageUrl(node: TSESTree.Node): boolean {
@@ -1576,7 +1596,7 @@ class UrlEvaluator {
 		const variable = findVariable(this.context, target);
 		// `$store` is the value of a store: its type comes from the store.
 		if (variable === null || variable.name !== target.name) return false;
-		const def = variable.defs[0];
+		const def = valueDefsOf(variable)[0];
 		if (def === undefined) return false;
 		if (def.type === 'ImportBinding') {
 			const tsNode = this.tsTools.service.esTreeNodeToTSNodeMap.get(target as never) as TS.Node;
@@ -2027,7 +2047,7 @@ function isReadOnlyCall(
 				(info.source === '$app/navigation' && READ_ONLY_NAVIGATION_FUNCTIONS.has(name)))
 		);
 	}
-	if (variable && variable.defs.length > 0) return false;
+	if (variable && valueDefsOf(variable).length > 0) return false;
 	const name = calleeName(call);
 	return name !== null && READ_ONLY_FUNCTIONS.has(name);
 }
@@ -2228,7 +2248,7 @@ function isGlobal(context: RuleContext, node: TSESTree.Node, names: string[]): b
 		return false;
 	}
 	const variable = findVariable(context, target);
-	return variable === null || variable.defs.length === 0;
+	return variable === null || valueDefsOf(variable).length === 0;
 }
 
 /** The property of an object pattern that declares `name`, e.g. `{ name }` or `{ a: name = 1 }`. */
@@ -2686,15 +2706,6 @@ export default createRule('no-navigation-without-resolve', {
 		const scripts = (
 			sourceCode.ast.body as unknown as (TSESTree.Node | AST.SvelteScriptElement)[]
 		).filter((node): node is AST.SvelteScriptElement => node.type === 'SvelteScriptElement');
-
-		/** Whether it is `<script module>` / `<script context="module">`. */
-		function isModuleScript(node: AST.SvelteScriptElement) {
-			return node.startTag.attributes.some(
-				(attr) =>
-					attr.type === 'SvelteAttribute' &&
-					(attr.key.name === 'module' || attr.key.name === 'context')
-			);
-		}
 
 		/** The script element that contains `node` (null in the template). */
 		function scriptOf(node: TSESTree.Node): AST.SvelteScriptElement | null {
