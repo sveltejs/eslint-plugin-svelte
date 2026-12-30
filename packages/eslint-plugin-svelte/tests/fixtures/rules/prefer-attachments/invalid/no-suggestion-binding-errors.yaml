@@ -1,0 +1,21 @@
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 7
+  column: 8
+  suggestions: null
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 8
+  column: 8
+  suggestions:
+    - desc: Wrap the action with `fromAction`. Check that the element still works,
+        because attachments run in a different order.
+      messageId: useFromAction
+      output: |
+        <script>
+        	import { mask } from './actions.js';
+        	import { fromAction } from 'svelte/attachments';
+        	let value = $state('');
+        	let input = $state();
+        </script>
+
+        <input use:mask bind:value />
+        <input {@attach fromAction(mask)} bind:this={input} />

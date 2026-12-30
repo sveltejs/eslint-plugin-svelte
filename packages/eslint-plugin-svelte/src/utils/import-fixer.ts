@@ -112,10 +112,20 @@ function getImportedName(specifier: TSESTree.ImportClause): string | null {
 }
 
 function isNameUsed(context: RuleContext, name: string): boolean {
-	return context.sourceCode.scopeManager.scopes.some(
-		(scope) =>
-			scope.set.has(name) ||
-			scope.references.some((reference) => reference.identifier.name === name)
+	const { sourceCode } = context;
+	return (
+		sourceCode.scopeManager.scopes.some(
+			(scope) =>
+				scope.set.has(name) ||
+				scope.references.some((reference) => reference.identifier.name === name)
+		) ||
+		// Types can also be declared in JSDoc, e.g. `@import { name } from './types'`.
+		sourceCode.ast.comments.some(
+			(comment) =>
+				isJSDoc(comment) &&
+				/@(?:callback|enum|import|template|typedef)\b/u.test(comment.value) &&
+				comment.value.split(/[^\w$]+/u).includes(name)
+		)
 	);
 }
 
@@ -148,18 +158,24 @@ function getFirstWithComments(
 ): TSESTree.ProgramStatement | TSESTree.Comment {
 	let first: TSESTree.ProgramStatement | TSESTree.Comment = node;
 	const comments = context.sourceCode.getCommentsBefore(node) as TSESTree.Comment[];
+	let detached = false;
 	for (const comment of comments.reverse()) {
-		if (
-			comment.loc.end.line < first.loc.start.line - 1 ||
-			// These must stay at the top of the file.
-			(comment.type as string) === 'Shebang' ||
-			/^\s*@ts-(?:no)?check\b/u.test(comment.value)
-		) {
+		// These must stay at the top of the file.
+		if ((comment.type as string) === 'Shebang' || /^\s*@ts-(?:no)?check\b/u.test(comment.value)) {
 			break;
 		}
-		first = comment;
+		detached ||= comment.loc.end.line < first.loc.start.line - 1;
+		// TypeScript also reads a JSDoc comment that is followed by blank lines.
+		if (!detached || isJSDoc(comment)) {
+			first = comment;
+			detached = false;
+		}
 	}
 	return first;
+}
+
+function isJSDoc(comment: { type: string; value: string }): boolean {
+	return comment.type === 'Block' && comment.value.startsWith('*');
 }
 
 function getIndent(context: RuleContext, node: TSESTree.Node | TSESTree.Comment): string {

@@ -10,7 +10,7 @@ description: 'require attachments (`{@attach}`) instead of actions (`use:`)'
 > require attachments (`{@attach}`) instead of actions (`use:`)
 
 - :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
-- :wrench: The `--fix` option on the [command line](https://eslint.org/docs/user-guide/command-line-interface#fixing-problems) can automatically fix some of the problems reported by this rule.
+- :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
 
@@ -34,11 +34,19 @@ This rule reports actions (`use:`), which are deprecated since Svelte 5.62. Use 
 <div use:foo={value}></div>
 ```
 
-The auto-fix wraps the action with `fromAction` and adds the import.
+The rule gives a suggestion that wraps the action with `fromAction` and adds the import. It is not an auto-fix, because `fromAction` differs from `use:` in some cases. Check these after applying it:
 
-The rule only reports, without an auto-fix, if the action may be missing, may change, or may need `this`. The auto-fix handles imported actions, functions declared in the component, and members of a namespace import (`import * as actions`).
+- An attachment runs in an effect of the element, so listeners can be added in a different order.
+- During hydration, `load` and `error` events that fired before the action ran are replayed for `use:`, but not for attachments.
+- Before Svelte 5.63.1, `update` does not run when a property inside the argument changes, only when the argument itself changes.
+- `update` and `destroy` are called without `this`.
+- In TypeScript, an action typed as `Action<Element>` may need a second argument (`fromAction(action, () => undefined)`), and the attributes that an action adds to the element are not known anymore.
 
-An action with an argument is only fixed in runes mode. In legacy mode, the attachment would be destroyed and created again each time the argument changes, instead of calling `update`.
+The rule only reports, without a suggestion, if:
+
+- the action may be missing, may change, or may need `this`. Imported actions, functions declared in the component, and members of a namespace import (`import * as actions`) are fine.
+- the element has a binding other than `bind:this`.
+- the action has an argument and the component is not in runes mode. In legacy mode, the attachment would be destroyed and created again each time the argument changes, instead of calling `update`.
 
 ## :wrench: Options
 

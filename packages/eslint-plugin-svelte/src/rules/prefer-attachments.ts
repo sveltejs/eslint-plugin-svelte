@@ -1,10 +1,10 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
+import type { Rule } from 'eslint';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import { prepareImport } from '../utils/import-fixer.js';
-import { getSvelteContext } from '../utils/svelte-context.js';
 import { findVariable } from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
 
@@ -18,10 +18,12 @@ export default createRule('prefer-attachments', {
 			category: 'Best Practices',
 			recommended: false
 		},
-		fixable: 'code',
+		hasSuggestions: true,
 		schema: [],
 		messages: {
-			unexpected: 'Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.'
+			unexpected: 'Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.',
+			useFromAction:
+				'Wrap the action with `fromAction`. Check that the element still works, because attachments run in a different order.'
 		},
 		type: 'suggestion',
 		conditions: [{ svelteVersions: ['5'] }]
@@ -31,7 +33,7 @@ export default createRule('prefer-attachments', {
 			return {};
 		}
 		const { sourceCode } = context;
-		const isRunes = getSvelteContext(context)?.runes === true;
+		const isRunes = sourceCode.parserServices.svelteParseContext?.runes === true;
 
 		function getArgumentText(node: AST.SvelteActionDirective): string | null {
 			if (!node.expression) {
@@ -66,34 +68,50 @@ export default createRule('prefer-attachments', {
 				.some((token) => token.value === 'await' && token.type !== 'String');
 		}
 
+		function getFix(
+			node: AST.SvelteActionDirective
+		): ((fixer: Rule.RuleFixer) => IterableIterator<Rule.Fix>) | null {
+			if (
+				!isKnownAction(context, node.key.name) ||
+				// `use:` and `bind:` add their listeners in source order, but an attachment runs after `bind:`.
+				node.parent.attributes.some(
+					(attr) =>
+						attr.type === 'SvelteDirective' &&
+						attr.kind === 'Binding' &&
+						attr.key.name.name !== 'this'
+				)
+			) {
+				return null;
+			}
+			const argument = getArgumentText(node);
+			const fromAction = prepareImport(context, {
+				source: 'svelte/attachments',
+				imported: 'fromAction',
+				local: 'fromAction'
+			});
+			if (argument == null || !fromAction) {
+				return null;
+			}
+			return function* (fixer) {
+				yield* fromAction.fix(fixer);
+				const action = sourceCode.getText(node.key.name);
+				yield fixer.replaceTextRange(
+					node.range,
+					`{@attach ${fromAction.local}(${action}${argument})}`
+				);
+			};
+		}
+
 		return {
 			SvelteDirective(node) {
 				if (node.kind !== 'Action') {
 					return;
 				}
+				const fix = getFix(node);
 				context.report({
 					node,
 					messageId: 'unexpected',
-					*fix(fixer) {
-						if (!isKnownAction(context, node.key.name)) {
-							return;
-						}
-						const argument = getArgumentText(node);
-						if (argument == null) {
-							return;
-						}
-						const fromAction = prepareImport(context, {
-							source: 'svelte/attachments',
-							imported: 'fromAction',
-							local: 'fromAction'
-						});
-						if (!fromAction) {
-							return;
-						}
-						yield* fromAction.fix(fixer);
-						const action = sourceCode.getText(node.key.name);
-						yield fixer.replaceText(node, `{@attach ${fromAction.local}(${action}${argument})}`);
-					}
+					suggest: fix ? [{ messageId: 'useFromAction', fix }] : []
 				});
 			}
 		};
@@ -110,6 +128,10 @@ function isKnownAction(
 	node: AST.SvelteActionDirective['key']['name']
 ): boolean {
 	if (node.type === 'Identifier') {
+		// The value of a store can change.
+		if (node.name.startsWith('$')) {
+			return false;
+		}
 		const definitions = findVariable(context, node)?.defs ?? [];
 		if (definitions.length !== 1) {
 			return false;
