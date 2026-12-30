@@ -53,6 +53,15 @@ export default createRule('no-not-function-handler', {
 				) {
 					return null;
 				}
+				const element = (def.parent as unknown as AST.SvelteConstTag).parent;
+				if (
+					element?.type === 'SvelteElement' &&
+					element.startTag.range[0] <= node.range[0] &&
+					node.range[1] <= element.startTag.range[1]
+				) {
+					// `{@const}` in the children is not in scope in the attributes of the element.
+					return null;
+				}
 				const { parent } = def.name;
 				if (parent.type === 'RestElement') {
 					// `rest` in `const { ...rest } = value` is always an object, and in `const [...rest] = value` always an array.
