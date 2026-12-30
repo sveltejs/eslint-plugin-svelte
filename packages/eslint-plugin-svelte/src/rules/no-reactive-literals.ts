@@ -65,21 +65,17 @@ export default createRule('no-reactive-literals', {
 
 				const source = context.sourceCode;
 
-				// `let` would declare the name a second time, so do not give a suggestion.
-				if (hasDeclaredName(context, node)) {
-					return context.report({
-						node: parent,
-						loc: parent.loc,
-						messageId: 'noReactiveLiterals'
-					});
-				}
+				// `let` can only be put before a plain `=` to new names or a destructuring of new names.
+				const canDeclare =
+					node.operator === '=' &&
+					isDeclarablePattern(node.left) &&
+					!hasDeclaredName(context, node);
 
 				return context.report({
 					node: parent,
 					loc: parent.loc,
 					messageId: 'noReactiveLiterals',
-					// `let` can only be put before a plain `=` to a name or a destructuring of names.
-					suggest: !(node.operator === '=' && isDeclarablePattern(node.left))
+					suggest: !canDeclare
 						? []
 						: [
 								{
@@ -109,7 +105,8 @@ function isDeclarablePattern(node: TSESTree.Node | null): boolean {
 	}
 	switch (node.type) {
 		case 'Identifier':
-			return true;
+			// Svelte reserves the `$` prefix, e.g. for `$store`.
+			return !node.name.startsWith('$');
 		case 'ArrayPattern':
 			return node.elements.every(isDeclarablePattern);
 		case 'ObjectPattern':
