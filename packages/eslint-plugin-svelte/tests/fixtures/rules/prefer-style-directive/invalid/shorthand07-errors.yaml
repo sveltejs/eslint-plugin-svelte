@@ -60,7 +60,7 @@
   suggestions: null
 - message: Can use style directives instead.
   line: 20
-  column: 23
+  column: 33
   suggestions: null
 - message: Can use style directives instead.
   line: 22

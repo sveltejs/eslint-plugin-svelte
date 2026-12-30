@@ -7,7 +7,7 @@
 <div style="margin-top: {w}; margin: 1px 2px">2</div>
 <!-- Not related -->
 <div style="color: {w}; text-align: center">3</div>
-<div style="--a: {w}; --a-b: 1px">4</div>
+<div style="width: {w}; --a: 1px">4</div>
 <div style="margin-left: {w}" style:margin-top="1px">5</div>
 <div style="margin-top: {w}; margin-left: 1px">6</div>
 <div style="width: {w}; height: 1px">7</div>

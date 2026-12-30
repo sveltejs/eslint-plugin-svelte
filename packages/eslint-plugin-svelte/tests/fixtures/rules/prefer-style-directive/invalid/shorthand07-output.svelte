@@ -17,7 +17,7 @@
 <div style:corner="16px bevel" style:border-radius="8px">8</div>
 <div style:new-shorthand="1px" style:width="2px" style:color="red">9</div>
 <!-- Nothing else sets a custom property: fix -->
-<div style:--w="{w}" style:new-shorthand="1px">10</div>
+<div style:new-shorthand="{w}" style:--w="1px">10</div>
 <!-- The same group, but known to be independent: fix -->
 <div style:border-color="{w}" style:border-width="1px" style:border-radius="{w}">11</div>
 <div style:border-top="{w} solid" style:border-bottom="1px solid">12</div>

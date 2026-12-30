@@ -1,6 +1,7 @@
+import { SHORTHAND_PROPERTIES } from './resource.js';
+
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const LOGICAL_SIDES = ['block-start', 'block-end', 'inline-start', 'inline-end'];
-const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
 
 /** Common properties that no other property in this file sets */
 const STANDALONE_PROPERTIES = [
@@ -62,6 +63,17 @@ const STANDALONE_PROPERTIES = [
  * Only the properties in the same list are independent of each other.
  */
 const PROPERTY_GROUPS: string[][][] = [
+	...[
+		'animation',
+		'background',
+		'border-radius',
+		'flex',
+		'flex-flow',
+		'grid-template',
+		'list-style',
+		'outline',
+		'transition'
+	].map((name) => [[name], SHORTHAND_PROPERTIES.get(name) ?? []]),
 	...['margin', 'padding'].map((name) => [
 		[name],
 		withPrefix(name, SIDES),
@@ -79,51 +91,18 @@ const PROPERTY_GROUPS: string[][][] = [
 		withPrefix('border', ['width', 'style', 'color']),
 		SIDES.flatMap((side) => withPrefix(`border-${side}`, ['width', 'style', 'color']))
 	],
-	[['border-radius'], CORNERS.map((corner) => `border-${corner}-radius`)],
-	[
-		['background'],
-		withPrefix('background', [
-			'attachment',
-			'clip',
-			'color',
-			'image',
-			'origin',
-			'position',
-			'repeat',
-			'size'
-		])
-	],
 	[['font'], [...withPrefix('font', ['family', 'size', 'style', 'weight']), 'line-height']],
-	[['outline'], withPrefix('outline', ['color', 'style', 'width'])],
 	[['text-decoration'], withPrefix('text-decoration', ['color', 'line', 'style', 'thickness'])],
-	[['list-style'], withPrefix('list-style', ['image', 'position', 'type'])],
 	[['overflow'], withPrefix('overflow', ['x', 'y'])],
-	[['flex'], withPrefix('flex', ['basis', 'grow', 'shrink'])],
-	[['flex-flow'], withPrefix('flex', ['direction', 'wrap'])],
 	[['gap'], ['row-gap', 'column-gap']],
 	...['content', 'items', 'self'].map((name) => [
 		[`place-${name}`],
 		[`align-${name}`, `justify-${name}`]
 	]),
-	[['grid-template'], withPrefix('grid-template', ['areas', 'columns', 'rows'])],
 	[
 		['grid-area'],
 		['grid-row', 'grid-column'],
 		['grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end']
-	],
-	[['transition'], withPrefix('transition', ['delay', 'duration', 'property', 'timing-function'])],
-	[
-		['animation'],
-		withPrefix('animation', [
-			'delay',
-			'direction',
-			'duration',
-			'fill-mode',
-			'iteration-count',
-			'name',
-			'play-state',
-			'timing-function'
-		])
 	]
 ];
 
