@@ -217,6 +217,75 @@ export default createRule('prefer-class-directive', {
 			return true;
 		}
 
+		/**
+		 * Returns the class names that the parts of the attribute other than the given node can give.
+		 * Unknown strings are treated as empty.
+		 */
+		function getOtherClassNames(
+			attr: AST.SvelteAttribute,
+			node: AST.SvelteMustacheTagText
+		): Set<string> {
+			const classNames = new Set<string>();
+			// The last names so far. The next part may continue them.
+			let lastNames = new Set(['']);
+			for (const valueNode of attr.value) {
+				if (valueNode === node) {
+					lastNames = addString(' ', lastNames);
+				} else if (valueNode.type === 'SvelteLiteral') {
+					lastNames = addString(valueNode.value, lastNames);
+				} else {
+					lastNames = addExpression(valueNode.expression, lastNames);
+				}
+			}
+			addString(' ', lastNames);
+			return classNames;
+
+			/** Adds a string after the given names, and returns the new last names. */
+			function addString(str: string, names: Set<string>): Set<string> {
+				const [first, ...rest] = str.split(/\s+/u);
+				const continued = [...names].map((name) => name + first);
+				if (!rest.length) {
+					return new Set(continued);
+				}
+				for (const name of [...continued, ...rest.slice(0, -1)]) {
+					classNames.add(name);
+				}
+				return new Set([rest[rest.length - 1]]);
+			}
+
+			/** Adds the strings that the expression can give after the given names, and returns the new last names. */
+			function addExpression(expr: TSESTree.Expression, names: Set<string>): Set<string> {
+				const str = getStringIfConstant(expr);
+				if (str != null) {
+					return addString(str, names);
+				}
+				if (expr.type === 'ConditionalExpression') {
+					return new Set([
+						...addExpression(expr.consequent, names),
+						...addExpression(expr.alternate, names)
+					]);
+				}
+				if (expr.type === 'LogicalExpression') {
+					return new Set([...addExpression(expr.left, names), ...addExpression(expr.right, names)]);
+				}
+				if (expr.type === 'TemplateLiteral') {
+					let result = names;
+					for (const [index, quasi] of expr.quasis.entries()) {
+						result = addString(quasi.value.cooked, result);
+						if (expr.expressions[index]) {
+							result = addExpression(expr.expressions[index], result);
+						}
+					}
+					return result;
+				}
+				if (expr.type === 'BinaryExpression' && expr.operator === '+') {
+					return addExpression(expr.right, addExpression(expr.left, names));
+				}
+				// unknown
+				return names;
+			}
+		}
+
 		/** Report */
 		function report(
 			node: AST.SvelteMustacheTagText,
@@ -252,6 +321,11 @@ export default createRule('prefer-class-directive', {
 						)
 					) {
 						// The element already has a class directive with the same name.
+						return;
+					}
+					const otherClassNames = getOtherClassNames(attr, node);
+					if ([...classNames].some((className) => otherClassNames.has(className))) {
+						// Svelte removes the class when the directive is falsy, even if another part gives it.
 						return;
 					}
 

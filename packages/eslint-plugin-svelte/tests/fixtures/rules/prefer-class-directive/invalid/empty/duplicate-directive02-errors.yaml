@@ -1,0 +1,36 @@
+- message: Unexpected class using the ternary operator.
+  line: 8
+  column: 15
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 9
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 10
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 11
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 12
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 13
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 15
+  column: 15
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 16
+  column: 13
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 17
+  column: 13
+  suggestions: null
