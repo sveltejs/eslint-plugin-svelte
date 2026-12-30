@@ -27,28 +27,44 @@ export default createRule('no-reactive-literals', {
 		]
 	},
 	create(context) {
-		/** Checks whether the given node can be the target of a new `let` declaration. */
-		function isDeclarablePattern(node: TSESTree.Node | null): boolean {
+		/**
+		 * Checks whether the given node can be the target of a new `let` declaration.
+		 * `names` collects the names in the pattern, because a declaration can only have each name once.
+		 */
+		function isDeclarablePattern(
+			node: TSESTree.Node | null,
+			names: Set<string> = new Set()
+		): boolean {
 			if (!node) {
 				// A hole in an array pattern, e.g. `[, a]`
 				return true;
 			}
 			switch (node.type) {
 				case 'Identifier':
-					// Svelte reserves the `$` prefix, e.g. for `$store`.
-					return !node.name.startsWith('$') && !isDeclared(node);
+					if (
+						// Svelte reserves the `$` prefix, e.g. for `$store`.
+						node.name.startsWith('$') ||
+						names.has(node.name) ||
+						// e.g. `$: (a) = 0`
+						context.sourceCode.getTokenAfter(node)?.value === ')' ||
+						isDeclared(node)
+					) {
+						return false;
+					}
+					names.add(node.name);
+					return true;
 				case 'ArrayPattern':
-					return node.elements.every(isDeclarablePattern);
+					return node.elements.every((element) => isDeclarablePattern(element, names));
 				case 'ObjectPattern':
 					return node.properties.every((property) =>
 						property.type === 'RestElement'
-							? isDeclarablePattern(property.argument)
-							: isDeclarablePattern(property.value)
+							? isDeclarablePattern(property.argument, names)
+							: isDeclarablePattern(property.value, names)
 					);
 				case 'RestElement':
-					return isDeclarablePattern(node.argument);
+					return isDeclarablePattern(node.argument, names);
 				case 'AssignmentPattern':
-					return isDeclarablePattern(node.left);
+					return isDeclarablePattern(node.left, names);
 				default:
 					return false;
 			}
