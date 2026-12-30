@@ -1,0 +1,66 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 3
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	const { data } = $props();
+        	let color = $derived(data.color);
+        	;
+        	let width = $state(data.width);
+        	$effect(() => {
+        		width = data.width;
+        	});
+        	let opacity = $state(data.opacity);
+        	$effect(() => {
+        		opacity = data.opacity;
+        	});
+        </script>
+
+        <div style:color style:width|important style:opacity></div>
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 7
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	const { data } = $props();
+        	let color = $state(data.color);
+        	$effect(() => {
+        		color = data.color;
+        	});
+        	let width = $derived(data.width);
+        	;
+        	let opacity = $state(data.opacity);
+        	$effect(() => {
+        		opacity = data.opacity;
+        	});
+        </script>
+
+        <div style:color style:width|important style:opacity></div>
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 11
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	const { data } = $props();
+        	let color = $state(data.color);
+        	$effect(() => {
+        		color = data.color;
+        	});
+        	let width = $state(data.width);
+        	$effect(() => {
+        		width = data.width;
+        	});
+        	let opacity = $derived(data.opacity);
+        	;
+        </script>
+
+        <div style:color style:width|important style:opacity></div>

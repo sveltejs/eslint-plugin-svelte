@@ -2,7 +2,7 @@ import type { TSESTree } from '@typescript-eslint/types';
 import type { Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import { createRule } from '../utils/index.js';
-import { FindVariableContext, getScope } from '../utils/ast-utils.js';
+import { findVariable, getScope } from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
@@ -374,15 +374,10 @@ function isAttributeEscaping(attribute: AST.SvelteAttribute | AST.SvelteShorthan
  * Any other use is treated as a mutation.
  */
 function createMutationChecker(context: RuleContext) {
-	const findVariableContext = new FindVariableContext(context);
 	// The variables being checked. A variable found again is checked by the first visit.
 	const visited = new Set<Variable>();
 	// `{#each}` items. Assigning to them changes the array.
 	const eachItems = new Set<Variable>();
-
-	function findVariable(node: TSESTree.Identifier): Variable | null {
-		return findVariableContext.findVariable(node);
-	}
 
 	/** Returns the name of the global function or rune, e.g. `JSON.stringify` or `$state.snapshot`. */
 	function getGlobalName(callee: TSESTree.Node): string | null {
@@ -390,14 +385,15 @@ function createMutationChecker(context: RuleContext) {
 		const name = getCalleeName(node);
 		if (name == null) return null;
 		const root = (node.type === 'MemberExpression' ? node.object : node) as TSESTree.Identifier;
-		const variable = findVariable(root);
+		const variable = findVariable(context, root);
 		return variable == null || variable.defs.length === 0 ? name : null;
 	}
 
 	/** Checks whether the function uses `arguments`, which has all arguments. */
 	function usesArguments(fn: InlineFunction): boolean {
 		if (fn.type !== 'FunctionExpression') return false;
-		const scope = context.sourceCode.scopeManager?.acquire(fn);
+		// `true` skips the scope that only has the name of a named function.
+		const scope = context.sourceCode.scopeManager?.acquire(fn, true);
 		if (!scope) return true;
 		return (
 			(scope.set.get('arguments')?.references.length ?? 0) > 0 ||
@@ -451,7 +447,8 @@ function createMutationChecker(context: RuleContext) {
 	): boolean {
 		switch (pattern.type) {
 			case 'Identifier': {
-				const variable = findVariable(pattern);
+				// eslint-disable-next-line internal/prefer-find-variable-safe -- `visited` stops the recursion, and one node may be looked up twice.
+				const variable = findVariable(context, pattern);
 				if (variable == null) return true;
 				if (isEachItem) eachItems.add(variable);
 				return isVariableMutated(variable, callback);
@@ -680,8 +677,10 @@ function createMutationChecker(context: RuleContext) {
 				case 'SvelteIfBlock':
 				case 'SvelteKeyBlock':
 				case 'SvelteDebugTag':
-				case 'SvelteStyleDirective':
 					return false;
+				case 'SvelteDirectiveKey':
+					// e.g. `<div style:color>`. The others, e.g. `use:v`, are functions that get called.
+					return parent.parent.type !== 'SvelteStyleDirective';
 				case 'SvelteMustacheTag': {
 					const owner = parent.parent as AnyNode | null;
 					// e.g. `<option>{v}</option>`. Svelte uses it as the value of the option,
@@ -700,7 +699,8 @@ function createMutationChecker(context: RuleContext) {
 						parent.kind === 'Binding' &&
 						node === expression &&
 						node.type === 'Identifier' &&
-						!eachItems.has(findVariable(node)!) &&
+						// eslint-disable-next-line internal/prefer-find-variable-safe -- `visited` stops the recursion, and one node may be looked up twice.
+						!eachItems.has(findVariable(context, node)!) &&
 						element.type === 'SvelteElement' &&
 						element.kind === 'html' &&
 						element.name.name !== 'slot' &&
