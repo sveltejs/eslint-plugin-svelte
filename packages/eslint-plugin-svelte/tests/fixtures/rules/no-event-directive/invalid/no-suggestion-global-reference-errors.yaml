@@ -1,4 +1,6 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    `onclick` is not declared in this file, so Svelte warns that the attribute
+    uses a global variable."
   line: 5
   column: 9
   suggestions: null

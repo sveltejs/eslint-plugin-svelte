@@ -1,12 +1,16 @@
 - message: "`on:submit|preventDefault|stopPropagation` is deprecated. Use the
     event attribute `onsubmit` instead. The handler has to do what these
-    modifiers do: `preventDefault`, `stopPropagation`."
+    modifiers do: `preventDefault`, `stopPropagation`. Svelte does not allow
+    mixing both syntaxes, so change all `on:` directives on elements in this
+    file together."
   line: 5
   column: 7
   suggestions: null
 - message: "Forwarding events with `on:submit|preventDefault` is deprecated.
     Accept a callback prop such as `onsubmit` and pass it on instead. The
-    handler has to do what these modifiers do: `preventDefault`."
+    handler has to do what these modifiers do: `preventDefault`. Svelte does not
+    allow mixing both syntaxes, so change all `on:` directives on elements in
+    this file together."
   line: 6
   column: 7
   suggestions: null
@@ -14,7 +18,8 @@
     `ontouchmove` instead. The attribute adds a passive listener, in which
     `preventDefault()` does nothing. If this is a problem, use `on` from
     `svelte/events` with `{ passive: false }` instead. The handler has to do
-    what these modifiers do: `preventDefault`."
+    what these modifiers do: `preventDefault`. Svelte does not allow mixing both
+    syntaxes, so change all `on:` directives on elements in this file together."
   line: 7
   column: 6
   suggestions: null
@@ -29,7 +34,8 @@
     common on custom elements. If this is a problem, use `on` from
     `svelte/events` instead. If an action or your own types declare `on:change`,
     also declare `onchange` there. The handler has to do what these modifiers
-    do: `once`."
+    do: `once`. Svelte does not allow mixing both syntaxes, so change all `on:`
+    directives on elements in this file together."
   line: 9
   column: 15
   suggestions: null

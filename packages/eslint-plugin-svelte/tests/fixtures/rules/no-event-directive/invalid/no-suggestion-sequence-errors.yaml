@@ -1,4 +1,5 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    Svelte needs parentheses around the `,` expression in an attribute."
   line: 5
   column: 9
   suggestions: null

@@ -1,0 +1,13 @@
+- message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
+  line: 5
+  column: 14
+  suggestions:
+    - desc: Use the event attribute `onfocus`. It can run in a different order than
+        `on:focus`.
+      messageId: useAttribute
+      output: |
+        <script>
+        	const is = 'my-button';
+        </script>
+
+        <button {is} onfocus={(e) => console.log(e.type)}>Test</button>

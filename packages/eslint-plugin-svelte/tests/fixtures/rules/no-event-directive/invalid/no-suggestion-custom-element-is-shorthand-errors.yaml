@@ -1,0 +1,7 @@
+- message: "`on:change` is deprecated. Use the event attribute `onchange` instead.
+    The attribute does not receive events that do not bubble, which are common
+    on custom elements. If this is a problem, use `on` from `svelte/events`
+    instead."
+  line: 5
+  column: 14
+  suggestions: null

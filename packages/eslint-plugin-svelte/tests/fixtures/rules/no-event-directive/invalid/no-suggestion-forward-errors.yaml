@@ -1,14 +1,19 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    Svelte does not allow mixing both syntaxes, so change all `on:` directives
+    on elements in this file together."
   line: 5
   column: 9
   suggestions: null
 - message: Forwarding events with `on:click` is deprecated. Accept a callback prop
-    such as `onclick` and pass it on instead.
+    such as `onclick` and pass it on instead. Svelte does not allow mixing both
+    syntaxes, so change all `on:` directives on elements in this file together.
   line: 6
   column: 9
   suggestions: null
 - message: Forwarding events with `on:click|capture` is deprecated. Accept a
-    callback prop such as `onclickcapture` and pass it on instead.
+    callback prop such as `onclickcapture` and pass it on instead. Svelte does
+    not allow mixing both syntaxes, so change all `on:` directives on elements
+    in this file together.
   line: 7
   column: 9
   suggestions: null

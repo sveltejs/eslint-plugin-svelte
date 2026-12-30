@@ -1,0 +1,71 @@
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    There is more than one handler for this event, but an attribute can only be
+    set once. Combine the handlers in one function. Svelte does not allow mixing
+    both syntaxes, so change all `on:` directives on elements in this file
+    together."
+  line: 7
+  column: 9
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    There is more than one handler for this event, but an attribute can only be
+    set once. Combine the handlers in one function. Svelte does not allow mixing
+    both syntaxes, so change all `on:` directives on elements in this file
+    together."
+  line: 7
+  column: 22
+  suggestions: null
+- message: Forwarding events with `on:click` is deprecated. Accept a callback prop
+    such as `onclick` and pass it on instead. There is more than one handler for
+    this event, but an attribute can only be set once. Combine the handlers in
+    one function. Svelte does not allow mixing both syntaxes, so change all
+    `on:` directives on elements in this file together.
+  line: 8
+  column: 9
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    There is more than one handler for this event, but an attribute can only be
+    set once. Combine the handlers in one function. Svelte does not allow mixing
+    both syntaxes, so change all `on:` directives on elements in this file
+    together."
+  line: 8
+  column: 18
+  suggestions: null
+- message: "`on:click|capture` is deprecated. Use the event attribute
+    `onclickcapture` instead. There is more than one handler for this event, but
+    an attribute can only be set once. Combine the handlers in one function.
+    Svelte does not allow mixing both syntaxes, so change all `on:` directives
+    on elements in this file together."
+  line: 9
+  column: 9
+  suggestions: null
+- message: "`on:click|capture|once` is deprecated. Use the event attribute
+    `onclickcapture` instead. There is more than one handler for this event, but
+    an attribute can only be set once. Combine the handlers in one function. The
+    handler has to do what these modifiers do: `once`. Svelte does not allow
+    mixing both syntaxes, so change all `on:` directives on elements in this
+    file together."
+  line: 9
+  column: 30
+  suggestions: null
+- message: "`on:click|passive` is deprecated and has no equivalent event
+    attribute. Use `on` from `svelte/events` with `{ passive: true }` instead."
+  line: 10
+  column: 9
+  suggestions: null
+- message: "`on:click|passive` is deprecated and has no equivalent event
+    attribute. Use `on` from `svelte/events` with `{ passive: true }` instead."
+  line: 10
+  column: 30
+  suggestions: null
+- message: Listening to component events with `on:click` is deprecated. Use a
+    callback prop instead. There is more than one handler for this event, but an
+    attribute can only be set once. Combine the handlers in one function.
+  line: 11
+  column: 6
+  suggestions: null
+- message: Listening to component events with `on:click` is deprecated. Use a
+    callback prop instead. There is more than one handler for this event, but an
+    attribute can only be set once. Combine the handlers in one function.
+  line: 11
+  column: 19
+  suggestions: null

@@ -1,11 +1,15 @@
 - message: "`on:change|capture` is deprecated. Use the event attribute
     `onchangecapture` instead. If an action or your own types declare
-    `on:change`, also declare `onchangecapture` there."
+    `on:change`, also declare `onchangecapture` there. Svelte does not allow
+    mixing both syntaxes, so change all `on:` directives on elements in this
+    file together."
   line: 5
   column: 15
   suggestions: null
 - message: "`on:pick` is deprecated. Use the event attribute `onpick` instead. If
-    an action or your own types declare `on:pick`, also declare `onpick` there."
+    an action or your own types declare `on:pick`, also declare `onpick` there.
+    Svelte does not allow mixing both syntaxes, so change all `on:` directives
+    on elements in this file together."
   line: 5
   column: 43
   suggestions: null

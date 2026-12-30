@@ -2,7 +2,9 @@
     attribute `ontouchmovecapture` instead. The attribute adds a passive
     listener, in which `preventDefault()` does nothing. If this is a problem,
     use `on` from `svelte/events` with `{ passive: false, capture: true }`
-    instead. The handler has to do what these modifiers do: `preventDefault`."
+    instead. The handler has to do what these modifiers do: `preventDefault`.
+    Svelte does not allow mixing both syntaxes, so change all `on:` directives
+    on elements in this file together."
   line: 5
   column: 6
   suggestions: null
@@ -10,7 +12,9 @@
     `ontouchstartcapture` instead. The attribute adds a passive listener, in
     which `preventDefault()` does nothing. If this is a problem, use `on` from
     `svelte/events` with `{ passive: false, capture: true }` instead. The
-    handler has to do what these modifiers do: `once`."
+    handler has to do what these modifiers do: `once`. Svelte does not allow
+    mixing both syntaxes, so change all `on:` directives on elements in this
+    file together."
   line: 6
   column: 6
   suggestions: null
@@ -43,7 +47,8 @@
     callback prop such as `ontouchmovecapture` and pass it on instead. The
     attribute adds a passive listener, in which `preventDefault()` does nothing.
     If this is a problem, use `on` from `svelte/events` with `{ passive: false,
-    capture: true }` instead."
+    capture: true }` instead. Svelte does not allow mixing both syntaxes, so
+    change all `on:` directives on elements in this file together."
   line: 11
   column: 6
   suggestions: null

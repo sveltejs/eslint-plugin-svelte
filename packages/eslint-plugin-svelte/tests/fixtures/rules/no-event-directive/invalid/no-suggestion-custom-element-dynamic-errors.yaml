@@ -2,7 +2,8 @@
     The attribute does not receive events that do not bubble, which are common
     on custom elements. If this is a problem, use `on` from `svelte/events`
     instead. If an action or your own types declare `on:change`, also declare
-    `onchange` there."
+    `onchange` there. Svelte does not allow mixing both syntaxes, so change all
+    `on:` directives on elements in this file together."
   line: 5
   column: 37
   suggestions: null
@@ -10,7 +11,8 @@
     The attribute does not receive events that do not bubble, which are common
     on custom elements. If this is a problem, use `on` from `svelte/events`
     instead. If an action or your own types declare `on:change`, also declare
-    `onchange` there."
+    `onchange` there. Svelte does not allow mixing both syntaxes, so change all
+    `on:` directives on elements in this file together."
   line: 6
   column: 39
   suggestions: null

@@ -1,4 +1,6 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    The spread attribute may also have `onclick`, and only the last one is used.
+    Combine the handlers in one function."
   line: 5
   column: 26
   suggestions: null

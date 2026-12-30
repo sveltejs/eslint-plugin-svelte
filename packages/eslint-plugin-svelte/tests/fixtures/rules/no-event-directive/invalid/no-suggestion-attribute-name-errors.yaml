@@ -8,7 +8,9 @@
   line: 6
   column: 6
   suggestions: null
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    Svelte does not allow mixing both syntaxes, so change all `on:` directives
+    on elements in this file together."
   line: 7
   column: 6
   suggestions: null

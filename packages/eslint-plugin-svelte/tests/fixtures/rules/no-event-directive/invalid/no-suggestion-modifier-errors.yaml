@@ -1,10 +1,13 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    Svelte does not allow mixing both syntaxes, so change all `on:` directives
+    on elements in this file together."
   line: 5
   column: 9
   suggestions: null
 - message: "`on:click|preventDefault` is deprecated. Use the event attribute
     `onclick` instead. The handler has to do what these modifiers do:
-    `preventDefault`."
+    `preventDefault`. Svelte does not allow mixing both syntaxes, so change all
+    `on:` directives on elements in this file together."
   line: 6
   column: 9
   suggestions: null
