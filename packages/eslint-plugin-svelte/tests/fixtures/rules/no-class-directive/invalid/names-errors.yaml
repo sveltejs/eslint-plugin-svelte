@@ -2,34 +2,132 @@
     object or array instead."
   line: 5
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active } = $props();
+        </script>
+
+        <div class={{ 'sm\\:block': active }}>a</div>
+        <div class:w-1\x2={active}>a</div>
+        <div class:foo\={active}>a</div>
+        <div class:true={true}>a</div>
+        <div class:false={false}>a</div>
+        <div class:null={null}>a</div>
+        <div class:active={(active)}>a</div>
 - message: "`class:` directives are deprecated. Use a `class` attribute with an
     object or array instead."
   line: 6
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active } = $props();
+        </script>
+
+        <div class:sm\:block={active}>a</div>
+        <div class={{ 'w-1\\x2': active }}>a</div>
+        <div class:foo\={active}>a</div>
+        <div class:true={true}>a</div>
+        <div class:false={false}>a</div>
+        <div class:null={null}>a</div>
+        <div class:active={(active)}>a</div>
 - message: "`class:` directives are deprecated. Use a `class` attribute with an
     object or array instead."
   line: 7
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active } = $props();
+        </script>
+
+        <div class:sm\:block={active}>a</div>
+        <div class:w-1\x2={active}>a</div>
+        <div class={{ 'foo\\': active }}>a</div>
+        <div class:true={true}>a</div>
+        <div class:false={false}>a</div>
+        <div class:null={null}>a</div>
+        <div class:active={(active)}>a</div>
 - message: "`class:` directives are deprecated. Use a `class` attribute with an
     object or array instead."
   line: 8
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active } = $props();
+        </script>
+
+        <div class:sm\:block={active}>a</div>
+        <div class:w-1\x2={active}>a</div>
+        <div class:foo\={active}>a</div>
+        <div class={{ true: true }}>a</div>
+        <div class:false={false}>a</div>
+        <div class:null={null}>a</div>
+        <div class:active={(active)}>a</div>
 - message: "`class:` directives are deprecated. Use a `class` attribute with an
     object or array instead."
   line: 9
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active } = $props();
+        </script>
+
+        <div class:sm\:block={active}>a</div>
+        <div class:w-1\x2={active}>a</div>
+        <div class:foo\={active}>a</div>
+        <div class:true={true}>a</div>
+        <div class={{ false: false }}>a</div>
+        <div class:null={null}>a</div>
+        <div class:active={(active)}>a</div>
 - message: "`class:` directives are deprecated. Use a `class` attribute with an
     object or array instead."
   line: 10
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active } = $props();
+        </script>
+
+        <div class:sm\:block={active}>a</div>
+        <div class:w-1\x2={active}>a</div>
+        <div class:foo\={active}>a</div>
+        <div class:true={true}>a</div>
+        <div class:false={false}>a</div>
+        <div class={{ null: null }}>a</div>
+        <div class:active={(active)}>a</div>
 - message: "`class:` directives are deprecated. Use a `class` attribute with an
     object or array instead."
   line: 11
   column: 6
-  suggestions: null
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active } = $props();
+        </script>
+
+        <div class:sm\:block={active}>a</div>
+        <div class:w-1\x2={active}>a</div>
+        <div class:foo\={active}>a</div>
+        <div class:true={true}>a</div>
+        <div class:false={false}>a</div>
+        <div class:null={null}>a</div>
+        <div class={{ active }}>a</div>

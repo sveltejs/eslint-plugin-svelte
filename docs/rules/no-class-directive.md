@@ -10,7 +10,6 @@ description: 'disallow `class:` directives in favor of the `class` attribute'
 > disallow `class:` directives in favor of the `class` attribute
 
 - :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
-- :wrench: The `--fix` option on the [command line](https://eslint.org/docs/user-guide/command-line-interface#fixing-problems) can automatically fix some of the problems reported by this rule.
 - :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
@@ -36,10 +35,12 @@ It reports once per element, because all directives on an element are replaced t
 <div class="card" class:active>...</div>
 ```
 
-A `class:` directive also removes a class that comes from the `class` attribute when its condition is falsy. An object in `class` does not always do this, so:
+The rule gives a suggestion, not an auto-fix, because the `class` attribute differs from `class:` in some cases:
 
-- If `class` has an expression, the rule gives a suggestion instead of an auto-fix.
-- If `class` already has the same class name, or the element has spread attributes, the rule only reports.
+- A `class:` directive also removes a class that comes from the `class` attribute when its condition is falsy. An object in `class` does not always do this. Check it if `class` has an expression.
+- A `class:` directive only adds and removes its own class. An object in `class` can replace the whole class list when it changes. Check it if other code adds classes to the element, for example with `classList`.
+
+The rule only reports, without a suggestion, if `class` already has the same class name, or if the element has spread attributes, an action or an attachment.
 
 This rule is the opposite of [svelte/prefer-class-directive](./prefer-class-directive.md). Do not enable both.
 

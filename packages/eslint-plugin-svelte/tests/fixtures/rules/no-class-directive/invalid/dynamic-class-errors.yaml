@@ -4,8 +4,8 @@
   column: 20
   suggestions:
     - desc: Use the `class` attribute. A class that is also in the existing `class`
-        value is no longer removed when its condition is falsy.
-      messageId: useClassAttribute
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
       output: |
         <script>
         	let { active, klass, size } = $props();
@@ -21,8 +21,8 @@
   column: 27
   suggestions:
     - desc: Use the `class` attribute. A class that is also in the existing `class`
-        value is no longer removed when its condition is falsy.
-      messageId: useClassAttribute
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
       output: |
         <script>
         	let { active, klass, size } = $props();
@@ -38,8 +38,8 @@
   column: 39
   suggestions:
     - desc: Use the `class` attribute. A class that is also in the existing `class`
-        value is no longer removed when its condition is falsy.
-      messageId: useClassAttribute
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
       output: |
         <script>
         	let { active, klass, size } = $props();
@@ -47,7 +47,7 @@
 
         <div class={klass} class:active>a</div>
         <div class="card {klass}" class:active>a</div>
-        <div class={[`card size-${(size ? 1 : 2) ?? ''}`, { active }]}>a</div>
+        <div class={[`card size-${size ? 1 : 2}`, { active }]}>a</div>
         <div class={['a', klass]} class:active>a</div>
 - message: "`class:` directives are deprecated. Use a `class` attribute with an
     object or array instead."
@@ -55,8 +55,8 @@
   column: 27
   suggestions:
     - desc: Use the `class` attribute. A class that is also in the existing `class`
-        value is no longer removed when its condition is falsy.
-      messageId: useClassAttribute
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
       output: |
         <script>
         	let { active, klass, size } = $props();

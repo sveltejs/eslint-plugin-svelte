@@ -4,15 +4,14 @@ import type { Rule } from 'eslint';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
 import { createRule } from '../utils/index.js';
-import { findAttribute } from '../utils/ast-utils.js';
+import { findAttribute, getStaticAttributeValue } from '../utils/ast-utils.js';
 
 // The `class` attribute accepts objects and arrays since Svelte 5.16.0.
 const shouldRun = semver.satisfies(SVELTE_VERSION, '>=5.16.0');
 
 type Conversion = {
 	fix: (fixer: Rule.RuleFixer) => IterableIterator<Rule.Fix>;
-	/** Whether the result is always the same as before. */
-	safe: boolean;
+	messageId: 'useClassAttribute' | 'useClassAttributeWithDynamicClass';
 };
 
 export default createRule('no-class-directive', {
@@ -22,14 +21,14 @@ export default createRule('no-class-directive', {
 			category: 'Best Practices',
 			recommended: false
 		},
-		fixable: 'code',
 		hasSuggestions: true,
 		schema: [],
 		messages: {
 			unexpected:
 				'`class:` directives are deprecated. Use a `class` attribute with an object or array instead.',
-			useClassAttribute:
-				'Use the `class` attribute. A class that is also in the existing `class` value is no longer removed when its condition is falsy.'
+			useClassAttribute: 'Use the `class` attribute.',
+			useClassAttributeWithDynamicClass:
+				'Use the `class` attribute. A class that is also in the existing `class` value may not be removed when its condition is falsy.'
 		},
 		type: 'suggestion',
 		conditions: [{ svelteVersions: ['5'] }]
@@ -47,7 +46,17 @@ export default createRule('no-class-directive', {
 			const names = directives.map((directive) => directive.key.name.name);
 			if (
 				// The spread object may have `class`, which directives are added to.
-				startTag.attributes.some((attr) => attr.type === 'SvelteSpreadAttribute') ||
+				startTag.attributes.some(
+					(attr) =>
+						attr.type === 'SvelteSpreadAttribute' ||
+						// These can add classes, which are lost when the whole attribute is updated.
+						attr.type === 'SvelteAttachTag' ||
+						(attr.type === 'SvelteDirective' && attr.kind === 'Action') ||
+						// Svelte reads `CLASS` as `class`.
+						((attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
+							attr.key.name !== 'class' &&
+							attr.key.name.toLowerCase() === 'class')
+				) ||
 				directives.some(hasComment)
 			) {
 				return null;
@@ -56,14 +65,17 @@ export default createRule('no-class-directive', {
 			const object = `{ ${directives.map(getPropertyText).join(', ')} }`;
 			const classAttribute = findAttribute(startTag, 'class');
 			if (!classAttribute) {
-				return { safe: true, fix: (fixer) => replace(fixer, directives[0], object) };
+				return {
+					messageId: 'useClassAttribute',
+					fix: (fixer) => replace(fixer, directives[0], object)
+				};
 			}
 			if (classAttribute.boolean || hasComment(classAttribute)) {
 				return null;
 			}
 
 			const { value } = classAttribute;
-			const staticClass = getStaticClass(value);
+			const staticClass = getStaticAttributeValue(classAttribute);
 			if (staticClass != null) {
 				// Escapes are not worth handling.
 				if (/['\\]/u.test(staticClass)) {
@@ -71,18 +83,23 @@ export default createRule('no-class-directive', {
 				}
 				const classNames = staticClass.split(/[\t\n\f\r ]+/u).filter(Boolean);
 				// The directive removes the static class if its condition is falsy.
-				if (names.some((name) => classNames.includes(name))) {
+				// Svelte also reads `\v`, `\u00a0` and `\ufeff` as spaces here.
+				const removableNames = staticClass.split(/[\t\n\v\f\r \u00a0\ufeff]+/u);
+				if (names.some((name) => removableNames.includes(name))) {
 					return null;
 				}
 				const text = classNames.length ? `['${classNames.join(' ')}', ${object}]` : object;
-				return { safe: true, fix: (fixer) => replace(fixer, classAttribute, text) };
+				return {
+					messageId: 'useClassAttribute',
+					fix: (fixer) => replace(fixer, classAttribute, text)
+				};
 			}
 
 			const valueText = getDynamicClassText(value);
 			return valueText == null
 				? null
 				: {
-						safe: false,
+						messageId: 'useClassAttributeWithDynamicClass',
 						fix: (fixer) => replace(fixer, classAttribute, `[${valueText}, ${object}]`)
 					};
 
@@ -158,6 +175,11 @@ export default createRule('no-class-directive', {
 				} else {
 					const expression = part.expression;
 					const expressionText = sourceCode.getText(expression);
+					if (isNonNullish(expression)) {
+						// TypeScript reports an error for `??` after these.
+						text += `\${${expressionText}}`;
+						continue;
+					}
 					// Svelte renders nullish values as an empty string.
 					text += ['Identifier', 'MemberExpression', 'CallExpression'].includes(expression.type)
 						? `\${${expressionText} ?? ''}`
@@ -180,25 +202,39 @@ export default createRule('no-class-directive', {
 				context.report({
 					node: directives[0],
 					messageId: 'unexpected',
-					fix: conversion?.safe ? conversion.fix : null,
-					suggest:
-						conversion && !conversion.safe
-							? [{ messageId: 'useClassAttribute', fix: conversion.fix }]
-							: []
+					suggest: conversion ? [conversion] : []
 				});
 			}
 		};
 	}
 });
 
-/** Get the class if the attribute only has text. */
-function getStaticClass(value: AST.SvelteAttribute['value']): string | null {
-	let text = '';
-	for (const part of value) {
-		if (part.type !== 'SvelteLiteral') {
-			return null;
-		}
-		text += part.value;
+/** Checks whether the syntax of the expression shows that its value is never nullish. */
+function isNonNullish(node: TSESTree.Expression): boolean {
+	switch (node.type) {
+		case 'Literal':
+			return node.raw !== 'null';
+		case 'UnaryExpression':
+			return node.operator !== 'void';
+		case 'ArrayExpression':
+		case 'ArrowFunctionExpression':
+		case 'BinaryExpression':
+		case 'ClassExpression':
+		case 'FunctionExpression':
+		case 'NewExpression':
+		case 'ObjectExpression':
+		case 'TemplateLiteral':
+		case 'UpdateExpression':
+			return true;
+		case 'ConditionalExpression':
+			return isNonNullish(node.consequent) && isNonNullish(node.alternate);
+		case 'LogicalExpression':
+			return isNonNullish(node.right) && (node.operator !== '&&' || isNonNullish(node.left));
+		case 'TSAsExpression':
+		case 'TSSatisfiesExpression':
+		case 'TSTypeAssertion':
+			return isNonNullish(node.expression);
+		default:
+			return false;
 	}
-	return text;
 }
