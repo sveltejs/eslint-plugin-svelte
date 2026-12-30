@@ -48,9 +48,6 @@ export default createRule('no-class-directive', {
 			if (
 				// The spread object may have `class`, which directives are added to.
 				startTag.attributes.some((attr) => attr.type === 'SvelteSpreadAttribute') ||
-				startTag.attributes.some(
-					(attr) => attr.type === 'SvelteShorthandAttribute' && attr.key.name === 'class'
-				) ||
 				directives.some(hasComment)
 			) {
 				return null;
@@ -68,11 +65,11 @@ export default createRule('no-class-directive', {
 			const { value } = classAttribute;
 			const staticClass = getStaticClass(value);
 			if (staticClass != null) {
-				// Character references and escapes are not worth handling.
-				if (/[&'\\]/u.test(staticClass)) {
+				// Escapes are not worth handling.
+				if (/['\\]/u.test(staticClass)) {
 					return null;
 				}
-				const classNames = staticClass.split(/\s+/u).filter(Boolean);
+				const classNames = staticClass.split(/[\t\n\f\r ]+/u).filter(Boolean);
 				// The directive removes the static class if its condition is falsy.
 				if (names.some((name) => classNames.includes(name))) {
 					return null;
@@ -105,16 +102,40 @@ export default createRule('no-class-directive', {
 		}
 
 		function hasComment(node: AST.SvelteAttribute | AST.SvelteClassDirective): boolean {
-			return sourceCode.ast.comments.some(
-				(comment) => comment.range[0] >= node.range[0] && comment.range[1] <= node.range[1]
+			return (
+				sourceCode.ast.comments.some(
+					(comment) => comment.range[0] >= node.range[0] && comment.range[1] <= node.range[1]
+				) || getExpressions(node).some(hasTextAround)
 			);
+
+			/** The parser does not collect the comments next to parentheses around the expression. */
+			function hasTextAround(expression: TSESTree.Expression): boolean {
+				const { text } = sourceCode;
+				const [start, end] = expression.range;
+				return (
+					!/\{[\s(]*$/u.test(text.slice(node.range[0], start)) ||
+					!/^[\s)]*\}/u.test(text.slice(end, node.range[1]))
+				);
+			}
+		}
+
+		function getExpressions(
+			node: AST.SvelteAttribute | AST.SvelteClassDirective
+		): TSESTree.Expression[] {
+			if (node.type === 'SvelteDirective') {
+				return node.expression && !node.shorthand ? [node.expression] : [];
+			}
+			return node.value
+				.filter((part) => part.type === 'SvelteMustacheTag')
+				.map((part) => part.expression);
 		}
 
 		function getPropertyText(directive: AST.SvelteClassDirective): string {
 			const name = directive.key.name.name;
-			const key = /^[$a-z_][\w$]*$/iu.test(name) ? name : `'${name}'`;
+			const key = /^[$a-z_][\w$]*$/iu.test(name) ? name : `'${name.replace(/['\\]/gu, '\\$&')}'`;
 			const value = directive.expression ? getExpressionText(directive.expression) : name;
-			return key === value ? key : `${key}: ${value}`;
+			const isIdentifier = !directive.expression || directive.expression.type === 'Identifier';
+			return isIdentifier && key === value ? key : `${key}: ${value}`;
 		}
 
 		function getExpressionText(node: TSESTree.Expression): string {
@@ -130,7 +151,7 @@ export default createRule('no-class-directive', {
 			let text = '';
 			for (const part of value) {
 				if (part.type === 'SvelteLiteral') {
-					if (/[$&\\`]/u.test(part.value)) {
+					if (/[$\\`]/u.test(part.value)) {
 						return null;
 					}
 					text += part.value;

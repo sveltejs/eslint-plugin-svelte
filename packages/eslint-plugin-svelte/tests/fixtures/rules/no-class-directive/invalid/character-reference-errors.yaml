@@ -1,0 +1,26 @@
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 5
+  column: 34
+  suggestions: null
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 6
+  column: 37
+  suggestions: null
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 7
+  column: 33
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value is no longer removed when its condition is falsy.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, klass } = $props();
+        </script>
+
+        <div class="flex [&>svg]:size-4" class:active>a</div>
+        <div class="a&amp;b &lt;c a&nbsp;d" class:active>a</div>
+        <div class={[`[&_p]:mt-4 ${klass ?? ''}`, { active }]}>a</div>
