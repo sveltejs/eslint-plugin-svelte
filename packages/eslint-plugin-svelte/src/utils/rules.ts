@@ -85,6 +85,7 @@ import sortAttributes from '../rules/sort-attributes.js';
 import spacedHtmlComment from '../rules/spaced-html-comment.js';
 import system from '../rules/system.js';
 import validCompile from '../rules/valid-compile.js';
+import validContextAccess from '../rules/valid-context-access.js';
 import validEachKey from '../rules/valid-each-key.js';
 import validPropNamesInKitPages from '../rules/valid-prop-names-in-kit-pages.js';
 import validStyleParse from '../rules/valid-style-parse.js';
@@ -173,6 +174,7 @@ export const rules = [
 	spacedHtmlComment,
 	system,
 	validCompile,
+	validContextAccess,
 	validEachKey,
 	validPropNamesInKitPages,
 	validStyleParse

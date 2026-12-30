@@ -1,0 +1,12 @@
+- message: Do not call setContext except during component initialization.
+  line: 6
+  column: 5
+  suggestions: null
+- message: Do not call setContext except during component initialization.
+  line: 9
+  column: 3
+  suggestions: null
+- message: Do not call setContext except during component initialization.
+  line: 12
+  column: 23
+  suggestions: null
