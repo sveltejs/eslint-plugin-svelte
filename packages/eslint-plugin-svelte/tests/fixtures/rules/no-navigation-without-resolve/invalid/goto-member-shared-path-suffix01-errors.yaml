@@ -1,8 +1,10 @@
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/evil'). Pass the whole
+    path to `resolve()` instead.
   line: 8
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/evil'). Pass the whole
+    path to `resolve()` instead.
   line: 9
   column: 7
   suggestions: null

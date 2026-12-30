@@ -1,32 +1,40 @@
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/bar'). Pass the whole
+    path to `resolve()` instead.
   line: 9
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/../admin'). Pass the
+    whole path to `resolve()` instead.
   line: 10
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)bar'). Pass the whole
+    path to `resolve()` instead.
   line: 11
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/bar'). Pass the whole
+    path to `resolve()` instead.
   line: 12
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/evil'). Pass the whole
+    path to `resolve()` instead.
   line: 13
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/evil'). Pass the whole
+    path to `resolve()` instead.
   line: 14
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/bar'). Pass the whole
+    path to `resolve()` instead.
   line: 15
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Do not add a path after `resolve()` ('resolve(…)/bar?query=param').
+    Pass the whole path to `resolve()` instead.
   line: 16
   column: 7
   suggestions: null

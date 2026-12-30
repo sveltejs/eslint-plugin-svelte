@@ -1,20 +1,14 @@
-- message: Unexpected goto() call without resolve().
-  line: 7
-  column: 7
-  suggestions: null
-- message: Unexpected goto() call without resolve().
-  line: 8
-  column: 7
-  suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: "'/foo' does not include the base path. Use `resolve()` from `$app/paths`."
   line: 9
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: "'/foo' does not include the base path. Use `resolve()` from `$app/paths`."
   line: 10
   column: 7
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: "'/foo' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
   line: 13
   column: 4
   suggestions: null
