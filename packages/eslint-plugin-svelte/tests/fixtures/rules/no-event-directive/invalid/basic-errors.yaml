@@ -5,20 +5,15 @@
     - desc: Use the event attribute `onkeydown`. It can run in a different order than
         `on:keydown`.
       messageId: useAttribute
-      output: >
+      output: |
         <script>
         	let count = 0;
         	const handler = () => {};
         </script>
 
-
         <svelte:window onkeydown={handler} />
-
-        <button on:click={() => count++}
-        on:my-event="{handler}">{count}</button>
-
+        <button on:click={() => count++} on:scroll="{handler}">{count}</button>
         <button on:click|capture={handler} on:click={handler}>b</button>
-
         <svelte:element this="div" on:gotpointercapture={handler} />
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 7
@@ -34,10 +29,10 @@
         </script>
 
         <svelte:window on:keydown={handler} />
-        <button onclick={() => count++} onmy-event={handler}>{count}</button>
+        <button onclick={() => count++} onscroll={handler}>{count}</button>
         <button onclickcapture={handler} onclick={handler}>b</button>
         <svelte:element this="div" ongotpointercapture={handler} />
-- message: "`on:my-event` is deprecated. Use the event attribute `onmy-event` instead."
+- message: "`on:scroll` is deprecated. Use the event attribute `onscroll` instead."
   line: 7
   column: 34
   suggestions:
@@ -51,7 +46,7 @@
         </script>
 
         <svelte:window on:keydown={handler} />
-        <button onclick={() => count++} onmy-event={handler}>{count}</button>
+        <button onclick={() => count++} onscroll={handler}>{count}</button>
         <button onclickcapture={handler} onclick={handler}>b</button>
         <svelte:element this="div" ongotpointercapture={handler} />
 - message: "`on:click|capture` is deprecated. Use the event attribute
@@ -69,7 +64,7 @@
         </script>
 
         <svelte:window on:keydown={handler} />
-        <button onclick={() => count++} onmy-event={handler}>{count}</button>
+        <button onclick={() => count++} onscroll={handler}>{count}</button>
         <button onclickcapture={handler} onclick={handler}>b</button>
         <svelte:element this="div" ongotpointercapture={handler} />
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
@@ -86,7 +81,7 @@
         </script>
 
         <svelte:window on:keydown={handler} />
-        <button onclick={() => count++} onmy-event={handler}>{count}</button>
+        <button onclick={() => count++} onscroll={handler}>{count}</button>
         <button onclickcapture={handler} onclick={handler}>b</button>
         <svelte:element this="div" ongotpointercapture={handler} />
 - message: "`on:gotpointercapture` is deprecated. Use the event attribute
@@ -104,6 +99,6 @@
         </script>
 
         <svelte:window on:keydown={handler} />
-        <button onclick={() => count++} onmy-event={handler}>{count}</button>
+        <button onclick={() => count++} onscroll={handler}>{count}</button>
         <button onclickcapture={handler} onclick={handler}>b</button>
         <svelte:element this="div" ongotpointercapture={handler} />

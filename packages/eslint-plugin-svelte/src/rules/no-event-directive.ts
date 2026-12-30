@@ -63,6 +63,36 @@ const BINDING_EVENTS = new Map([
 /** Svelte rejects these characters in attribute names, and warns about `:`. */
 const ILLEGAL_ATTRIBUTE_CHARACTER = /[!#$%&()*+:;?@[\]^{|}~]/u;
 
+/** The event attributes that only `<svelte:window>` has. */
+const WINDOW_EVENT_NAMES = [
+	'onafterprint',
+	'onbeforeinstallprompt',
+	'onbeforeprint',
+	'onbeforeunload',
+	'ondevicelight',
+	'ondevicemotion',
+	'ondeviceorientation',
+	'ondeviceorientationabsolute',
+	'ondeviceproximity',
+	'onhashchange',
+	'onlanguagechange',
+	'onoffline',
+	'ononline',
+	'onorientationchange',
+	'onpagehide',
+	'onpageshow',
+	'onpaint',
+	'onpopstate',
+	'onrejectionhandled',
+	'onstorage',
+	'onunhandledrejection',
+	'onunload',
+	'onuserproximity'
+];
+
+/** The messages that only recommend `on` from `svelte/events`. It has a `once` option. */
+const LISTENER_MESSAGES = ['capture', 'listener', 'forwardListener'];
+
 const COMPONENT_LIKE_ELEMENTS = ['svelte:component', 'svelte:self'];
 
 export default createRule('no-event-directive', {
@@ -78,17 +108,21 @@ export default createRule('no-event-directive', {
 			element:
 				'`on:{{name}}` is deprecated. Use the event attribute `{{attribute}}` instead.{{note}}',
 			touch:
-				'`on:{{name}}` is deprecated. The event attribute `{{attribute}}` adds a passive listener, in which `preventDefault()` does nothing. If the handler needs it, use `on` from `svelte/events` with `{ passive: false }`. Otherwise use `{{attribute}}`.{{note}}',
+				'`on:{{name}}` is deprecated. The event attribute `{{attribute}}` adds a passive listener, in which `preventDefault()` does nothing. If the handler needs it, use `on` from `svelte/events` with `{{options}}`. Otherwise use `{{attribute}}`.{{note}}',
 			customElement:
 				'`on:{{name}}` is deprecated. The event attribute `{{attribute}}` does not receive events that do not bubble, which are common on custom elements. Use `on` from `svelte/events` for them. Otherwise use `{{attribute}}`.{{note}}',
+			disabled:
+				'`on:{{name}}` is deprecated. While the element is disabled, the event attribute `{{attribute}}` does not receive events from its child elements. If the handler needs them, use `on` from `svelte/events`. Otherwise use `{{attribute}}`.{{note}}',
+			customEvent:
+				'`on:{{name}}` is deprecated. Use the event attribute `{{attribute}}` instead. The types of Svelte do not have it, so if an action or your own types declare `on:{{name}}`, also declare `{{attribute}}` there.{{note}}',
 			capture:
-				'`on:{{name}}` is deprecated. The types of Svelte do not have the event attribute `{{attribute}}`, so use `on` from `svelte/events` with `{ capture: true }` instead.{{note}}',
+				'`on:{{name}}` is deprecated. The types of Svelte do not have the event attribute `{{attribute}}`, so use `on` from `svelte/events` with `{{options}}` instead.{{note}}',
 			listener:
-				'`on:{{name}}` is deprecated and has no equivalent event attribute. Use `on` from `svelte/events` instead.{{note}}',
+				'`on:{{name}}` is deprecated and has no equivalent event attribute. Use `on` from `svelte/events`{{withOptions}} instead.{{note}}',
 			forward:
 				'Forwarding events with `on:{{name}}` is deprecated. Accept a callback prop such as `{{attribute}}` and pass it on instead.{{note}}',
 			forwardListener:
-				'Forwarding events with `on:{{name}}` is deprecated. Accept a callback prop and listen to the event with `on` from `svelte/events` instead.{{note}}',
+				'Forwarding events with `on:{{name}}` is deprecated. Accept a callback prop and listen to the event with `on` from `svelte/events`{{withOptions}} instead.{{note}}',
 			component:
 				'Listening to component events with `on:{{name}}` is deprecated. Use a callback prop instead.{{note}}',
 			useAttribute:
@@ -118,10 +152,13 @@ export default createRule('no-event-directive', {
 
 				for (const node of directives) {
 					const messageId = getMessageId(node);
+					const options = getListenerOptions(node, messageId);
 					const data = {
 						name: [node.key.name.name, ...node.key.modifiers].join('|'),
 						attribute: getAttributeName(node),
-						note: getModifierNote(node)
+						note: getModifierNote(node, messageId),
+						options,
+						withOptions: options && ` with \`${options}\``
 					};
 
 					const suggest: SuggestionReportDescriptor[] = [];
@@ -156,7 +193,7 @@ function getMessageId(node: AST.SvelteEventHandlerDirective) {
 	}
 	if (!node.expression) {
 		return PASSIVE_EVENTS.includes(node.key.name.name) ||
-			!hasTypedAttribute(node) ||
+			(node.key.modifiers.includes('capture') && !hasTypedAttribute(node)) ||
 			mayMissEvents(node)
 			? 'forwardListener'
 			: 'forward';
@@ -165,16 +202,36 @@ function getMessageId(node: AST.SvelteEventHandlerDirective) {
 		return 'touch';
 	}
 	if (!hasTypedAttribute(node)) {
-		return 'capture';
+		return node.key.modifiers.includes('capture') ? 'capture' : 'customEvent';
 	}
-	return mayMissEvents(node) ? 'customElement' : 'element';
+	if (mayMissEvents(node)) {
+		return 'customElement';
+	}
+	return mayMissChildEvents(node) ? 'disabled' : 'element';
+}
+
+/** Gets the options for `on` from `svelte/events` that do the same as the directive. */
+function getListenerOptions(node: AST.SvelteEventHandlerDirective, messageId: string): string {
+	const { modifiers } = node.key;
+	const options: string[] = [];
+	if (modifiers.includes('passive')) {
+		options.push('passive: true');
+	} else if (modifiers.includes('nonpassive') || messageId === 'touch') {
+		options.push('passive: false');
+	}
+	if (modifiers.includes('capture')) {
+		options.push('capture: true');
+	}
+	if (modifiers.includes('once') && LISTENER_MESSAGES.includes(messageId)) {
+		options.push('once: true');
+	}
+	return options.length ? `{ ${options.join(', ')} }` : '';
 }
 
 /** Names the modifiers that the recommended replacement has no option for. */
-function getModifierNote(node: AST.SvelteEventHandlerDirective): string {
+function getModifierNote(node: AST.SvelteEventHandlerDirective, messageId: string): string {
 	const options = ['capture', 'passive', 'nonpassive'];
-	if (!hasEquivalentAttribute(node)) {
-		// `on` from `svelte/events` has this option, but event attributes do not.
+	if (LISTENER_MESSAGES.includes(messageId)) {
 		options.push('once');
 	}
 	const modifiers = node.key.modifiers.filter((modifier) => !options.includes(modifier));
@@ -218,13 +275,19 @@ function hasEquivalentAttribute(node: AST.SvelteEventHandlerDirective): boolean 
 
 /**
  * Checks whether the types of Svelte have the event attribute.
- * They have `onclickcapture`, but not `onmouseentercapture`. Custom elements accept any attribute.
+ * They have `onclickcapture`, but not `onmouseentercapture`. Actions and `svelteHTML` can declare
+ * custom events such as `on:ready` without `onready`. Custom elements accept any attribute.
  */
 function hasTypedAttribute(node: AST.SvelteEventHandlerDirective): boolean {
+	const element = node.parent.parent;
+	const attributeName = getAttributeName(node);
 	return (
-		!node.key.modifiers.includes('capture') ||
-		isCustomElement(node.parent.parent) ||
-		EVENT_NAMES.includes(getAttributeName(node))
+		isCustomElement(element) ||
+		EVENT_NAMES.includes(attributeName) ||
+		(element.type === 'SvelteElement' &&
+			element.name.type === 'SvelteName' &&
+			element.name.name === 'svelte:window' &&
+			WINDOW_EVENT_NAMES.includes(attributeName))
 	);
 }
 
@@ -255,6 +318,7 @@ function canConvert(context: RuleContext, node: AST.SvelteEventHandlerDirective)
 		isGlobalEventReference(context, node.expression, attributeName) ||
 		!hasTypedAttribute(node) ||
 		mayMissEvents(node) ||
+		mayMissChildEvents(node) ||
 		isBindingEvent(node) ||
 		(isSvelteElement(node.parent.parent) &&
 			(!isKnownHTMLTag(node.parent) || !isFunction(context, node.expression)))
@@ -350,11 +414,7 @@ function isFunctionExpression(node: TSESTree.Expression | null): boolean {
  */
 function mayMissEvents(node: AST.SvelteEventHandlerDirective): boolean {
 	const element = node.parent.parent;
-	if (
-		element.type !== 'SvelteElement' ||
-		node.key.modifiers.includes('capture') ||
-		!DELEGATED_EVENTS.includes(node.key.name.name)
-	) {
+	if (element.type !== 'SvelteElement' || !isDelegated(node)) {
 		return false;
 	}
 	return (
@@ -362,6 +422,33 @@ function mayMissEvents(node: AST.SvelteEventHandlerDirective): boolean {
 		isCustomElement(element) ||
 		(isSvelteElement(element) && !isKnownHTMLTag(node.parent))
 	);
+}
+
+/**
+ * Checks for delegated events on elements that may be disabled.
+ * Svelte skips the delegated handler of a disabled element if the event comes from a child element.
+ * It only looks at the element itself, so a disabled `<fieldset>` around it does not matter.
+ */
+function mayMissChildEvents(node: AST.SvelteEventHandlerDirective): boolean {
+	const element = node.parent.parent;
+	return (
+		isDelegated(node) &&
+		// These cannot have child elements.
+		!(
+			element.type === 'SvelteElement' &&
+			element.kind === 'html' &&
+			['input', 'textarea'].includes(element.name.name)
+		) &&
+		node.parent.attributes.some(
+			(attr) =>
+				(attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
+				attr.key.name.toLowerCase() === 'disabled'
+		)
+	);
+}
+
+function isDelegated(node: AST.SvelteEventHandlerDirective): boolean {
+	return !node.key.modifiers.includes('capture') && DELEGATED_EVENTS.includes(node.key.name.name);
 }
 
 /**

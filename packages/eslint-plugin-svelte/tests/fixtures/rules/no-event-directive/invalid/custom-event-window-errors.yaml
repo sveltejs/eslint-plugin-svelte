@@ -1,0 +1,19 @@
+- message: "`on:my-event` is deprecated. Use the event attribute `onmy-event`
+    instead. The types of Svelte do not have it, so if an action or your own
+    types declare `on:my-event`, also declare `onmy-event` there."
+  line: 5
+  column: 16
+  suggestions: null
+- message: "`on:popstate` is deprecated. Use the event attribute `onpopstate` instead."
+  line: 5
+  column: 38
+  suggestions:
+    - desc: Use the event attribute `onpopstate`. It can run in a different order than
+        `on:popstate`.
+      messageId: useAttribute
+      output: |
+        <script>
+        	const handler = () => {};
+        </script>
+
+        <svelte:window on:my-event={handler} onpopstate={handler} />

@@ -1,0 +1,10 @@
+- message: "`on:ready` is deprecated. Use the event attribute `onready` instead.
+    The types of Svelte do not have it, so if an action or your own types
+    declare `on:ready`, also declare `onready` there."
+  line: 8
+  column: 17
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 9
+  column: 9
+  suggestions: null

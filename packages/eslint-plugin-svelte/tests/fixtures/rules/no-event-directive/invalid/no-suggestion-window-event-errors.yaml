@@ -1,0 +1,6 @@
+- message: "`on:popstate` is deprecated. Use the event attribute `onpopstate`
+    instead. The types of Svelte do not have it, so if an action or your own
+    types declare `on:popstate`, also declare `onpopstate` there."
+  line: 5
+  column: 6
+  suggestions: null

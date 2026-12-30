@@ -1,0 +1,11 @@
+- message: "`on:pointerover` is deprecated. While the element is disabled, the
+    event attribute `onpointerover` does not receive events from its child
+    elements. If the handler needs them, use `on` from `svelte/events`.
+    Otherwise use `onpointerover`."
+  line: 5
+  column: 18
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 6
+  column: 9
+  suggestions: null

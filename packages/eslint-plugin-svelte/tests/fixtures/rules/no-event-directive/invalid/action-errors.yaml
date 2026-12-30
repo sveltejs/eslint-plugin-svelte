@@ -1,0 +1,46 @@
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 6
+  column: 17
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	const action = () => {};
+        	const handler = () => {};
+        </script>
+
+        <div use:action onclick={handler} onintrostart={handler}></div>
+        <color-picker use:action onready={handler}></color-picker>
+- message: "`on:introstart` is deprecated. Use the event attribute `onintrostart`
+    instead."
+  line: 6
+  column: 36
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	const action = () => {};
+        	const handler = () => {};
+        </script>
+
+        <div use:action onclick={handler} onintrostart={handler}></div>
+        <color-picker use:action onready={handler}></color-picker>
+- message: "`on:ready` is deprecated. Use the event attribute `onready` instead."
+  line: 7
+  column: 26
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	const action = () => {};
+        	const handler = () => {};
+        </script>
+
+        <div use:action onclick={handler} onintrostart={handler}></div>
+        <color-picker use:action onready={handler}></color-picker>

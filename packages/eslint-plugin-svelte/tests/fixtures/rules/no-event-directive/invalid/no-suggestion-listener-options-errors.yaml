@@ -1,0 +1,48 @@
+- message: "`on:touchmove|capture|preventDefault` is deprecated. The event
+    attribute `ontouchmovecapture` adds a passive listener, in which
+    `preventDefault()` does nothing. If the handler needs it, use `on` from
+    `svelte/events` with `{ passive: false, capture: true }`. Otherwise use
+    `ontouchmovecapture`. The handler has to do what these modifiers do:
+    `preventDefault`."
+  line: 5
+  column: 6
+  suggestions: null
+- message: "`on:touchstart|capture|once` is deprecated. The event attribute
+    `ontouchstartcapture` adds a passive listener, in which `preventDefault()`
+    does nothing. If the handler needs it, use `on` from `svelte/events` with `{
+    passive: false, capture: true }`. Otherwise use `ontouchstartcapture`. The
+    handler has to do what these modifiers do: `once`."
+  line: 6
+  column: 6
+  suggestions: null
+- message: "`on:touchmove|nonpassive|capture` is deprecated and has no equivalent
+    event attribute. Use `on` from `svelte/events` with `{ passive: false,
+    capture: true }` instead."
+  line: 7
+  column: 6
+  suggestions: null
+- message: "`on:click|passive|capture|once|self` is deprecated and has no
+    equivalent event attribute. Use `on` from `svelte/events` with `{ passive:
+    true, capture: true, once: true }` instead. The handler has to do what these
+    modifiers do: `self`."
+  line: 8
+  column: 6
+  suggestions: null
+- message: "`on:mouseenter|capture|once` is deprecated. The types of Svelte do not
+    have the event attribute `onmouseentercapture`, so use `on` from
+    `svelte/events` with `{ capture: true, once: true }` instead."
+  line: 9
+  column: 6
+  suggestions: null
+- message: "Forwarding events with `on:click|passive|capture` is deprecated.
+    Accept a callback prop and listen to the event with `on` from
+    `svelte/events` with `{ passive: true, capture: true }` instead."
+  line: 10
+  column: 6
+  suggestions: null
+- message: "Forwarding events with `on:touchmove|capture` is deprecated. Accept a
+    callback prop and listen to the event with `on` from `svelte/events` with `{
+    capture: true }` instead."
+  line: 11
+  column: 6
+  suggestions: null

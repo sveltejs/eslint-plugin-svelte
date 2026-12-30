@@ -19,8 +19,8 @@
   column: 6
   suggestions: null
 - message: "`on:click|passive|once|self` is deprecated and has no equivalent event
-    attribute. Use `on` from `svelte/events` instead. The handler has to do what
-    these modifiers do: `self`."
+    attribute. Use `on` from `svelte/events` with `{ passive: true, once: true
+    }` instead. The handler has to do what these modifiers do: `self`."
   line: 8
   column: 6
   suggestions: null
