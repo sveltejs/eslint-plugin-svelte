@@ -4,6 +4,7 @@ import { createRule } from '../utils/index.js';
 import type {
 	SvelteStyleDeclaration,
 	SvelteStyleInline,
+	SvelteStyleInterpolation,
 	SvelteStyleRoot
 } from '../utils/css-utils/index.js';
 import { parseStyleAttributeValue } from '../utils/css-utils/index.js';
@@ -21,19 +22,15 @@ function normalizePropName(name: string): string {
 	return name.startsWith('--') ? name : name.toLowerCase();
 }
 
-/** Collect the property names that the given style attribute sets */
-function getPropNames(root: SvelteStyleRoot<AST.SvelteMustacheTagText>): string[] {
+/** Collect the property names that the given style sets, also in nested inline styles */
+function getPropNames<E extends SvelteStyleInterpolation>(root: SvelteStyleRoot<E>): string[] {
 	const names: string[] = [];
 	for (const node of root.nodes) {
 		if (node.type === 'decl') {
 			names.push(normalizePropName(node.prop.name));
 		} else if (node.type === 'inline') {
 			for (const inlineRoot of node.getAllInlineStyles().values()) {
-				for (const inlineNode of inlineRoot.nodes) {
-					if (inlineNode.type === 'decl') {
-						names.push(normalizePropName(inlineNode.prop.name));
-					}
-				}
+				names.push(...getPropNames(inlineRoot));
 			}
 		}
 	}
@@ -113,10 +110,10 @@ export default createRule('prefer-style-directive', {
 					const value = decl.value.value;
 					let valueWithoutInterpolations = value;
 					for (const interpolation of decl.value.interpolations) {
-						valueWithoutInterpolations = valueWithoutInterpolations.replace(
-							sourceCode.getText(interpolation),
-							''
-						);
+						const text = sourceCode.getText(interpolation);
+						// The interpolation is in a comment, so the fix would remove it.
+						if (!valueWithoutInterpolations.includes(text)) return;
+						valueWithoutInterpolations = valueWithoutInterpolations.replace(text, '');
 					}
 					// The directive value is quoted with `"`.
 					if (valueWithoutInterpolations.includes('"')) return;
