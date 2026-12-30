@@ -1,10 +1,19 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { Definition, Variable } from '@typescript-eslint/scope-manager';
 import type { TSESTree } from '@typescript-eslint/types';
+import semver from 'semver';
+import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import { createRule } from '../utils/index.js';
 import { findVariable } from '../utils/ast-utils.js';
 import { getSvelteCompileWarnings } from '../shared/svelte-compile-warns/index.js';
 import type { RuleContext } from '../types.js';
+
+/**
+ * Before Svelte 5.48.3, `<X>` throws on the server if `X` is nullish, unlike `<svelte:component>`.
+ */
+const supportsNullishComponent = semver.satisfies(SVELTE_VERSION, '>=5.48.3', {
+	includePrerelease: true
+});
 
 export default createRule('no-svelte-component', {
 	meta: {
@@ -40,10 +49,9 @@ export default createRule('no-svelte-component', {
 							return;
 						}
 						const name = getDynamicTagName(context, thisDirective.expression);
-						const range = getRemovalRange(context, node, thisDirective);
+						const range = name && getRemovalRange(context, node, thisDirective, name);
 						if (
-							name == null ||
-							range == null ||
+							!range ||
 							// Outside runes mode `<X>` does not re-render when `X` changes.
 							getSvelteCompileWarnings(context).runes !== true
 						) {
@@ -68,11 +76,11 @@ export default createRule('no-svelte-component', {
 function getRemovalRange(
 	context: RuleContext,
 	node: AST.SvelteElement,
-	directive: AST.SvelteSpecialDirective
+	directive: AST.SvelteSpecialDirective,
+	name: string
 ): [number, number] | null {
 	const { text } = context.sourceCode;
 	const [start, directiveEnd] = directive.range;
-	const { expression } = directive;
 	// The parser includes the `/` of `this={X}/>` in the directive.
 	const end = text[directiveEnd - 1] === '/' ? directiveEnd - 1 : directiveEnd;
 	const previousEnd = Math.max(
@@ -84,8 +92,8 @@ function getRemovalRange(
 	if (
 		previousEnd > start ||
 		text.slice(previousEnd, start).trim() ||
-		!/^this\s*=\s*["']?\{[\s(]*$/u.test(text.slice(start, expression.range[0])) ||
-		!/^[\s)]*\}["']?$/u.test(text.slice(expression.range[1], end))
+		// Only quotes, parentheses and spaces can be removed without losing anything.
+		text.slice(start, end).replace(/[\s"'()]/gu, '') !== `this={${name}}`
 	) {
 		return null;
 	}
@@ -109,8 +117,14 @@ function hasSnippetWithAttributeName(node: AST.SvelteElement): boolean {
 
 /** Get the tag name that Svelte renders dynamically for the given expression. */
 function getDynamicTagName(context: RuleContext, node: TSESTree.Expression): string | null {
+	if (node.type === 'Identifier' && isImportedComponent(context, node)) {
+		return /^[A-Z]/u.test(node.name) ? node.name : null;
+	}
+	if (!supportsNullishComponent) {
+		return null;
+	}
 	if (node.type === 'Identifier') {
-		return /^[A-Z]/u.test(node.name) && isDynamicOrComponent(context, node) ? node.name : null;
+		return /^[A-Z]/u.test(node.name) && isDynamic(context, node) ? node.name : null;
 	}
 	return getMemberName(context, node);
 }
@@ -143,11 +157,11 @@ function isDeclared(context: RuleContext, node: TSESTree.Identifier): boolean {
 
 /** Gets the variable that both the expression and the tag name refer to. */
 function getVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
-	const variable = context.sourceCode.scopeManager.scopes
-		.flatMap((scope) => scope.references)
-		.find((reference) => (reference.identifier as TSESTree.Node) === node)?.resolved;
+	const variable = findVariable(context, node);
 	// `let:X` or `{@const X}` inside the component may shadow the variable.
-	return variable && variable === findVariable(context, node) ? variable : null;
+	return variable?.references.some((reference) => (reference.identifier as TSESTree.Node) === node)
+		? variable
+		: null;
 }
 
 /** Svelte removes types and ambient declarations, so they do not declare a variable for it. */
@@ -171,22 +185,25 @@ function isRuntimeDefinition(definition: Definition): boolean {
 	}
 }
 
+/** Checks for the default import of a `.svelte` file, which is always a component. */
+function isImportedComponent(context: RuleContext, node: TSESTree.Identifier): boolean {
+	const definition = getVariable(context, node)?.defs.find(isRuntimeDefinition);
+	return (
+		definition?.type === 'ImportBinding' &&
+		definition.node.type === 'ImportDefaultSpecifier' &&
+		definition.parent.type === 'ImportDeclaration' &&
+		definition.parent.source.value.endsWith('.svelte')
+	);
+}
+
 /**
- * Checks whether `<X>` behaves like `<svelte:component this={X}>`.
- * Svelte does not treat plain variables and imports as dynamic, so `<X>` throws if they are nullish.
+ * Checks whether Svelte treats `<X>` as dynamic, like `<svelte:component this={X}>`.
+ * It does not do so for plain variables and imports, so `<X>` throws if they are nullish.
  */
-function isDynamicOrComponent(context: RuleContext, node: TSESTree.Identifier): boolean {
+function isDynamic(context: RuleContext, node: TSESTree.Identifier): boolean {
 	const definition = getVariable(context, node)?.defs.find(isRuntimeDefinition);
 	if (!definition) {
 		return false;
-	}
-	if (definition.type === 'ImportBinding') {
-		// The default export of a `.svelte` file is always a component.
-		return (
-			definition.node.type === 'ImportDefaultSpecifier' &&
-			definition.parent.type === 'ImportDeclaration' &&
-			definition.parent.source.value.endsWith('.svelte')
-		);
 	}
 	if (definition.type !== 'Variable') {
 		return definition.type === 'Parameter';
@@ -195,13 +212,15 @@ function isDynamicOrComponent(context: RuleContext, node: TSESTree.Identifier): 
 	if ((declarator.parent as unknown as AST.SvelteConstTag | undefined)?.type === 'SvelteConstTag') {
 		return true;
 	}
-	return declarator.init?.type === 'CallExpression' && isReactiveRune(declarator.init.callee);
+	return (
+		declarator.init?.type === 'CallExpression' && isReactiveRune(context, declarator.init.callee)
+	);
 }
 
 /** Checks for the runes that declare a reactive variable. Others, such as `$state.snapshot`, do not. */
-function isReactiveRune(callee: TSESTree.Expression): boolean {
+function isReactiveRune(context: RuleContext, callee: TSESTree.Expression): boolean {
 	if (callee.type === 'Identifier') {
-		return ['$state', '$derived', '$props'].includes(callee.name);
+		return ['$state', '$derived', '$props'].includes(callee.name) && !isStore(context, callee.name);
 	}
 	return (
 		callee.type === 'MemberExpression' &&
@@ -209,6 +228,41 @@ function isReactiveRune(callee: TSESTree.Expression): boolean {
 		!callee.optional &&
 		callee.object.type === 'Identifier' &&
 		callee.property.type === 'Identifier' &&
-		['$state.raw', '$derived.by'].includes(`${callee.object.name}.${callee.property.name}`)
+		['$state.raw', '$derived.by'].includes(`${callee.object.name}.${callee.property.name}`) &&
+		!isStore(context, callee.object.name)
+	);
+}
+
+/**
+ * Checks whether the name of a rune reads a store instead, such as `$state` for `const state = writable()`.
+ * This follows how Svelte resolves these names.
+ */
+function isStore(context: RuleContext, runeName: string): boolean {
+	const definition = context.sourceCode.scopeManager.scopes
+		.filter((scope) => scope.type === 'module' || scope.type === 'global')
+		.flatMap((scope) => scope.set.get(runeName.slice(1))?.defs ?? [])
+		.find(isRuntimeDefinition);
+	if (!definition) {
+		return false;
+	}
+	if (definition.type === 'ImportBinding') {
+		// `import { derived } from 'svelte/store'` does not conflict with `$derived()`.
+		return !(
+			runeName === '$derived' &&
+			definition.parent.type === 'ImportDeclaration' &&
+			definition.parent.source.value === 'svelte/store'
+		);
+	}
+	const init = definition.type === 'Variable' ? definition.node.init : null;
+	if (init?.type !== 'CallExpression') {
+		return true;
+	}
+	const callee = init.callee.type === 'MemberExpression' ? init.callee.object : init.callee;
+	// `const state = $state()` is valid, but `let { state } = $props()` may be a store.
+	return !(
+		callee.type === 'Identifier' &&
+		(callee.name === '$state' ||
+			callee.name === '$derived' ||
+			(callee.name === '$props' && runeName === '$props'))
 	);
 }

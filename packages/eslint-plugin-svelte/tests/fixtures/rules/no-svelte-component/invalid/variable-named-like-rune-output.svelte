@@ -1,0 +1,11 @@
+<script>
+	import { derived } from 'svelte/store';
+	const props = $props();
+	let state = $state(null);
+	const View = $state(props.X);
+	const Derived = $derived(props.X);
+</script>
+
+<View />
+<Derived />
+<props.X />
