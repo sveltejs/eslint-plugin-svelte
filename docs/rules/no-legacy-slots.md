@@ -47,7 +47,8 @@ The auto-fix changes content with a `slot="name"` attribute into a snippet. This
 These are reported but not fixed:
 
 - `<slot>` and `$$slots`, because a component that renders snippets no longer accepts `slot="..."` content.
-- `let:` on the component itself, and `slot="default"`.
+- `let:` on the component itself, and `slot="default"`. Named slots of the same component are not fixed either.
+- Elements that have `{@const}` as a direct child, and named slots of a component that has one.
 - Slot names that cannot be used as a snippet name, or that are already used in the component.
 
 ## :wrench: Options

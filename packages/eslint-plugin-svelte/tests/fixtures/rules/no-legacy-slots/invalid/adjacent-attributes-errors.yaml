@@ -1,0 +1,10 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 6
+  column: 5
+  suggestions: null
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 7
+  column: 14
+  suggestions: null
