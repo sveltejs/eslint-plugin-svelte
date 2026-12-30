@@ -7,6 +7,7 @@ import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import {
 	findAttribute,
+	findVariable,
 	getScope,
 	getStaticAttributeValue,
 	getStringIfConstant
@@ -63,22 +64,30 @@ export default createRule('no-class-directive', {
 							attr.key.name !== 'class' &&
 							attr.key.name.toLowerCase() === 'class')
 				) ||
-				directives.some(hasComment) ||
-				// All conditions would wait for it, and it would run again when one of them changes.
-				directives.some(hasAwait)
+				directives.some(hasComment)
+			) {
+				return null;
+			}
+			const classAttribute = findAttribute(startTag, 'class');
+			const attributes = [...directives, ...(classAttribute ? [classAttribute] : [])];
+			if (
+				// All conditions would wait for it.
+				attributes.some(hasAwait) ||
+				// It would also run again when the other expressions change.
+				(attributes.some(hasCall) &&
+					directives.length + (classAttribute ? getExpressions(classAttribute).length : 0) > 1)
 			) {
 				return null;
 			}
 
 			const object = `{ ${directives.map(getPropertyText).join(', ')} }`;
-			const classAttribute = findAttribute(startTag, 'class');
 			if (!classAttribute) {
 				return {
 					messageId: 'useClassAttribute',
 					fix: (fixer) => replace(fixer, directives[0], object)
 				};
 			}
-			if (classAttribute.boolean || hasComment(classAttribute) || hasAwait(classAttribute)) {
+			if (classAttribute.boolean || hasComment(classAttribute)) {
 				return null;
 			}
 
@@ -155,6 +164,38 @@ export default createRule('no-class-directive', {
 			);
 		}
 
+		function hasCall(node: AST.SvelteAttribute | AST.SvelteClassDirective): boolean {
+			return getExpressions(node).some(containsCall);
+		}
+
+		function containsCall(node: TSESTree.Node): boolean {
+			return (
+				[
+					'CallExpression',
+					'NewExpression',
+					'TaggedTemplateExpression',
+					'ImportExpression'
+				].includes(node.type) || getChildren(node).some(containsCall)
+			);
+		}
+
+		function getChildren(node: TSESTree.Node): TSESTree.Node[] {
+			return (sourceCode.visitorKeys[node.type] ?? [])
+				.flatMap((key) => (node as never)[key] as TSESTree.Node | TSESTree.Node[] | null)
+				.filter((child) => child != null);
+		}
+
+		/** Get the initial value of the variable that the identifier refers to. */
+		function getInitialValue(node: TSESTree.Identifier): TSESTree.Expression | null {
+			const variable = findVariable(context, node);
+			const definition = variable?.defs[0];
+			return definition?.type === 'Variable' &&
+				definition.node.id.type === 'Identifier' &&
+				variable!.references.some((reference) => reference.identifier === node)
+				? definition.node.init
+				: null;
+		}
+
 		function getKnownText(node: TSESTree.Node): string | null {
 			if (node.type === 'TemplateElement') {
 				return node.value.cooked;
@@ -168,6 +209,14 @@ export default createRule('no-class-directive', {
 
 		/** Get the class names in the strings of the expression, e.g. `['btn rounded', extra]`. */
 		function getKnownClassNames(node: TSESTree.Node): string[] {
+			return collectKnownClassNames(node, new Set());
+		}
+
+		function collectKnownClassNames(node: TSESTree.Node, visited: Set<TSESTree.Node>): string[] {
+			if (visited.has(node)) {
+				return [];
+			}
+			visited.add(node);
 			const text = getKnownText(node);
 			if (text != null) {
 				return splitClassNames(text);
@@ -180,10 +229,13 @@ export default createRule('no-class-directive', {
 				node.type === 'Property' && !node.computed && node.key.type === 'Identifier'
 					? [node.key.name]
 					: [];
-			const children = (sourceCode.visitorKeys[node.type] ?? []).flatMap(
-				(key) => (node as never)[key] as TSESTree.Node | TSESTree.Node[] | null
-			);
-			return [...names, ...children.flatMap((child) => (child ? getKnownClassNames(child) : []))];
+			const initialValue = node.type === 'Identifier' ? getInitialValue(node) : null;
+			return [
+				...names,
+				...[...getChildren(node), ...(initialValue ? [initialValue] : [])].flatMap((child) =>
+					collectKnownClassNames(child, visited)
+				)
+			];
 		}
 
 		function getExpressions(

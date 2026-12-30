@@ -40,7 +40,7 @@ The rule gives a suggestion, not an auto-fix, because the `class` attribute diff
 - A `class:` directive also removes a class that comes from the `class` attribute when its condition is falsy. An object in `class` does not always do this. Check it if `class` has an expression.
 - A `class:` directive only adds and removes its own class. An object in `class` can replace the whole class list when it changes. Check it if other code adds classes to the element, for example with `classList`.
 
-The rule only reports, without a suggestion, if `class` already has the same class name, or if the element has spread attributes, an action, an attachment or `await` in its class.
+The rule only reports, without a suggestion, if `class` already has the same class name, or if the element has spread attributes, an action, an attachment or `await` in its class. The same applies if one of several class expressions has a function call, because the call would run again when another expression changes.
 
 This rule is the opposite of [svelte/prefer-class-directive](./prefer-class-directive.md). Do not enable both. The `all` config enables every rule, so turn one of them off if you use it:
 
