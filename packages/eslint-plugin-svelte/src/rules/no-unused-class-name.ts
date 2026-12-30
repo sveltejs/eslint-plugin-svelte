@@ -1,7 +1,6 @@
 import { createRule } from '../utils/index.js';
 import type { AST } from 'svelte-eslint-parser';
 import type { Root } from 'postcss';
-import type { Node as SelectorNode } from 'postcss-selector-parser';
 import { findClassesInAttribute } from '../utils/ast-utils.js';
 import type { SourceCode } from '../types.js';
 import { toRegExp } from '../utils/regexp.js';
@@ -99,21 +98,10 @@ function findClassesInPostCSSRoot(
 			// Stop the walk.
 			return false;
 		}
-		classes.push(...findClassesInSelector(selectorAST));
+		selectorAST.walkClasses((node) => {
+			classes.push(node.value);
+		});
 		return undefined;
 	});
 	return result === false ? null : classes;
-}
-
-/**
- * Extract all class names used in a PostCSS selector.
- */
-function findClassesInSelector(node: SelectorNode): string[] {
-	if (node.type === 'class') {
-		return [node.value];
-	}
-	if (node.type === 'pseudo' || node.type === 'root' || node.type === 'selector') {
-		return node.nodes.flatMap(findClassesInSelector);
-	}
-	return [];
 }
