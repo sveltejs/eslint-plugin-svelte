@@ -47,7 +47,8 @@ export default createRule('shorthand-attribute', {
 									const inner = sourceCode.text.slice(value.range[0] + 1, value.range[1] - 1);
 									if (inner.trim() !== node.key.name) {
 										// e.g. `a={(a)}` or `a={/* c */a}`. A shorthand can only hold a name.
-										if (sourceCode.getCommentsInside(value).length > 0) {
+										// The parser does not collect all comments next to parentheses, so check the text.
+										if (inner.replace(/^[\s(]+|[\s)]+$/gu, '') !== node.key.name) {
 											return;
 										}
 										yield fixer.replaceText(node, `{${node.key.name}}`);
