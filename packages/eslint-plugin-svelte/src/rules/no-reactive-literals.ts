@@ -10,6 +10,8 @@ import { findVariable, iterateIdentifiers } from '../utils/ast-utils.js';
 function hasDeclaredName(context: RuleContext, node: TSESTree.AssignmentExpression): boolean {
 	for (const id of iterateIdentifiers(node.left as TSESTree.DestructuringPattern)) {
 		const variable = findVariable(context, id);
+		// A type can have the same name as a variable.
+		if (variable?.isValueVariable === false) continue;
 		if (variable?.defs.some((def) => (def.type as string) !== 'ComputedVariable')) {
 			return true;
 		}
