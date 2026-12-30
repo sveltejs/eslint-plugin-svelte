@@ -229,16 +229,18 @@ export default createRule('prefer-class-directive', {
 		}
 
 		/**
-		 * Returns the class names that the parts of the attribute other than the given node can give.
-		 * Returns null if a part is unknown, because it can give any class.
+		 * Checks if the parts of the attribute other than the given node can give one of the class names.
+		 * Returns true if a part is unknown, because it can give any class.
 		 */
-		function getOtherClassNames(
+		function canOthersGiveClassNames(
 			attr: AST.SvelteAttribute,
-			node: AST.SvelteMustacheTagText
-		): Set<string> | null {
-			const classNames = new Set<string>();
-			let hasUnknown = false;
+			node: AST.SvelteMustacheTagText,
+			classNames: Set<string>
+		): boolean {
+			let result = false;
 			// The last names so far. The next part may continue them.
+			// Only the names that can become one of the class names are kept. Otherwise their number
+			// grows exponentially with adjacent parts, e.g. `{a && ' x'}{b && ' y'}{c && ' z'}`.
 			let lastNames = new Set(['']);
 			for (const valueNode of attr.value) {
 				if (valueNode === node) {
@@ -250,19 +252,26 @@ export default createRule('prefer-class-directive', {
 				}
 			}
 			addString(' ', lastNames);
-			return hasUnknown ? null : classNames;
+			return result;
 
 			/** Adds a string after the given names, and returns the new last names. */
 			function addString(str: string, names: Set<string>): Set<string> {
 				const [first, ...rest] = str.split(/\s+/u);
 				const continued = [...names].map((name) => name + first);
 				if (!rest.length) {
-					return new Set(continued);
+					return keepPrefixes(continued);
 				}
-				for (const name of [...continued, ...rest.slice(0, -1)]) {
-					classNames.add(name);
+				if ([...continued, ...rest.slice(0, -1)].some((name) => classNames.has(name))) {
+					result = true;
 				}
-				return new Set([rest[rest.length - 1]]);
+				return keepPrefixes([rest[rest.length - 1]]);
+			}
+
+			/** Keeps the names that are the start of one of the class names. */
+			function keepPrefixes(names: string[]): Set<string> {
+				return new Set(
+					names.filter((name) => [...classNames].some((className) => className.startsWith(name)))
+				);
 			}
 
 			/** Adds one of the strings after the given names, and returns the new last names. */
@@ -293,14 +302,14 @@ export default createRule('prefer-class-directive', {
 					return new Set([...addExpression(expr.left, names), ...addExpression(expr.right, names)]);
 				}
 				if (expr.type === 'TemplateLiteral') {
-					let result = names;
+					let last = names;
 					for (const [index, quasi] of expr.quasis.entries()) {
-						result = addString(quasi.value.cooked, result);
+						last = addString(quasi.value.cooked, last);
 						if (expr.expressions[index]) {
-							result = addExpression(expr.expressions[index], result);
+							last = addExpression(expr.expressions[index], last);
 						}
 					}
-					return result;
+					return last;
 				}
 				if (
 					expr.type === 'BinaryExpression' &&
@@ -309,7 +318,7 @@ export default createRule('prefer-class-directive', {
 				) {
 					return addExpression(expr.right, addExpression(expr.left, names));
 				}
-				hasUnknown = true;
+				result = true;
 				return names;
 			}
 		}
@@ -355,11 +364,7 @@ export default createRule('prefer-class-directive', {
 						// The spread may have its own `class`, which replaces the attribute but not the directives.
 						return;
 					}
-					const otherClassNames = getOtherClassNames(attr, node);
-					if (
-						otherClassNames === null ||
-						[...classNames].some((className) => otherClassNames.has(className))
-					) {
+					if (canOthersGiveClassNames(attr, node, classNames)) {
 						// Svelte removes the class when the directive is falsy, even if another part gives it.
 						return;
 					}
