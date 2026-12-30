@@ -38,7 +38,7 @@ The auto-fix makes the component name from the file name and adds the import. It
 
 - The name is already used in the file.
 - The element has a spread attribute, and the component uses `$$props` or `$$restProps`. TypeScript would report the required props as missing.
-- The element forwards an event, such as `on:select` without a value. The type of the component would depend on itself.
+- The element forwards an event, such as `on:select` without a value, or a slot with `let:` and `<slot>`. The type of the component would depend on itself.
 - The file has a `svelte-ignore svelte_self_deprecated` comment. Remove the comment first.
 
 ## :wrench: Options

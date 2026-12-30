@@ -50,6 +50,8 @@ export default createRule('no-svelte-self', {
 									attribute.kind === 'EventHandler' &&
 									!attribute.expression
 							) ||
+							(/\slet:/u.test(context.sourceCode.getText(node)) &&
+								/<slot[\s/>]/u.test(context.sourceCode.getText(node))) ||
 							// The types of `$$props` and `$$restProps` do not have the required props of the component.
 							(usesLegacyProps &&
 								node.startTag.attributes.some(
