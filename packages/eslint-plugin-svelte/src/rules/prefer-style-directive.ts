@@ -6,7 +6,7 @@ import type {
 	SvelteStyleInline,
 	SvelteStyleRoot
 } from '../utils/css-utils/index.js';
-import { parseStyleAttributeValue, SHORTHAND_PROPERTIES } from '../utils/css-utils/index.js';
+import { areIndependentProperties, parseStyleAttributeValue } from '../utils/css-utils/index.js';
 import { isHTMLElementLike } from '../utils/ast-utils.js';
 
 /** Checks wether the given node is string literal or not  */
@@ -28,21 +28,6 @@ type StyleProperty = {
 	/** The new style directive. It is null if the element already has a directive for the property. */
 	directive: string | null;
 };
-
-/** Checks whether the given property is the other one, or a shorthand of the other one */
-function includesProperty(name: string, other: string): boolean {
-	return name === other || Boolean(SHORTHAND_PROPERTIES.get(name)?.includes(other));
-}
-
-/** Checks whether the given properties set the same value, e.g. `margin` and `margin-top` */
-function isOverlappingProperty(a: string, b: string): boolean {
-	return (
-		includesProperty(a, b) ||
-		includesProperty(b, a) ||
-		// e.g. `border-top` and `border-width`
-		Boolean(SHORTHAND_PROPERTIES.get(a)?.some((name) => includesProperty(b, name)))
-	);
-}
 
 export default createRule('prefer-style-directive', {
 	meta: {
@@ -103,7 +88,7 @@ export default createRule('prefer-style-directive', {
 						return null;
 					}
 					if (
-						isOverlappingProperty(property.name, later.name) &&
+						!areIndependentProperties(property.name, later.name) &&
 						// If a value is dynamic, an update can set one property without the other.
 						(property.name === later.name ||
 							property.dynamic ||

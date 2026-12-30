@@ -1,0 +1,60 @@
+- message: Can use style directives instead.
+  line: 9
+  column: 22
+  suggestions: null
+- message: Can use style directives instead.
+  line: 10
+  column: 38
+  suggestions: null
+- message: Can use style directives instead.
+  line: 11
+  column: 38
+  suggestions: null
+- message: Can use style directives instead.
+  line: 12
+  column: 14
+  suggestions: null
+- message: Can use style directives instead.
+  line: 12
+  column: 38
+  suggestions: null
+- message: Can use style directives instead.
+  line: 14
+  column: 48
+  suggestions: null
+- message: Can use style directives instead.
+  line: 15
+  column: 44
+  suggestions: null
+- message: Can use style directives instead.
+  line: 16
+  column: 49
+  suggestions: null
+- message: Can use style directives instead.
+  line: 17
+  column: 45
+  suggestions: null
+- message: Can use style directives instead.
+  line: 19
+  column: 48
+  suggestions: null
+- message: Can use style directives instead.
+  line: 20
+  column: 44
+  suggestions: null
+- message: Can use style directives instead.
+  line: 22
+  column: 31
+  suggestions: null
+- message: Can use style directives instead.
+  line: 23
+  column: 31
+  suggestions: null
+- message: Can use style directives instead.
+  line: 24
+  column: 31
+  suggestions: null
+- message: Can use style directives instead.
+  line: 26
+  column: 29
+  suggestions: null
