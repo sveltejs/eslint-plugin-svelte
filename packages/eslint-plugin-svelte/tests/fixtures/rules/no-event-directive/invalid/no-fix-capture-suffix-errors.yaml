@@ -1,5 +1,5 @@
-- message: "`on:mycapture` is deprecated. Use the event attribute `onmycapture`
-    instead."
+- message: "`on:mycapture` is deprecated and has no equivalent event attribute.
+    Use `on` from `svelte/events` instead."
   line: 5
   column: 6
   suggestions: null

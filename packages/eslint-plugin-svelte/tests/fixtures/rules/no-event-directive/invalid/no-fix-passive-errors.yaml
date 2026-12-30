@@ -1,0 +1,15 @@
+- message: "`on:click|passive` is deprecated and has no equivalent event
+    attribute. Use `on` from `svelte/events` instead."
+  line: 5
+  column: 6
+  suggestions: null
+- message: "`on:touchstart|nonpassive` is deprecated and has no equivalent event
+    attribute. Use `on` from `svelte/events` instead."
+  line: 6
+  column: 6
+  suggestions: null
+- message: "`on:touchmove|preventDefault` is deprecated and has no equivalent
+    event attribute. Use `on` from `svelte/events` instead."
+  line: 7
+  column: 6
+  suggestions: null

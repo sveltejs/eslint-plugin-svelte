@@ -45,7 +45,9 @@ These are reported but not fixed:
 - Forwarded events (`on:click` without a value).
 - Modifiers other than `capture`.
 - `touchstart` and `touchmove`, because their event attributes use passive listeners.
+- Event names that have no equivalent event attribute, such as `on:mycapture` or `on:htmx:afterSwap`. Use [`on`](https://svelte.dev/docs/svelte/svelte-events#on) from `svelte/events` for these and for the `passive` and `nonpassive` modifiers.
 - Elements with spread attributes, or with more than one handler for the same event.
+- All elements in the file, if an ESLint comment disables this rule for a directive on one of them.
 
 ## :wrench: Options
 
