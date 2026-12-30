@@ -23,9 +23,9 @@
 >
 	5
 </div>
-<!-- The value can have other declarations: no fix -->
-<div style="padding: 4px; color: red{extra}; padding-left: 2px">6</div>
-<div style="width: 10px{extra}">7</div>
-<div style="width: calc(1px + 2px){extra}">8</div>
-<!-- A part of a value: fix -->
-<div style="width: 1{w}; height: calc({w} + 1px); transform: translateX({w}) scale(1)">9</div>
+<!-- Svelte evaluates the attribute before the directives: no fix if both are dynamic -->
+<div style:background={palette('fill')} style={palette('label') ? 'color: red' : ''}>6</div>
+<div style:background={w} style="color: {w}">7</div>
+<div style:background="red" style="color: {w}">8</div>
+<div style:background={w} style="color: red">9</div>
+<div style="color: {w}" style:background={w}>10</div>

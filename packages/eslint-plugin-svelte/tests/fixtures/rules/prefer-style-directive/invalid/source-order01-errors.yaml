@@ -100,33 +100,21 @@
   suggestions: null
 - message: Can use style directives instead.
   line: 27
-  column: 13
-  suggestions: null
-- message: Can use style directives instead.
-  line: 27
-  column: 27
-  suggestions: null
-- message: Can use style directives instead.
-  line: 27
-  column: 46
+  column: 48
   suggestions: null
 - message: Can use style directives instead.
   line: 28
-  column: 13
+  column: 34
   suggestions: null
 - message: Can use style directives instead.
   line: 29
-  column: 13
+  column: 36
+  suggestions: null
+- message: Can use style directives instead.
+  line: 30
+  column: 34
   suggestions: null
 - message: Can use style directives instead.
   line: 31
   column: 13
-  suggestions: null
-- message: Can use style directives instead.
-  line: 31
-  column: 26
-  suggestions: null
-- message: Can use style directives instead.
-  line: 31
-  column: 51
   suggestions: null

@@ -1,48 +1,8 @@
 - message: It cannot be optimized because too complex.
+  line: 5
+  column: 13
+  suggestions: null
+- message: It cannot be optimized because too complex.
   line: 6
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 7
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 8
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 9
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 10
-  column: 25
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 11
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 13
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 14
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 15
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 17
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 18
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because contains comments.
-  line: 20
-  column: 30
+  column: 33
   suggestions: null

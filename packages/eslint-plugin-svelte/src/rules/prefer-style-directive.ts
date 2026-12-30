@@ -1,7 +1,5 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
-import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
-import semver from 'semver';
 import { createRule } from '../utils/index.js';
 import type {
 	SvelteStyleDeclaration,
@@ -10,18 +8,6 @@ import type {
 } from '../utils/css-utils/index.js';
 import { parseStyleAttributeValue, SHORTHAND_PROPERTIES } from '../utils/css-utils/index.js';
 import { isHTMLElementLike } from '../utils/ast-utils.js';
-
-/** Older versions write `null !important` on the server when the value of the directive is `null`. */
-const canUseNullWithImportant = semver.satisfies(SVELTE_VERSION, '>=5.22.5');
-
-/**
- * Attributes that make Svelte render the element on the server like an element with a spread.
- * It loses `|important` there. An `<option>` is always rendered this way.
- */
-const SPREAD_LIKE_ATTRIBUTES = new Map([
-	['select', ['value', 'defaultvalue']],
-	['input', ['defaultvalue', 'defaultchecked']]
-]);
 
 /** Checks wether the given node is string literal or not  */
 function isStringLiteral(node: TSESTree.Expression): node is TSESTree.StringLiteral {
@@ -39,7 +25,6 @@ type StyleProperty = {
 	name: string;
 	/** Whether the value can change */
 	dynamic: boolean;
-	important: boolean;
 	/** The new style directive. It is null if the element already has a directive for the property. */
 	directive: string | null;
 };
@@ -91,7 +76,7 @@ export default createRule('prefer-style-directive', {
 			for (const attr of attrNode.parent.attributes) {
 				if (attr === attrNode) {
 					for (const node of root.nodes) {
-						const property = getProperty(attrNode, node);
+						const property = getProperty(node);
 						if (!property) return null;
 						properties.push(property);
 					}
@@ -99,7 +84,6 @@ export default createRule('prefer-style-directive', {
 					properties.push({
 						name: normalizePropName(attr.key.name.name),
 						dynamic: attr.shorthand || attr.value.some((value) => value.type !== 'SvelteLiteral'),
-						important: attr.key.modifiers.includes('important'),
 						directive: null
 					});
 				} else if (attr.type === 'SvelteSpreadAttribute') {
@@ -109,8 +93,13 @@ export default createRule('prefer-style-directive', {
 			}
 			for (const [index, property] of properties.entries()) {
 				for (const later of properties.slice(index + 1)) {
-					if (property.important && !later.important && later.dynamic) {
-						// Svelte evaluates the values with `|important` last.
+					if (
+						property.directive === null &&
+						later.directive !== null &&
+						property.dynamic &&
+						later.dynamic
+					) {
+						// Svelte evaluates the attribute before the directives, but the fix would change the order.
 						return null;
 					}
 					if (
@@ -169,11 +158,12 @@ export default createRule('prefer-style-directive', {
 
 		/** Get the property that the given node sets. Returns null if it can't become a directive. */
 		function getProperty(
-			attrNode: AST.SvelteAttribute,
 			node: SvelteStyleRoot<AST.SvelteMustacheTagText>['nodes'][number]
 		): StyleProperty | null {
 			const conditional = node.type === 'inline' ? parseConditionalStyle(node) : null;
 			const decl = node.type === 'inline' ? conditional?.decl : node;
+			const dynamic =
+				node.type === 'inline' || (node.type === 'decl' && node.value.interpolations.length > 0);
 			if (
 				// The style is parsed from the source text, so it is wrong if there are escapes, e.g. `\n`.
 				(conditional &&
@@ -185,43 +175,31 @@ export default createRule('prefer-style-directive', {
 				!decl.value.value ||
 				// e.g. `width: {c ? '1px; color: red' : '2px'}`
 				/;|\/\*|!\s*important/iu.test(decl.value.value) ||
-				// e.g. `color: red{extra}`, where `extra` can be `; width: 1px`
-				decl.value.interpolations.some((tag) =>
-					/(?:^|[\s(,])[^\s{}]*["%')a-z_]$/iu.test(
-						sourceCode.text.slice(decl.value.range[0], tag.range[0])
-					)
-				)
+				!decl.value.interpolations.every((tag) => isWholeValue(tag, decl.value.range)) ||
+				// Some versions of Svelte lose `|important` or write `null !important` on the server.
+				decl.important ||
+				// An empty custom property is not the same as a missing one, but Svelte removes it.
+				(dynamic && decl.prop.name.startsWith('--'))
 			) {
-				return null;
-			}
-			if (decl.important && !(conditional && canUseImportant(attrNode.parent))) {
 				return null;
 			}
 			return {
 				name: normalizePropName(decl.prop.name),
-				dynamic: node.type === 'inline' || decl.value.interpolations.length > 0,
-				important: decl.important,
+				dynamic,
 				directive: conditional
-					? `style:${decl.prop.name}${decl.important ? '|important' : ''}={${getConditionalValue(conditional)}}`
+					? `style:${decl.prop.name}={${getConditionalValue(conditional)}}`
 					: `style:${decl.prop.name}="${decl.value.value}"`
 			};
 		}
 
-		/** Checks whether `style:name|important={c ? 'value' : null}` works on the server */
-		function canUseImportant(startTag: AST.SvelteStartTag): boolean {
-			if (!canUseNullWithImportant) return false;
-			const { name } = startTag.parent;
-			const elementName = name.type === 'SvelteName' ? name.name.toLowerCase() : '';
-			if (elementName === 'option') return false;
-			const attributeNames = SPREAD_LIKE_ATTRIBUTES.get(elementName);
-			return !startTag.attributes.some(
-				(attr) =>
-					(attr.type === 'SvelteAttribute' ||
-						attr.type === 'SvelteShorthandAttribute' ||
-						(attr.type === 'SvelteDirective' && attr.kind === 'Binding')) &&
-					attributeNames?.includes(
-						(typeof attr.key.name === 'string' ? attr.key.name : attr.key.name.name).toLowerCase()
-					)
+		/**
+		 * Checks whether an interpolation is a whole value or a number with a unit, e.g. `{a} {b}px`.
+		 * If it is next to other text, it can have other declarations, e.g. `red{extra}` with `; width: 1px`.
+		 */
+		function isWholeValue(tag: { range: AST.Range }, valueRange: AST.Range): boolean {
+			return (
+				/(?:^|[\s(,/])$/u.test(sourceCode.text.slice(valueRange[0], tag.range[0])) &&
+				/^(?:%|[a-z]+)?(?:$|[\s),/])/iu.test(sourceCode.text.slice(tag.range[1], valueRange[1]))
 			);
 		}
 
@@ -255,7 +233,14 @@ export default createRule('prefer-style-directive', {
 			const value = sourceCode.text[start] + decl.value.value + sourceCode.text[end - 1];
 			const [consequent, alternate] =
 				literal === node.consequent ? [value, 'null'] : ['null', value];
-			return `${sourceCode.text.slice(node.test.range[0], node.consequent.range[0])}${consequent}${sourceCode.text.slice(node.consequent.range[1], node.alternate.range[0])}${alternate}`;
+			// Keep the text around the strings, because it can have parentheses.
+			return [
+				sourceCode.text.slice(node.range[0], node.consequent.range[0]),
+				consequent,
+				sourceCode.text.slice(node.consequent.range[1], node.alternate.range[0]),
+				alternate,
+				sourceCode.text.slice(node.alternate.range[1], node.range[1])
+			].join('');
 		}
 
 		/**
