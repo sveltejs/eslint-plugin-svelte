@@ -1,0 +1,22 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 6
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $derived(data.rows);
+        	;
+        	const active = $derived.by(() => {
+        		if (!data.enabled) return [];
+        		const rows = a.filter((row) => row.active);
+        		return rows;
+        	});
+        </script>
+
+        <Child count={active.length} />

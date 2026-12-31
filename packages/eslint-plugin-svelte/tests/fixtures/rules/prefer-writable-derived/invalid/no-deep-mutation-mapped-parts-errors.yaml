@@ -1,0 +1,54 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 6
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $derived(data.rows);
+        	;
+        	const names = $derived(
+        		a.map((row) => row.name ?? '').sort((x, y) => x.localeCompare(y))
+        	);
+
+        	let b = $state(data.rows);
+        	$effect(() => {
+        		b = data.rows;
+        	});
+        	const pairs = $derived(Array.from(b.entries()));
+        </script>
+
+        {names.length}
+        {#each pairs as [index, row]}<Child {index} />{row.name}{/each}
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 14
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $state(data.rows);
+        	$effect(() => {
+        		a = data.rows;
+        	});
+        	const names = $derived(
+        		a.map((row) => row.name ?? '').sort((x, y) => x.localeCompare(y))
+        	);
+
+        	let b = $derived(data.rows);
+        	;
+        	const pairs = $derived(Array.from(b.entries()));
+        </script>
+
+        {names.length}
+        {#each pairs as [index, row]}<Child {index} />{row.name}{/each}

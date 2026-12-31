@@ -392,7 +392,7 @@ const NEW_ARRAY = 2;
 const BUILT_IN = 4;
 // It has no functions of other objects.
 const DATA = 8;
-// The object of the `$state` variable or a part of it.
+// The object of the `$state` variable or a part of it. It may also be a primitive, e.g. `v.name ?? ''`.
 const PART = 16;
 // It has `[key, value]` pairs, e.g. `Object.entries(v)`.
 const ENTRIES = 32;
@@ -408,7 +408,8 @@ function mergeKinds(a: number, b: number): number {
 	if (a === NULLISH) return b;
 	if (b === NULLISH) return a;
 	// e.g. `v.items ?? []`
-	const isPart = ((a | b) & PART) !== 0 && [a, b].every((kind) => (kind & (PART | EMPTY)) !== 0);
+	const isPart =
+		((a | b) & PART) !== 0 && [a, b].every((kind) => (kind & (PART | EMPTY | PRIMITIVE)) !== 0);
 	return (a & b) | (isPart ? PART | DATA : 0);
 }
 
@@ -638,6 +639,10 @@ function createMutationChecker(context: RuleContext) {
 	let stateVariable: Variable | null = null;
 	// The callbacks of built-in methods that return the object or a part of it.
 	const returningCallbacks = new Set<InlineFunction>();
+	// Other functions that return it. Their calls are followed.
+	const returningFunctions = new Set<InlineFunction | TSESTree.FunctionDeclaration>();
+	// Functions that return an array checked by `isArrayKept()`.
+	const keptFunctions = new Set<InlineFunction | TSESTree.FunctionDeclaration>();
 	// The results of `getKind()` and `isArrayKept()`.
 	const kinds = new Map<TSESTree.Node, number>();
 	const keptArrays = new Map<Variable, boolean>();
@@ -671,16 +676,24 @@ function createMutationChecker(context: RuleContext) {
 		);
 	}
 
-	/** Returns `x` of `$derived(x)`, `$derived.by(() => x)` or `$derived.by(() => { return x; })`. */
-	function getDerivedValue(node: TSESTree.Node): TSESTree.Node | null {
-		if (node.type !== 'CallExpression' || node.arguments.length === 0) return null;
-		const name = getGlobalName(node.callee);
-		if (name === '$derived') return node.arguments[0];
-		const fn = unwrapTS(node.arguments[0]);
-		if (name !== '$derived.by' || !isInlineFunction(fn) || fn.async || fn.generator) return null;
-		if (fn.body.type !== 'BlockStatement') return fn.body;
-		const [statement] = fn.body.body;
-		return statement?.type === 'ReturnStatement' ? statement.argument : null;
+	/** Returns what is known about every value that the function returns. */
+	function getReturnKind(expression: TSESTree.Node): number {
+		const fn = unwrapTS(expression);
+		if (!isInlineFunction(fn) || fn.async || fn.generator) return 0;
+		return fn.body.type === 'BlockStatement'
+			? // A function without `return` returns `undefined`.
+				getReturnedValues(fn.body).map(getKind).reduce(mergeKinds, NULLISH)
+			: getKind(fn.body);
+	}
+
+	/** Returns the values of the `return` statements, without the ones of nested functions. */
+	function getReturnedValues(node: TSESTree.Node): TSESTree.Node[] {
+		if (isInlineFunction(node) || node.type === 'FunctionDeclaration') return [];
+		if (node.type === 'ReturnStatement') return node.argument ? [node.argument] : [];
+		return (context.sourceCode.visitorKeys[node.type] ?? [])
+			.flatMap((key) => (node as unknown as Record<string, TSESTree.Node | TSESTree.Node[]>)[key])
+			.filter((child) => child != null)
+			.flatMap(getReturnedValues);
 	}
 
 	/** Returns what is known about the value of the expression, e.g. `NEW_ARRAY | BUILT_IN` for `v.filter(f)`. */
@@ -765,21 +778,24 @@ function createMutationChecker(context: RuleContext) {
 
 	function getCallKind(node: TSESTree.CallExpression): number {
 		const name = getGlobalName(node.callee);
-		const value = getDerivedValue(node);
-		if (value) return getKind(value);
+		const [first] = node.arguments;
+		if (name === '$derived' && first) return getKind(first);
+		if (name === '$derived.by' && first) return getReturnKind(first);
 		if (name != null && (name === 'JSON.stringify' || isPrimitiveFunction(name))) {
 			return PRIMITIVE | BUILT_IN | DATA;
 		}
 		if (name != null && NEW_ARRAY_FUNCTIONS.has(name)) {
-			const isPart =
-				(name === 'Object.entries' || name === 'Object.values') &&
-				node.arguments.length > 0 &&
-				getKind(node.arguments[0]) & PART;
+			// e.g. `Array.from(v.entries())`. It has the same elements when there is no mapper.
+			const isCopy = name === 'Array.from' && node.arguments.length === 1;
+			const source =
+				first && (isCopy || name === 'Object.entries' || name === 'Object.values')
+					? getKind(first)
+					: 0;
 			return (
 				NEW_ARRAY |
 				BUILT_IN |
-				(isPart ? PART | DATA : 0) |
-				(name === 'Object.entries' ? ENTRIES : 0)
+				(source & PART ? PART | DATA : 0) |
+				(name === 'Object.entries' ? ENTRIES : isCopy ? source & ENTRIES : 0)
 			);
 		}
 		const callee = unwrapTS(node.callee);
@@ -800,7 +816,11 @@ function createMutationChecker(context: RuleContext) {
 		const isSame = (isInPlace || SHARING_METHODS.has(method)) && !ADDING_METHODS.has(method);
 		return (
 			(isNewArray ? NEW_ARRAY | BUILT_IN : 0) |
-			(isSame && object & PART ? PART | BUILT_IN | DATA : 0) |
+			// e.g. `v.filter(f)` or `v.map((item) => item.name)`
+			((isSame && object & PART) ||
+			(MAPPING_METHODS.has(method) && first && getReturnKind(first) & PART)
+				? PART | BUILT_IN | DATA
+				: 0) |
 			(method === 'entries' || (isNewArray && isSame && method !== 'flat' && object & ENTRIES)
 				? ENTRIES
 				: 0) |
@@ -959,7 +979,9 @@ function createMutationChecker(context: RuleContext) {
 				case 'ArrowFunctionExpression':
 				case 'ReturnStatement': {
 					const fn = getFunction(parent);
-					return fn != null && isResultUnused(fn);
+					if (!fn || keptFunctions.has(fn)) return false;
+					keptFunctions.add(fn);
+					return isEveryCallSafe(fn, isArrayUseKept);
 				}
 				case 'CallExpression':
 					// e.g. `Object.entries(list)`
@@ -1109,7 +1131,10 @@ function createMutationChecker(context: RuleContext) {
 		}
 		// e.g. `$inspect(v).with(callback)`. The callback gets the value.
 		if (name === '$inspect') return call.parent?.type !== 'MemberExpression';
-		return READ_GLOBAL_FUNCTIONS.has(name) || isPrimitiveFunction(name);
+		// e.g. `JSON.parse(text, reviver)`. The result has what the second argument returns.
+		return (
+			isPrimitiveFunction(name) || (READ_GLOBAL_FUNCTIONS.has(name) && call.arguments[0] === node)
+		);
 	}
 
 	/** Returns the parent when its value is the same or may be the same, e.g. `v ?? x` or `$derived(v)`. */
@@ -1129,9 +1154,10 @@ function createMutationChecker(context: RuleContext) {
 			case 'ReturnStatement': {
 				// e.g. `$derived.by(() => v.a)`
 				const fn = getFunction(parent);
-				const call = isInlineFunction(fn) ? wrapTS(fn).parent : null;
+				const argument = isInlineFunction(fn) ? wrapTS(fn) : null;
+				const call = argument?.parent;
 				return call?.type === 'CallExpression' &&
-					unwrapTS(call.arguments[0]) === fn &&
+					call.arguments[0] === argument &&
 					getGlobalName(call.callee) === '$derived.by'
 					? call
 					: null;
@@ -1142,78 +1168,73 @@ function createMutationChecker(context: RuleContext) {
 	}
 
 	/**
-	 * Checks whether what the function returns is not used or only read,
-	 * e.g. `onclick={() => (v = v.slice(1))}` or a function that is called only by such a handler.
+	 * Checks every call of the function with `isSafe`, e.g. `f()` for `const f = () => v`.
+	 * Event handlers are safe, because nobody uses what they return.
+	 * It returns `false` when other code may call the function.
 	 */
-	function isResultUnused(
+	function isEveryCallSafe(
 		fn: InlineFunction | TSESTree.FunctionDeclaration,
-		variables = new FindVariableContext(context)
+		isSafe: (call: TSESTree.CallExpression) => boolean
 	): boolean {
+		const variables = new FindVariableContext(context);
 		if (fn.type === 'FunctionDeclaration') {
-			return fn.id != null && isUnusedByReferences(fn.id, variables);
+			return fn.id != null && isEveryReferenceSafe(fn.id, isSafe, variables);
 		}
 		// A named function expression may call itself.
-		return !fn.id && isUnused(fn, true, variables);
+		return !fn.id && isFunctionUseSafe(fn, isSafe, variables);
 	}
 
-	function isUnusedByReferences(id: TSESTree.Identifier, variables: FindVariableContext): boolean {
+	function isEveryReferenceSafe(
+		id: TSESTree.Identifier,
+		isSafe: (call: TSESTree.CallExpression) => boolean,
+		variables: FindVariableContext
+	): boolean {
 		const variable = variables.findVariable(id);
 		return (
 			isConstant(id, variable) &&
 			variable.references.every(
 				(reference) =>
-					reference.init || isUnused(reference.identifier as TSESTree.Identifier, true, variables)
+					reference.init ||
+					isFunctionUseSafe(reference.identifier as TSESTree.Identifier, isSafe, variables)
 			)
 		);
 	}
 
-	/** `isFunction` is `true` when the node is the function, and `false` when it is the returned value. */
-	function isUnused(
+	function isFunctionUseSafe(
 		expression: TSESTree.Node,
-		isFunction: boolean,
+		isSafe: (call: TSESTree.CallExpression) => boolean,
 		variables: FindVariableContext
 	): boolean {
 		const node = wrapTS(expression);
 		const parent = node.parent as AnyNode | null;
 		if (!parent) return false;
 		// Attributes may get functions, e.g. `onclick={fn}`.
-		if (!(isFunction && parent.type.startsWith('Svelte')) && isRead(node, parent)) return true;
+		if (!parent.type.startsWith('Svelte') && isRead(node, parent)) return true;
 		switch (parent.type) {
-			case 'AwaitExpression':
 			case 'ChainExpression':
 			case 'ConditionalExpression':
 			case 'LogicalExpression':
 			case 'SequenceExpression':
-				return isUnused(parent, isFunction, variables);
-			case 'ArrowFunctionExpression':
-				return !isFunction && parent.body === node && isResultUnused(parent, variables);
-			case 'ReturnStatement': {
-				const fn = getFunction(parent);
-				return !isFunction && fn != null && isResultUnused(fn, variables);
-			}
+				return isFunctionUseSafe(parent, isSafe, variables);
 			case 'VariableDeclarator':
 				return (
-					isFunction &&
 					parent.init === node &&
 					parent.id.type === 'Identifier' &&
-					isUnusedByReferences(parent.id, variables)
+					isEveryReferenceSafe(parent.id, isSafe, variables)
 				);
 			case 'CallExpression':
-				if (!isFunction) return false;
 				return parent.callee === node
-					? isUnused(parent, false, variables)
+					? isSafe(parent)
 					: parent.arguments[0] === node &&
 							CALLBACK_FUNCTIONS.has(getGlobalName(parent.callee) ?? '');
 			case 'SvelteMustacheTag':
-				return (
-					isFunction && parent.parent.type === 'SvelteAttribute' && isEventHandler(parent.parent)
-				);
+				return parent.parent.type === 'SvelteAttribute' && isEventHandler(parent.parent);
 			case 'SvelteShorthandAttribute':
 			case 'SvelteDirective':
-				return isFunction && isEventHandler(parent);
+				return isEventHandler(parent);
 			case 'SvelteFunctionBindingsExpression':
 				// e.g. `bind:value={() => v, (value) => (v = value)}`. The element only reads it.
-				return isFunction && isPrimitiveBinding(parent.parent);
+				return isPrimitiveBinding(parent.parent);
 			default:
 				return false;
 		}
@@ -1480,7 +1501,11 @@ function createMutationChecker(context: RuleContext) {
 			returningCallbacks.add(callback);
 			return false;
 		}
-		return fn == null || !isResultUnused(fn);
+		if (!fn) return true;
+		// The calls are being checked, e.g. of a recursive function.
+		if (returningFunctions.has(fn)) return false;
+		returningFunctions.add(fn);
+		return !isEveryCallSafe(fn, (call) => !isUseMutated(call, callback));
 	}
 
 	/**
@@ -1644,6 +1669,8 @@ function createMutationChecker(context: RuleContext) {
 		visited.clear();
 		stateVariable = variable;
 		returningCallbacks.clear();
+		returningFunctions.clear();
+		keptFunctions.clear();
 		kinds.clear();
 		keptArrays.clear();
 		const values = getAssignedValues(variable);
