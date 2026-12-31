@@ -94,7 +94,7 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 		const lastImport = imports.at(-1);
 		if (lastImport) {
 			yield fixer.insertTextAfterRange(
-				[0, getEndWithComment(context, lastImport)],
+				[0, getEndWithComments(context, lastImport)],
 				`\n${getIndent(context, lastImport)}${text}`
 			);
 			return;
@@ -162,17 +162,21 @@ function isShadowed(context: RuleContext, name: string): boolean {
 	);
 }
 
-/** Get the end of the statement, including a comment that ends the same line. */
-function getEndWithComment(context: RuleContext, node: TSESTree.ProgramStatement): number {
+/** Get the end of the statement, including the comments that end the same line. */
+function getEndWithComments(context: RuleContext, node: TSESTree.ProgramStatement): number {
 	const { sourceCode } = context;
 	const { line } = node.loc.end;
-	const [comment] = sourceCode.getCommentsAfter(node) as TSESTree.Comment[];
-	return comment?.loc.start.line === line &&
-		comment.loc.end.line === line &&
-		!sourceCode.lines[line - 1].slice(comment.loc.end.column).trim() &&
+	const comments = (sourceCode.getCommentsAfter(node) as TSESTree.Comment[]).filter(
+		(comment) => comment.loc.start.line === line
+	);
+	const last = comments.at(-1);
+	return last?.loc.end.line === line &&
+		!sourceCode.lines[line - 1].slice(last.loc.end.column).trim() &&
 		// These comments are for the next statement.
-		!/eslint-disable-next-line|@ts-(?:expect-error|ignore)/u.test(comment.value)
-		? comment.range[1]
+		!comments.some((comment) =>
+			/eslint-disable-next-line|@ts-(?:expect-error|ignore)/u.test(comment.value)
+		)
+		? last.range[1]
 		: node.range[1];
 }
 

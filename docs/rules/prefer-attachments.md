@@ -49,7 +49,7 @@ The rule only reports, without a suggestion, if:
 
 - the action may be missing, may change, or may need `this`. The rule trusts imported actions, functions declared in the component, and members of a namespace import (`import * as actions`).
 - the element has a binding other than `bind:this`.
-- the action has an argument and the component is not in runes mode. In legacy mode, the attachment would be destroyed and created again each time the argument changes, instead of calling `update`.
+- the action has an argument or is a member of a namespace import, and the component is not in runes mode. In legacy mode, the attachment would be destroyed and created again each time the argument or the state of the namespace changes.
 
 ## :wrench: Options
 

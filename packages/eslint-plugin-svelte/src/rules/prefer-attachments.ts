@@ -38,12 +38,7 @@ export default createRule('prefer-attachments', {
 			if (!node.expression) {
 				return '';
 			}
-			// Outside runes mode, the attachment would be recreated whenever the argument changes.
-			if (
-				hasComment(node) ||
-				// The parser also reads the store subscription `$state` as a rune, so ask the compiler.
-				getSvelteCompileWarnings(context).runes !== true
-			) {
+			if (hasComment(node)) {
 				return null;
 			}
 			const text = sourceCode.getText(node.expression);
@@ -70,7 +65,12 @@ export default createRule('prefer-attachments', {
 						attr.type === 'SvelteDirective' &&
 						attr.kind === 'Binding' &&
 						attr.key.name.name !== 'this'
-				)
+				) ||
+				// Outside runes mode, the attachment would be recreated whenever the argument or the state of
+				// the namespace changes.
+				((node.expression || node.key.name.type === 'MemberExpression') &&
+					// The parser also reads the store subscription `$state` as a rune, so ask the compiler.
+					getSvelteCompileWarnings(context).runes !== true)
 			) {
 				return null;
 			}
@@ -140,6 +140,8 @@ function isKnownAction(
 	return (
 		node.type === 'MemberExpression' &&
 		node.object.type === 'Identifier' &&
+		// This is a member of the value of the store.
+		!node.object.name.startsWith('$') &&
 		findVariable(context, node.object)?.defs[0]?.node.type === 'ImportNamespaceSpecifier'
 	);
 }
