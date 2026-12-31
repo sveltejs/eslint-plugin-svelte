@@ -1,15 +1,10 @@
 - message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
     static file, or add rel="external" if the URL is not part of this app.
-  line: 12
+  line: 11
   column: 4
   suggestions: null
 - message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
     static file, or add rel="external" if the URL is not part of this app.
-  line: 14
-  column: 4
-  suggestions: null
-- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
-    static file, or add rel="external" if the URL is not part of this app.
-  line: 15
+  line: 13
   column: 4
   suggestions: null

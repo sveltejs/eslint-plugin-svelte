@@ -28,8 +28,6 @@ const SOMETIMES_RESOLVED = '\uE003';
 const FALSY = '\uE004';
 /** The same, but it is not null or undefined. */
 const FALSY_TEXT = '\uE004\uE004';
-/** An array item can be missing, but the type does not show that. Only `??`, `||` and `&&` use this. */
-const MISSING = '\uE005';
 
 const PATHS_EXPORTS = new Map([
 	['resolve', RESOLVED],
@@ -46,7 +44,6 @@ const MAX_COMBINATIONS = 100;
 const PROBLEMS = ['missing', 'pathAfterResolve', 'unverified'] as const;
 
 function problemOf(url: Url, isLink: boolean): (typeof PROBLEMS)[number] | null {
-	if (url === MISSING) return null;
 	if (url === null || url === FALSY || url === FALSY_TEXT) return isLink ? null : 'unverified';
 	// Browsers ignore these characters.
 	// eslint-disable-next-line no-control-regex -- U+0000 to U+0020 is intended
@@ -92,8 +89,7 @@ function settle(urls: Url[]): Url[] {
 function concat(parts: Url[][], nullish: string): Url[] {
 	let texts = [''];
 	for (const urls of parts) {
-		const values = urls.filter((url) => url !== MISSING);
-		const part = values.map((url) => String(url ?? nullish).replace(/\ue004+/u, UNKNOWN));
+		const part = urls.map((url) => String(url ?? nullish).replace(/\ue004+/u, UNKNOWN));
 		const isTooMany = texts.length > 1 && texts.length * part.length > MAX_COMBINATIONS;
 		const followers = isTooMany ? [`${UNKNOWN_TEXT}?`] : part;
 		texts = unique(
@@ -109,7 +105,7 @@ function concat(parts: Url[][], nullish: string): Url[] {
 type Truthiness = boolean | null | undefined;
 
 function isTruthyUrl(url: Url): Truthiness {
-	if (url === null || url === MISSING || url === FALSY) return undefined;
+	if (url === null || url === FALSY) return undefined;
 	return url === UNKNOWN ? null : Boolean(url) && url !== FALSY_TEXT;
 }
 
@@ -229,8 +225,7 @@ class UrlEvaluator {
 				const node = (!isKnown && candidates[0]?.node) || attribute;
 				const isOptional = known.length < sources.length;
 				// Something unknown may not set it, so the value before it is also an alternative.
-				const canBeMissing =
-					!isKnown && urls.some((url) => [null, UNKNOWN, MISSING].includes(url as never));
+				const canBeMissing = !isKnown && urls.some((url) => url === null || url === UNKNOWN);
 				if (!isOptional && !canBeMissing) candidates = [];
 				else if (candidates.length === 0) candidates = [{ url: null, node }];
 				const others = isOptional ? [null] : candidates.map(({ url }) => url);
@@ -302,7 +297,9 @@ class UrlEvaluator {
 			case 'ConditionalExpression':
 				return [...this.evaluate(node.consequent), ...this.evaluate(node.alternate)];
 			case 'LogicalExpression': {
-				const [left, right] = [node.left, node.right].map((it) => this.evaluate(it));
+				const [values, right] = [node.left, node.right].map((it) => this.evaluate(it));
+				const isMissing = node.operator !== '&&' && this.isMissingItem(node.left);
+				const left = isMissing ? [...values, null] : values;
 				return combine(node.operator, left, right, isTruthyUrl, (operator) => {
 					if (operator === '&&') return [FALSY, FALSY_TEXT];
 					return operator === '||' ? [UNKNOWN_TEXT] : [UNKNOWN_TEXT, FALSY_TEXT];
@@ -313,17 +310,14 @@ class UrlEvaluator {
 				const functions = values.filter((value) => value !== undefined && !isNullLiteral(value));
 				const marks = functions.flatMap((name) => PATHS_EXPORTS.get(name as string) ?? []);
 				if (marks.length === 0) return [UNKNOWN];
-				const isOptional =
-					node.optional || this.context.sourceCode.getText(node.callee).includes('?.');
-				const missing = functions.length < values.length && isOptional ? [null] : [];
-				if (marks.length < functions.length) return [SOMETIMES_RESOLVED, ...missing];
+				if (marks.length < functions.length) return [SOMETIMES_RESOLVED];
 				const [path] = node.arguments;
 				const paths = path ? this.evaluate(path) : [''];
 				// `resolve('/search?q=a') + '&page=2'`
 				const hasQuery = paths.some((url) => /[#?]/u.test(String(url)));
 				const isKnown = !paths.some((url) => String(url).includes(UNKNOWN));
 				const resolved = hasQuery ? OPEN : isKnown ? RESOLVED : RESOLVED_PATH_OR_QUERY;
-				return [...marks.map((mark) => (mark === RESOLVED ? resolved : mark)), ...missing];
+				return marks.map((mark) => (mark === RESOLVED ? resolved : mark));
 			}
 			case 'Identifier':
 			case 'MemberExpression': {
@@ -588,9 +582,7 @@ class UrlEvaluator {
 			case 'Property':
 				return parent.key === node || this.isOnlyRead(parent.parent, seen);
 			case 'MemberExpression':
-				return parent.property === node || this.isOnlyRead(parent, seen);
 			case 'ConditionalExpression':
-				return parent.test === node || this.isOnlyRead(parent, seen);
 			case 'ArrayExpression':
 			case 'LogicalExpression':
 				return this.isOnlyRead(parent, seen);
@@ -608,10 +600,7 @@ class UrlEvaluator {
 			case 'SvelteDirective':
 				return parent.kind === 'Class';
 			case 'SvelteSpreadAttribute':
-				return isHtmlElement(
-					parent.parent.parent,
-					/^(?:audio|input|option|select|textarea|video)$/u
-				);
+				return isHtmlElement(parent.parent.parent);
 			default:
 				return false;
 		}
@@ -623,8 +612,7 @@ class UrlEvaluator {
 		const tsNode = this.tsNodeOf(node);
 		if (!checker || !tsNode) return urls;
 
-		const ownSymbol = this.symbolOf(node, tsNode);
-		const symbol = key === null ? ownSymbol : this.propertyOf(tsNode, key);
+		const symbol = key === null ? this.symbolOf(node, tsNode) : this.propertyOf(tsNode, key);
 		if (key !== null && !symbol) return urls;
 		const ownType = checker.getTypeAtLocation(tsNode);
 		const type = key === null ? ownType : checker.getTypeOfSymbol(symbol!);
@@ -639,15 +627,16 @@ class UrlEvaluator {
 			this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
 		const falsy = this.falsyOf(type);
-		const isUnchecked = this.isUnchecked(node, ownSymbol);
 		// Without `strictNullChecks`, types do not show null.
 		const isLoose = checker.isTypeAssignableTo(checker.getNullType(), checker.getStringType());
 		const isInferred = node.type === 'LogicalExpression' && !isLoose;
-		const missing = isNullable ? [null] : isUnchecked || isLoose ? [MISSING] : [];
+		// The type of `links[5]` does not show that there is no such item.
+		const isItem = node.type === 'MemberExpression' && !symbol;
+		const missing = isNullable ? [null] : [];
 		return urls.flatMap((url): Url[] => {
 			switch (url) {
 				case null:
-					return isLoose || (isUnchecked && !symbol) ? [null, ...missing] : missing;
+					return isLoose || isItem ? [null] : missing;
 				case UNKNOWN:
 					// The type does not show if there is a query.
 					if (isResolved) return [RESOLVED_PATH_OR_QUERY, ...missing];
@@ -663,6 +652,25 @@ class UrlEvaluator {
 					return [String(url).startsWith(OPEN) ? url : RESOLVED_PATH_OR_QUERY];
 			}
 		});
+	}
+
+	/** Whether the code shows that there may be no such item, like `links[5]`. The type does not. */
+	private isMissingItem(source: Source, seen = new Set<Source>()): boolean {
+		if (source === undefined) return true;
+		if (source === null || typeof source === 'string' || seen.has(source)) return false;
+		seen.add(source);
+		const node = this.unwrap(source) as TSESTree.Expression;
+		if (node !== source) return this.isMissingItem(node, seen);
+		const tsNode = this.tsNodeOf(node);
+		if (!tsNode || (node.type !== 'Identifier' && node.type !== 'MemberExpression')) return false;
+		const symbol = this.symbolOf(node, tsNode);
+		if (symbol && node.type === 'MemberExpression') {
+			const isOptional = this.context.sourceCode.getText(node).includes('?.');
+			return isOptional && this.isMissingItem(node.object, seen);
+		}
+		// The code can check a variable that has null in its type.
+		if (symbol && this.isNullable(this.checker!.getTypeOfSymbol(symbol))) return false;
+		return this.sourcesOf(node, 'urls').some((it) => this.isMissingItem(it, seen));
 	}
 
 	/**
@@ -711,27 +719,6 @@ class UrlEvaluator {
 		const name = this.definitionsOf(node)[0].name as TSESTree.Node;
 		const key = this.keyInPattern(name.parent!.type === 'AssignmentPattern' ? name.parent! : name);
 		return key === null ? undefined : this.propertyOf(parent, key);
-	}
-
-	/**
-	 * Whether it is like `links[0]`, `links[0]?.href` or `first` of `const [first] = links`: the type
-	 * does not show that it can be missing.
-	 */
-	private isUnchecked(node: TSESTree.Node, symbol: TS.Symbol | undefined): boolean {
-		if (node.type === 'MemberExpression') {
-			if (!symbol) return this.hasIndexType(this.tsNodeOf(node.object)!);
-			const isOptional = this.context.sourceCode.getText(node).includes('?.');
-			return isOptional && this.evaluate(node.object).includes(MISSING);
-		}
-		const declaration = symbol?.valueDeclaration;
-		if (!declaration || !this.tsTools!.ts.isBindingElement(declaration)) return false;
-		if (node.type !== 'Identifier' || declaration.initializer) return false;
-		return !this.propertyOfPart(node, declaration) && this.hasIndexType(declaration.parent);
-	}
-
-	private hasIndexType(node: TS.Node): boolean {
-		const type = this.objectTypeOf(node);
-		return Boolean(type.getNumberIndexType() ?? type.getStringIndexType());
 	}
 
 	/** The falsy values of a type, without null and undefined. */
@@ -798,12 +785,12 @@ function isLiteralObject(value: Source): value is LiteralObject {
 }
 
 /** Components, `<slot>` and custom elements can give an object to other code. */
-function isHtmlElement(node: AST.SvelteNode, except = /^$/u): boolean {
+function isHtmlElement(node: AST.SvelteNode): boolean {
 	if (node.type !== 'SvelteElement' || node.kind !== 'html') return false;
 	const isCustom = node.startTag.attributes.some(
 		(it) => it.type === 'SvelteAttribute' && it.key.name === 'is'
 	);
-	return !isCustom && !/-|^slot$/u.test(node.name.name) && !except.test(node.name.name);
+	return !isCustom && !/-|^(?:input|option|slot)$/u.test(node.name.name);
 }
 
 /** Whether it is an attribute of an HTML element that does not keep the object. */

@@ -14,5 +14,4 @@
 </script>
 
 <button onclick={() => visit(false)}>Go</button>
-<a href={path ?? '/test'}>Item</a>
 <a href={resolve('/test') + (count && '?page=' + count)}>It can end with 0</a>
