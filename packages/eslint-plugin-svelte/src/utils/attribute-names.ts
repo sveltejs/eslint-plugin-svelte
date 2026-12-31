@@ -4,20 +4,129 @@ import type { AST } from 'svelte-eslint-parser';
 import type { RuleContext } from '../types.js';
 import { FindVariableContext } from './ast-utils.js';
 
-interface Part {
-	// null if the text is not known.
-	text: string | null;
-	// Whether the text is written directly in the attribute, not in an expression.
-	inAttribute: boolean;
-}
-
 export interface AttributeNames {
-	/** Names that are fully known. */
+	/** Names that the element always has. */
 	exact: { name: string; inAttribute: boolean }[];
+	/** Names that the element has only for some values, as in `active ? 'on' : 'off'`. */
+	conditional: string[];
 	/** Names of which only the start or the end is known. */
 	partial: { prefix: string; suffix: string }[];
 	/** Whether the attribute may also contain any other name. */
 	hasUnknown: boolean;
+}
+
+interface Text {
+	type: 'text';
+	text: string;
+	// Whether the text is written directly in the attribute, not in an expression.
+	inAttribute: boolean;
+}
+interface Unknown {
+	type: 'unknown';
+}
+/** One of the values, as in a conditional expression. */
+interface Choice {
+	type: 'choice';
+	values: Part[][];
+}
+type Part = Text | Unknown | Choice;
+
+const UNKNOWN: Unknown = { type: 'unknown' };
+/** Text of every falsy value. The text depends on where the value is used. */
+const FALSY: Choice = {
+	type: 'choice',
+	values: ['', 'false', 'null', 'undefined', '0', 'NaN'].map((text) => [toText(text)])
+};
+/** The most combinations of choices to check in a name. */
+const MAX_COMBINATIONS = 256;
+
+/**
+ * Splits the value of an expression into known texts, unknown parts and choices.
+ */
+class PartsExtractor {
+	/** Whether the value may be any list of names, even if a part of it is known. */
+	public mayBeAnyList = false;
+
+	private readonly variables: FindVariableContext;
+
+	/** Results by identifier, as FindVariableContext finds the variable of each identifier only once. */
+	private readonly resolved = new Map<TSESTree.Identifier, Part[]>();
+
+	public constructor(context: RuleContext) {
+		this.variables = new FindVariableContext(context);
+	}
+
+	public extract(expression: TSESTree.Node): Part[] {
+		switch (expression.type) {
+			case 'Literal':
+				if (typeof expression.value === 'string') {
+					return [toText(expression.value)];
+				}
+				return expression.raw === 'null' || expression.value === false ? [FALSY] : [UNKNOWN];
+			case 'TemplateLiteral':
+				return expression.quasis.flatMap((quasi, index) => [
+					toText(quasi.value.cooked),
+					...expression.expressions.slice(index, index + 1).flatMap((node) => this.extract(node))
+				]);
+			case 'BinaryExpression':
+				return expression.operator === '+'
+					? [...this.extract(expression.left), ...this.extract(expression.right)]
+					: [UNKNOWN];
+			case 'ConditionalExpression':
+				return [
+					{
+						type: 'choice',
+						values: [this.extract(expression.consequent), this.extract(expression.alternate)]
+					}
+				];
+			case 'LogicalExpression':
+				return [
+					{
+						type: 'choice',
+						values: [
+							// The left side of `&&` is used only when it is falsy.
+							expression.operator === '&&' ? [FALSY] : this.extract(expression.left),
+							this.extract(expression.right)
+						]
+					}
+				];
+			case 'TSAsExpression':
+			case 'TSSatisfiesExpression':
+			case 'TSNonNullExpression':
+				return this.extractWrapped(expression.expression);
+			case 'CallExpression':
+				return isRuneWithValue(expression)
+					? this.extractWrapped(expression.arguments[0])
+					: [UNKNOWN];
+			case 'Identifier':
+				return this.extractIdentifier(expression);
+			default:
+				return [UNKNOWN];
+		}
+	}
+
+	private extractWrapped(expression: TSESTree.Node): Part[] {
+		const parts = this.extract(expression);
+		if (hasUnknownPart(parts)) {
+			this.mayBeAnyList = true;
+		}
+		return parts;
+	}
+
+	private extractIdentifier(node: TSESTree.Identifier): Part[] {
+		const resolved = this.resolved.get(node);
+		if (resolved !== undefined) {
+			return resolved;
+		}
+		const variable = this.variables.findVariable(node);
+		if (node.name === 'undefined' && !variable?.identifiers.length) {
+			return [FALSY];
+		}
+		const init = variable === null ? null : findConstantInit(variable);
+		const parts: Part[] = init === null ? [UNKNOWN] : this.extract(init);
+		this.resolved.set(node, parts);
+		return parts;
+	}
 }
 
 /**
@@ -28,157 +137,151 @@ export function extractAttributeNames(
 	context: RuleContext,
 	attribute: AST.SvelteAttribute
 ): AttributeNames {
-	const result: AttributeNames = { exact: [], partial: [], hasUnknown: false };
-	const parts: Part[] = [];
+	// An ID is always a single name.
 	const isId = attribute.key.name === 'id';
+	const result: AttributeNames = { exact: [], conditional: [], partial: [], hasUnknown: false };
+	const parts: Part[] = [];
 	for (const value of attribute.value) {
 		if (value.type === 'SvelteLiteral') {
-			parts.push({ text: value.value, inAttribute: true });
+			parts.push(toText(value.value, true));
 			continue;
 		}
-		const { texts, maySeparate } = extractTexts(
-			{ variables: new FindVariableContext(context), resolved: new Map() },
-			value.expression
-		);
-		const visible = texts.filter((text) => text === null || text.trim() !== '');
-		if (
-			!isId &&
-			(maySeparate ||
-				(visible.length > 0 && visible[0] === null && visible[visible.length - 1] === null))
-		) {
-			// The expression may contain several names.
+		const extractor = new PartsExtractor(context);
+		const expressionParts = extractor.extract(value.expression);
+		if (!isId && (extractor.mayBeAnyList || mayBeUnknown(expressionParts))) {
 			result.hasUnknown = true;
 		}
-		parts.push(...texts.map((text) => ({ text, inAttribute: false })));
+		parts.push(...expressionParts);
 	}
 
-	// An ID is always a single name.
-	for (const name of isId ? [parts] : splitByWhitespace(parts)) {
-		const texts = name.map((part) => part.text);
-		const firstUnknown = texts.indexOf(null);
-		if (firstUnknown === -1) {
-			if (texts.join('') !== '') {
-				result.exact.push({
-					name: texts.join(''),
-					inAttribute: name.some((part) => part.inAttribute)
-				});
-			}
+	for (const section of isId ? [parts] : splitByWhitespace(parts)) {
+		const combinations = combine(section);
+		if (combinations === null) {
+			result.hasUnknown = true;
 			continue;
 		}
-		const prefix = texts.slice(0, firstUnknown).join('');
-		const suffix = texts.slice(texts.lastIndexOf(null) + 1).join('');
-		if (prefix === '' && suffix === '') {
-			result.hasUnknown = true;
-		} else {
-			result.partial.push({ prefix, suffix });
+		const namesByCombination = combinations.map((combination) =>
+			(isId ? [combination] : splitByWhitespace(combination))
+				.filter((name) => name.some((part) => part.type === 'unknown' || part.text !== ''))
+				.map(toName)
+		);
+		for (const [index, names] of namesByCombination.entries()) {
+			for (const { name, prefix, suffix, inAttribute } of names) {
+				if (name === null) {
+					if (prefix === '' && suffix === '') {
+						result.hasUnknown = true;
+					} else {
+						result.partial.push({ prefix, suffix });
+					}
+				} else if (
+					!namesByCombination.every((others) => others.some((other) => other.name === name))
+				) {
+					result.conditional.push(name);
+				} else if (index === 0) {
+					result.exact.push({ name, inAttribute });
+				}
+			}
 		}
 	}
 	return result;
 }
 
-function splitByWhitespace(parts: Part[]): Part[][] {
-	const names: Part[][] = [[]];
-	for (const { text, inAttribute } of parts) {
-		if (text === null) {
-			names[names.length - 1].push({ text, inAttribute });
+function toText(text: string, inAttribute = false): Text {
+	return { type: 'text', text, inAttribute };
+}
+
+function toName(parts: (Text | Unknown)[]): {
+	// null if a part of the name is unknown.
+	name: string | null;
+	prefix: string;
+	suffix: string;
+	inAttribute: boolean;
+} {
+	const texts = parts.map((part) => (part.type === 'text' ? part.text : null));
+	const firstUnknown = texts.indexOf(null);
+	return {
+		name: firstUnknown === -1 ? texts.join('') : null,
+		prefix: texts.slice(0, firstUnknown).join(''),
+		suffix: texts.slice(texts.lastIndexOf(null) + 1).join(''),
+		inAttribute: parts.some((part) => part.type === 'text' && part.inAttribute)
+	};
+}
+
+/**
+ * Checks whether the value may start and end with an unknown part, so nothing is known about its names.
+ */
+function mayBeUnknown(parts: Part[]): boolean {
+	const visible = parts.filter((part) => part.type !== 'text' || part.text.trim() !== '');
+	return (
+		visible.length > 0 &&
+		[visible[0], visible[visible.length - 1]].every(
+			(part) =>
+				part.type === 'unknown' || (part.type === 'choice' && part.values.some(mayBeUnknown))
+		)
+	);
+}
+
+function hasUnknownPart(parts: Part[]): boolean {
+	return parts.some(
+		(part) =>
+			part.type === 'unknown' || (part.type === 'choice' && part.values.some(hasUnknownPart))
+	);
+}
+
+/**
+ * Splits the parts at whitespace. Whitespace in choices is kept.
+ */
+function splitByWhitespace<T extends Part>(parts: T[]): (T | Text)[][] {
+	const sections: (T | Text)[][] = [[]];
+	for (const part of parts) {
+		if (part.type !== 'text') {
+			sections[sections.length - 1].push(part);
 			continue;
 		}
-		for (const [index, token] of text.split(/\s+/u).entries()) {
+		for (const [index, token] of part.text.split(/\s+/u).entries()) {
 			if (index > 0) {
-				names.push([]);
+				sections.push([]);
 			}
 			if (token !== '') {
-				names[names.length - 1].push({ text: token, inAttribute });
+				sections[sections.length - 1].push(toText(token, part.inAttribute));
 			}
 		}
 	}
-	return names;
+	return sections;
 }
-
-interface Texts {
-	/** Known texts and unknown parts (null), in order. */
-	texts: (string | null)[];
-	/** Whether an unknown part may contain whitespace, as in `active ? ' on' : ''`. */
-	maySeparate: boolean;
-}
-
-interface ExtractContext {
-	variables: FindVariableContext;
-	/** Results by identifier, as FindVariableContext finds the variable of each identifier only once. */
-	resolved: Map<TSESTree.Identifier, Texts>;
-}
-
-const UNKNOWN: Texts = { texts: [null], maySeparate: false };
 
 /**
- * Splits the value of the expression into known texts and unknown parts.
+ * Lists all combinations of the choices. Returns null if there are too many.
  */
-function extractTexts(context: ExtractContext, expression: TSESTree.Node): Texts {
-	function extract(node: TSESTree.Node): Texts {
-		return extractTexts(context, node);
-	}
-
-	switch (expression.type) {
-		case 'Literal':
-			return typeof expression.value === 'string'
-				? { texts: [expression.value], maySeparate: false }
-				: UNKNOWN;
-		case 'TemplateLiteral':
-			return concat(
-				expression.quasis.flatMap((quasi, index) => [
-					{ texts: quasi.value.cooked === '' ? [] : [quasi.value.cooked], maySeparate: false },
-					...expression.expressions.slice(index, index + 1).map(extract)
-				])
-			);
-		case 'BinaryExpression':
-			return expression.operator === '+'
-				? concat([extract(expression.left), extract(expression.right)])
-				: UNKNOWN;
-		case 'ConditionalExpression':
-			return either(extract(expression.consequent), extract(expression.alternate));
-		case 'LogicalExpression':
-			return either(extract(expression.left), extract(expression.right));
-		case 'TSAsExpression':
-		case 'TSSatisfiesExpression':
-		case 'TSNonNullExpression':
-			return extract(expression.expression);
-		case 'Identifier': {
-			const resolved = context.resolved.get(expression);
-			if (resolved !== undefined) {
-				return resolved;
+function combine(parts: Part[]): (Text | Unknown)[][] | null {
+	let combinations: (Text | Unknown)[][] = [[]];
+	for (const part of parts) {
+		let values: (Text | Unknown)[][] = [];
+		if (part.type === 'choice') {
+			for (const value of part.values) {
+				const combined = combine(value);
+				if (combined === null) {
+					return null;
+				}
+				values = values.concat(combined);
 			}
-			const variable = context.variables.findVariable(expression);
-			const init = variable === null ? null : findConstantInit(variable);
-			const result = init === null ? UNKNOWN : extract(init);
-			context.resolved.set(expression, result);
-			return result;
+		} else {
+			values.push([part]);
 		}
-		default:
-			return UNKNOWN;
+		if (combinations.length * values.length > MAX_COMBINATIONS) {
+			return null;
+		}
+		combinations = combinations.flatMap((before) => values.map((value) => [...before, ...value]));
 	}
+	return combinations;
 }
 
-function concat(parts: Texts[]): Texts {
-	return {
-		texts: parts.flatMap((part) => part.texts),
-		maySeparate: parts.some((part) => part.maySeparate)
-	};
-}
-
-/**
- * Returns an unknown part, with whitespace on the sides where both values always have it.
- */
-function either(...values: [Texts, Texts]): Texts {
-	return {
-		texts: [
-			...(values.every(({ texts }) => /^\s/u.test(texts[0] ?? '')) ? [' '] : []),
-			null,
-			...(values.every(({ texts }) => /\s$/u.test(texts[texts.length - 1] ?? '')) ? [' '] : [])
-		],
-		maySeparate: values.some(
-			({ texts, maySeparate }) => maySeparate || texts.some((text) => /\s/u.test(text ?? ''))
-		)
-	};
+function isRuneWithValue(node: TSESTree.CallExpression): boolean {
+	return (
+		node.callee.type === 'Identifier' &&
+		(node.callee.name === '$derived' || node.callee.name === '$state') &&
+		node.arguments.length === 1
+	);
 }
 
 /**
@@ -204,15 +307,5 @@ function findConstantInit(variable: Variable): TSESTree.Expression | null {
 	) {
 		return null;
 	}
-	const { init } = declarator;
-	if (
-		init?.type === 'CallExpression' &&
-		init.callee.type === 'Identifier' &&
-		(init.callee.name === '$derived' || init.callee.name === '$state') &&
-		init.arguments.length === 1 &&
-		init.arguments[0].type !== 'SpreadElement'
-	) {
-		return init.arguments[0];
-	}
-	return init;
+	return declarator.init;
 }

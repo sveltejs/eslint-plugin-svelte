@@ -12,6 +12,8 @@ import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-
 
 interface Selections {
 	exact: Map<string, AST.SvelteHTMLElement[]>;
+	// Names that an element has only for some values, so another selector cannot replace them.
+	conditional: Set<string>;
 	partial: { prefix: string; suffix: string; element: AST.SvelteHTMLElement }[];
 	universalSelector: boolean;
 }
@@ -68,8 +70,6 @@ export default createRule('consistent-selector-style', {
 		const checkGlobal = context.options[0]?.checkGlobal ?? false;
 		const style = context.options[0]?.style ?? ['type', 'id', 'class'];
 
-		const whitelistedClasses: string[] = [];
-
 		const selections: {
 			class: Selections;
 			id: Selections;
@@ -77,11 +77,13 @@ export default createRule('consistent-selector-style', {
 		} = {
 			class: {
 				exact: new Map(),
+				conditional: new Set(),
 				partial: [],
 				universalSelector: false
 			},
 			id: {
 				exact: new Map(),
+				conditional: new Set(),
 				partial: [],
 				universalSelector: false
 			},
@@ -131,7 +133,7 @@ export default createRule('consistent-selector-style', {
 		 * Checks a class selector
 		 */
 		function checkClassSelector(node: SelectorClass): void {
-			if (selections.class.universalSelector || whitelistedClasses.includes(node.value)) {
+			if (selections.class.universalSelector || selections.class.conditional.has(node.value)) {
 				return;
 			}
 			const selection = matchSelection(selections.class, node.value);
@@ -160,7 +162,7 @@ export default createRule('consistent-selector-style', {
 		 * Checks an ID selector
 		 */
 		function checkIdSelector(node: SelectorIdentifier): void {
-			if (selections.id.universalSelector) {
+			if (selections.id.universalSelector || selections.id.conditional.has(node.value)) {
 				return;
 			}
 			const selection = matchSelection(selections.id, node.value);
@@ -219,7 +221,7 @@ export default createRule('consistent-selector-style', {
 				addToArrayMap(selections.type, node.name.name, node);
 				for (const attribute of node.startTag.attributes) {
 					if (attribute.type === 'SvelteDirective' && attribute.kind === 'Class') {
-						whitelistedClasses.push(attribute.key.name.name);
+						selections.class.conditional.add(attribute.key.name.name);
 					}
 					if (
 						attribute.type !== 'SvelteAttribute' ||
@@ -231,6 +233,9 @@ export default createRule('consistent-selector-style', {
 					const names = extractAttributeNames(context, attribute);
 					for (const { name } of names.exact) {
 						addToArrayMap(target.exact, name, node);
+					}
+					for (const name of names.conditional) {
+						target.conditional.add(name);
 					}
 					for (const { prefix, suffix } of names.partial) {
 						target.partial.push({ prefix, suffix, element: node });
