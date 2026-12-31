@@ -53,13 +53,12 @@ function problemOf(url: Url, isLink: boolean): (typeof PROBLEMS)[number] | null 
 	const text = String(url).replace(/^[\u0000-\u0020]+|[\t\n\r]/gu, '');
 	if (/^(?:$|[#?])/u.test(text) || text.startsWith(OPEN)) return null;
 	if (text.startsWith(SOMETIMES_RESOLVED)) return 'missing';
-	if (text.startsWith(RESOLVED) || text.startsWith(RESOLVED_PATH_OR_QUERY)) {
+	const isPath = text.startsWith(RESOLVED);
+	if (isPath || text.startsWith(RESOLVED_PATH_OR_QUERY)) {
 		const suffix = text.slice(1);
 		if (suffix.trim() === '' || /^[#?]/u.test(suffix)) return null;
-		const isPath = text.startsWith(RESOLVED)
-			? !suffix.trim().startsWith(UNKNOWN)
-			: suffix.startsWith('/');
-		return isPath ? 'pathAfterResolve' : 'unverified';
+		const isWrong = isPath ? !suffix.trim().startsWith(UNKNOWN) : suffix.startsWith('/');
+		return isWrong ? 'pathAfterResolve' : 'unverified';
 	}
 	if (/^(?:[a-z][\d+\-.a-z]*:|[/\\]{2})/iu.test(text)) return isLink ? null : 'unverified';
 	return /^[/\\]/u.test(text) ? 'missing' : 'unverified';
@@ -425,12 +424,8 @@ class UrlEvaluator {
 			// The function of a parameter or a prop is not known, also if there is a default value.
 			const parent = (definition.name as TSESTree.Node).parent!;
 			if (parent.type === 'RestElement') {
-				if (purpose !== 'urls') return [null];
-				const isRead =
-					this.unchanged.get(parent) ??
-					this.referencesOf(definition).every((it) => this.isOnlyRead(it.identifier, new Set()));
-				this.unchanged.set(parent, isRead);
-				return [isRead ? parent : null];
+				const names = this.referencesOf(definition).map(({ identifier }) => identifier);
+				return [purpose === 'urls' && this.areOnlyRead(parent, names) ? parent : null];
 			}
 			if (this.isProp(definition)) return [''];
 			const writes = this.referencesOf(definition).filter((reference) => reference.isWrite());
@@ -512,29 +507,24 @@ class UrlEvaluator {
 
 	private propertiesOfLiteral(object: LiteralObject, key: Key, purpose: Purpose): Source[] {
 		if (object.type === 'ArrayExpression') {
-			const items = object.elements;
-			if (key === ITEMS) return items.map(itemOf);
+			const items = object.elements.map(itemOf);
+			if (key === ITEMS) return items;
 			// `links[i]` can be each item.
-			if (key === null && purpose === 'objects') return [undefined, ...items.map(itemOf)];
-			if (key === null) return [null];
+			if (key === null) return purpose === 'objects' ? [undefined, ...items] : [null];
 			// `length` and the methods.
 			if (!/^\d+$/u.test(key)) return [''];
 			// A spread moves the items after it.
-			const isMoved = items.slice(0, Number(key)).some((item) => item?.type === 'SpreadElement');
-			return [isMoved ? null : itemOf(items[Number(key)])];
+			return [items.slice(0, Number(key)).includes(null) ? null : items[Number(key)]];
 		}
-		if (key === null && purpose === 'objects') {
-			const values = object.properties.map((it) =>
-				'value' in it && it.kind === 'init' ? it.value : null
-			);
-			return [undefined, ...(values as Source[])];
-		}
+		const values = object.properties.map((it) =>
+			'value' in it && it.kind === 'init' ? (it.value as TSESTree.Expression) : null
+		);
+		if (key === null && purpose === 'objects') return [undefined, ...values];
 		if (typeof key !== 'string') return [null];
 		const names = object.properties.map((it) => (it.type === 'Property' ? this.keyOf(it) : null));
 		const index = Math.max(names.lastIndexOf(key), names.lastIndexOf(null));
 		if (index === -1) return [undefined];
-		const { kind, value } = object.properties[index] as TSESTree.Property;
-		return [names[index] === key && kind === 'init' ? (value as TSESTree.Expression) : null];
+		return [names[index] === key ? values[index] : null];
 	}
 
 	/** Whether the code only reads the object, and everything that contains it. */
@@ -543,9 +533,14 @@ class UrlEvaluator {
 		while (['ArrayExpression', 'ObjectExpression', 'Property'].includes(root.parent!.type)) {
 			root = root.parent!;
 		}
-		const isUnchanged = this.unchanged.get(root) ?? this.isOnlyRead(root, new Set());
-		this.unchanged.set(root, isUnchanged);
-		return isUnchanged;
+		return this.areOnlyRead(root, [root]);
+	}
+
+	/** Whether the code only reads the object, which has these uses. */
+	private areOnlyRead(object: TSESTree.Node, uses: TSESTree.Node[]): boolean {
+		const isRead = this.unchanged.get(object) ?? uses.every((it) => this.isOnlyRead(it, new Set()));
+		this.unchanged.set(object, isRead);
+		return isRead;
 	}
 
 	/** Whether all uses of a value are known to only read it, also after it gets another name. */
@@ -593,14 +588,12 @@ class UrlEvaluator {
 			case 'Property':
 				return parent.key === node || this.isOnlyRead(parent.parent, seen);
 			case 'MemberExpression':
+				return parent.property === node || this.isOnlyRead(parent, seen);
 			case 'ConditionalExpression':
+				return parent.test === node || this.isOnlyRead(parent, seen);
 			case 'ArrayExpression':
 			case 'LogicalExpression':
-				return (
-					('property' in parent && parent.property === node) ||
-					('test' in parent && parent.test === node) ||
-					this.isOnlyRead(parent, seen)
-				);
+				return this.isOnlyRead(parent, seen);
 			case 'SpreadElement':
 				return parent.parent.type !== 'CallExpression' && this.isOnlyRead(parent.parent, seen);
 			case 'SvelteMustacheTag':
@@ -630,15 +623,8 @@ class UrlEvaluator {
 		const tsNode = this.tsNodeOf(node);
 		if (!checker || !tsNode) return urls;
 
-		const isMember = key === null && node.type === 'MemberExpression';
-		const name = isMember ? this.keyOf(node) : key;
-		// `{href}` is a property and a variable.
-		const ownSymbol = isMember || key === null ? undefined : checker.getSymbolAtLocation(tsNode);
-		const symbol =
-			name === null
-				? (checker.getShorthandAssignmentValueSymbol(tsNode.parent) ??
-					checker.getSymbolAtLocation(tsNode))
-				: this.propertyOf(isMember ? this.tsNodeOf(node.object)! : tsNode, name);
+		const ownSymbol = this.symbolOf(node, tsNode);
+		const symbol = key === null ? ownSymbol : this.propertyOf(tsNode, key);
 		if (key !== null && !symbol) return urls;
 		const ownType = checker.getTypeAtLocation(tsNode);
 		const type = key === null ? ownType : checker.getTypeOfSymbol(symbol!);
@@ -653,7 +639,7 @@ class UrlEvaluator {
 			this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
 		const falsy = this.falsyOf(type);
-		const isUnchecked = this.isUnchecked(node, key === null ? symbol : ownSymbol);
+		const isUnchecked = this.isUnchecked(node, ownSymbol);
 		// Without `strictNullChecks`, types do not show null.
 		const isLoose = checker.isTypeAssignableTo(checker.getNullType(), checker.getStringType());
 		const isInferred = node.type === 'LogicalExpression' && !isLoose;
@@ -673,7 +659,8 @@ class UrlEvaluator {
 					// `(count && '?a') as string` can still be 0.
 					return isInferred || falsy.length === 0 ? falsy : [FALSY_TEXT];
 				default:
-					return [isWritten && isTruthyUrl(url) && !String(url).startsWith(OPEN) ? RESOLVED : url];
+					if (!isWritten || !isTruthyUrl(url) || url === RESOLVED) return [url];
+					return [String(url).startsWith(OPEN) ? url : RESOLVED_PATH_OR_QUERY];
 			}
 		});
 	}
@@ -697,6 +684,15 @@ class UrlEvaluator {
 		const { type, parent } = declaration as TS.VariableDeclaration;
 		const isItem = parent?.parent?.kind === ts.SyntaxKind.ForOfStatement;
 		return isItem || Boolean(type) || ts.isParameter(declaration);
+	}
+
+	private symbolOf(node: TSESTree.Node, tsNode: TS.Node): TS.Symbol | undefined {
+		const name = node.type === 'MemberExpression' ? this.keyOf(node) : null;
+		if (name !== null)
+			return this.propertyOf(this.tsNodeOf((node as TSESTree.MemberExpression).object)!, name);
+		// `{href}` is a property and a variable.
+		const variable = this.checker!.getShorthandAssignmentValueSymbol(tsNode.parent);
+		return variable ?? this.checker!.getSymbolAtLocation(tsNode);
 	}
 
 	private objectTypeOf(node: TS.Node): TS.Type {
@@ -783,7 +779,7 @@ class UrlEvaluator {
 	}
 }
 
-function itemOf(item: TSESTree.ArrayExpression['elements'][number] | undefined): Source {
+function itemOf(item: TSESTree.ArrayExpression['elements'][number]): Source {
 	return item?.type === 'SpreadElement' ? null : (item ?? undefined);
 }
 
