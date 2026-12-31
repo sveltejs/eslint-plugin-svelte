@@ -1,4 +1,5 @@
 import type { TSESTree } from '@typescript-eslint/types';
+import type { Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import type { RuleContext } from '../types.js';
 import { FindVariableContext } from './ast-utils.js';
@@ -29,14 +30,22 @@ export function extractAttributeNames(
 ): AttributeNames {
 	const result: AttributeNames = { exact: [], partial: [], hasUnknown: false };
 	const parts: Part[] = [];
+	const isId = attribute.key.name === 'id';
 	for (const value of attribute.value) {
 		if (value.type === 'SvelteLiteral') {
 			parts.push({ text: value.value, inAttribute: true });
 			continue;
 		}
-		const texts = extractTexts(new FindVariableContext(context), value.expression);
+		const { texts, maySeparate } = extractTexts(
+			{ variables: new FindVariableContext(context), resolved: new Map() },
+			value.expression
+		);
 		const visible = texts.filter((text) => text === null || text.trim() !== '');
-		if (visible.length > 0 && visible[0] === null && visible[visible.length - 1] === null) {
+		if (
+			!isId &&
+			(maySeparate ||
+				(visible.length > 0 && visible[0] === null && visible[visible.length - 1] === null))
+		) {
 			// The expression may contain several names.
 			result.hasUnknown = true;
 		}
@@ -44,7 +53,7 @@ export function extractAttributeNames(
 	}
 
 	// An ID is always a single name.
-	for (const name of attribute.key.name === 'id' ? [parts] : splitByWhitespace(parts)) {
+	for (const name of isId ? [parts] : splitByWhitespace(parts)) {
 		const texts = name.map((part) => part.text);
 		const firstUnknown = texts.indexOf(null);
 		if (firstUnknown === -1) {
@@ -86,55 +95,97 @@ function splitByWhitespace(parts: Part[]): Part[][] {
 	return names;
 }
 
+interface Texts {
+	/** Known texts and unknown parts (null), in order. */
+	texts: (string | null)[];
+	/** Whether an unknown part may contain whitespace, as in `active ? ' on' : ''`. */
+	maySeparate: boolean;
+}
+
+interface ExtractContext {
+	variables: FindVariableContext;
+	/** Results by identifier, as FindVariableContext finds the variable of each identifier only once. */
+	resolved: Map<TSESTree.Identifier, Texts>;
+}
+
+const UNKNOWN: Texts = { texts: [null], maySeparate: false };
+
 /**
- * Splits the value of the expression into known texts and unknown parts (null).
+ * Splits the value of the expression into known texts and unknown parts.
  */
-function extractTexts(context: FindVariableContext, expression: TSESTree.Node): (string | null)[] {
+function extractTexts(context: ExtractContext, expression: TSESTree.Node): Texts {
+	function extract(node: TSESTree.Node): Texts {
+		return extractTexts(context, node);
+	}
+
 	switch (expression.type) {
 		case 'Literal':
-			return [typeof expression.value === 'string' ? expression.value : null];
+			return typeof expression.value === 'string'
+				? { texts: [expression.value], maySeparate: false }
+				: UNKNOWN;
 		case 'TemplateLiteral':
-			return expression.quasis
-				.flatMap((quasi, index) => [
-					quasi.value.cooked,
-					...(index < expression.expressions.length
-						? extractTexts(context, expression.expressions[index])
-						: [])
+			return concat(
+				expression.quasis.flatMap((quasi, index) => [
+					{ texts: quasi.value.cooked === '' ? [] : [quasi.value.cooked], maySeparate: false },
+					...expression.expressions.slice(index, index + 1).map(extract)
 				])
-				.filter((text) => text !== '');
+			);
 		case 'BinaryExpression':
 			return expression.operator === '+'
-				? [...extractTexts(context, expression.left), ...extractTexts(context, expression.right)]
-				: [null];
-		case 'ConditionalExpression': {
-			const branches = [expression.consequent, expression.alternate].map((branch) =>
-				extractTexts(context, branch)
-			);
-			// Only whether the value is always separated from the text around it matters here.
-			return [
-				...(branches.every((texts) => /^\s/u.test(texts[0] ?? '')) ? [' '] : []),
-				null,
-				...(branches.every((texts) => /\s$/u.test(texts[texts.length - 1] ?? '')) ? [' '] : [])
-			];
-		}
+				? concat([extract(expression.left), extract(expression.right)])
+				: UNKNOWN;
+		case 'ConditionalExpression':
+			return either(extract(expression.consequent), extract(expression.alternate));
+		case 'LogicalExpression':
+			return either(extract(expression.left), extract(expression.right));
+		case 'TSAsExpression':
+		case 'TSSatisfiesExpression':
+		case 'TSNonNullExpression':
+			return extract(expression.expression);
 		case 'Identifier': {
-			const init = findConstantInit(context, expression);
-			return init === null ? [null] : extractTexts(context, init);
+			const resolved = context.resolved.get(expression);
+			if (resolved !== undefined) {
+				return resolved;
+			}
+			const variable = context.variables.findVariable(expression);
+			const init = variable === null ? null : findConstantInit(variable);
+			const result = init === null ? UNKNOWN : extract(init);
+			context.resolved.set(expression, result);
+			return result;
 		}
 		default:
-			return [null];
+			return UNKNOWN;
 	}
 }
 
+function concat(parts: Texts[]): Texts {
+	return {
+		texts: parts.flatMap((part) => part.texts),
+		maySeparate: parts.some((part) => part.maySeparate)
+	};
+}
+
 /**
- * Finds the initial value of a variable that never changes.
+ * Returns an unknown part, with whitespace on the sides where both values always have it.
  */
-function findConstantInit(
-	context: FindVariableContext,
-	node: TSESTree.Identifier
-): TSESTree.Expression | null {
-	const variable = context.findVariable(node);
-	if (variable === null || variable.identifiers.length !== 1) {
+function either(...values: [Texts, Texts]): Texts {
+	return {
+		texts: [
+			...(values.every(({ texts }) => /^\s/u.test(texts[0] ?? '')) ? [' '] : []),
+			null,
+			...(values.every(({ texts }) => /\s$/u.test(texts[texts.length - 1] ?? '')) ? [' '] : [])
+		],
+		maySeparate: values.some(
+			({ texts, maySeparate }) => maySeparate || texts.some((text) => /\s/u.test(text ?? ''))
+		)
+	};
+}
+
+/**
+ * Finds the value of a variable that is never reassigned.
+ */
+function findConstantInit(variable: Variable): TSESTree.Expression | null {
+	if (variable.identifiers.length !== 1) {
 		return null;
 	}
 	const declarator = variable.identifiers[0].parent;
@@ -153,5 +204,15 @@ function findConstantInit(
 	) {
 		return null;
 	}
-	return declarator.init;
+	const { init } = declarator;
+	if (
+		init?.type === 'CallExpression' &&
+		init.callee.type === 'Identifier' &&
+		(init.callee.name === '$derived' || init.callee.name === '$state') &&
+		init.arguments.length === 1 &&
+		init.arguments[0].type !== 'SpreadElement'
+	) {
+		return init.arguments[0];
+	}
+	return init;
 }
