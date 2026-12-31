@@ -1,1 +1,1 @@
-<div style:color="{red}" style:width="12px">...</div>
+<div style="color: {red}; width: 12px">...</div>

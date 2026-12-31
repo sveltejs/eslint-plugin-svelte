@@ -1,0 +1,32 @@
+- message: Can use style directives instead.
+  line: 7
+  column: 13
+  suggestions: null
+- message: Can use style directives instead.
+  line: 8
+  column: 32
+  suggestions: null
+- message: Can use style directives instead.
+  line: 9
+  column: 13
+  suggestions: null
+- message: Can use style directives instead.
+  line: 9
+  column: 30
+  suggestions: null
+- message: Can use style directives instead.
+  line: 10
+  column: 14
+  suggestions: null
+- message: Can use style directives instead.
+  line: 10
+  column: 43
+  suggestions: null
+- message: Can use style directives instead.
+  line: 12
+  column: 13
+  suggestions: null
+- message: Can use style directives instead.
+  line: 12
+  column: 30
+  suggestions: null

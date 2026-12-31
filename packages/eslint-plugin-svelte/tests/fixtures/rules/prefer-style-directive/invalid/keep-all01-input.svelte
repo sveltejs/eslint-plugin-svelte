@@ -9,11 +9,9 @@
 <div style="position: sticky; position: -webkit-sticky; color: red">3</div>
 <div style="margin-top: 8px; {c ? 'margin: 4px; margin-top: 2px' : ''}; color: red">4</div>
 <div style="background: url(data:image/png;base64,AAAA); color: red">5</div>
-<!-- One of two overlapping properties can be updated alone: no fix -->
-<div style="margin: {gap}px; margin-top: 1px; {c ? 'color: red' : ''}">6</div>
-<div style="margin: 4px; padding: {c ? 0 : 2}px" style:margin-top={c ? '0' : null}>7</div>
-<div style="padding: {gap}px" style:margin="4px" style:margin-top={c ? '0' : null}>8</div>
-<div style:margin-top="1px" style="margin: 4px; color: red">9</div>
+<!-- An update can set one of two overlapping properties without the other: no fix -->
+<div style="margin: {gap}px; margin-top: 1px">6</div>
+<div style="margin-top: {gap}px; margin: 1px">7</div>
+<div style="margin: 4px; {c ? 'margin-top: 0' : ''}">8</div>
 <!-- Static values keep the order: fix -->
-<div style="margin: 4px; color: red; margin-top: 1px">10</div>
-<div style="margin: 4px; color: red" style:margin-top="1px">11</div>
+<div style="margin: 4px; color: red; margin-top: 1px">9</div>
