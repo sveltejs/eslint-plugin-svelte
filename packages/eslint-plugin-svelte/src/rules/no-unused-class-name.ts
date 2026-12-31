@@ -2,6 +2,7 @@ import { createRule } from '../utils/index.js';
 import type { AST } from 'svelte-eslint-parser';
 import type { Root } from 'postcss';
 import { findClassesInAttribute } from '../utils/ast-utils.js';
+import { findCertainClassNames } from '../utils/class-names.js';
 import type { SourceCode } from '../types.js';
 import { toRegExp } from '../utils/regexp.js';
 import { parseSelector } from '../utils/css-utils/index.js';
@@ -46,7 +47,11 @@ export default createRule('no-unused-class-name', {
 				if (node.kind !== 'html') {
 					return;
 				}
-				const classes = node.startTag.attributes.flatMap(findClassesInAttribute);
+				const classes = node.startTag.attributes.flatMap((attribute) =>
+					attribute.type === 'SvelteAttribute' && attribute.key.name === 'class'
+						? findCertainClassNames(context, attribute)
+						: findClassesInAttribute(attribute)
+				);
 				for (const className of classes) {
 					classesUsedInTemplate.push({ className, loc: node.startTag.loc });
 				}
