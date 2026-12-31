@@ -1,0 +1,9 @@
+- message: Found a mutable instance of the built-in URLSearchParams class. Use
+    SvelteURLSearchParams instead.
+  line: 5
+  column: 23
+  suggestions: null
+- message: Found a mutable instance of the built-in Date class. Use SvelteDate instead.
+  line: 8
+  column: 21
+  suggestions: null

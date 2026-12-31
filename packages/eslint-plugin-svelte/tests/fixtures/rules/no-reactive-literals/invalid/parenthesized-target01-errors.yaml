@@ -1,0 +1,49 @@
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 2
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 3
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 4
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 5
+  column: 2
+  suggestions:
+    - desc: Move the literal out of the reactive statement into an assignment
+      messageId: fixReactiveLiteral
+      output: |
+        <script>
+        	$: /** @type {number} */ (count) = 0;
+        	$: [(first)] = [];
+        	$: ({ second: (second) = 1 } = {});
+        	let whole = 0
+        	$: ({ inner } = {});
+        </script>
+
+        {count}{first}{second}{whole}{inner}
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 6
+  column: 2
+  suggestions:
+    - desc: Move the literal out of the reactive statement into an assignment
+      messageId: fixReactiveLiteral
+      output: |
+        <script>
+        	$: /** @type {number} */ (count) = 0;
+        	$: [(first)] = [];
+        	$: ({ second: (second) = 1 } = {});
+        	$: (whole = 0);
+        	let { inner } = {}
+        </script>
+
+        {count}{first}{second}{whole}{inner}

@@ -33,6 +33,7 @@ import noDupeOnDirectives from '../rules/no-dupe-on-directives.js';
 import noDupeStyleProperties from '../rules/no-dupe-style-properties.js';
 import noDupeUseDirectives from '../rules/no-dupe-use-directives.js';
 import noDynamicSlotName from '../rules/no-dynamic-slot-name.js';
+import noEventDirective from '../rules/no-event-directive.js';
 import noExportLoadInSvelteModuleInKitPages from '../rules/no-export-load-in-svelte-module-in-kit-pages.js';
 import noExtraReactiveCurlies from '../rules/no-extra-reactive-curlies.js';
 import noGotoWithoutBase from '../rules/no-goto-without-base.js';
@@ -51,6 +52,7 @@ import noReactiveFunctions from '../rules/no-reactive-functions.js';
 import noReactiveLiterals from '../rules/no-reactive-literals.js';
 import noReactiveReassign from '../rules/no-reactive-reassign.js';
 import noRestrictedHtmlElements from '../rules/no-restricted-html-elements.js';
+import noScriptContextModule from '../rules/no-script-context-module.js';
 import noShorthandStylePropertyOverrides from '../rules/no-shorthand-style-property-overrides.js';
 import noSpacesAroundEqualSignsInAttribute from '../rules/no-spaces-around-equal-signs-in-attribute.js';
 import noStoreAsync from '../rules/no-store-async.js';
@@ -122,6 +124,7 @@ export const rules = [
 	noDupeStyleProperties,
 	noDupeUseDirectives,
 	noDynamicSlotName,
+	noEventDirective,
 	noExportLoadInSvelteModuleInKitPages,
 	noExtraReactiveCurlies,
 	noGotoWithoutBase,
@@ -140,6 +143,7 @@ export const rules = [
 	noReactiveLiterals,
 	noReactiveReassign,
 	noRestrictedHtmlElements,
+	noScriptContextModule,
 	noShorthandStylePropertyOverrides,
 	noSpacesAroundEqualSignsInAttribute,
 	noStoreAsync,

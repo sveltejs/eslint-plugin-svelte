@@ -62,6 +62,8 @@ export default createRule('prefer-svelte-reactivity', {
 				}
 			}),
 			'Program:exit'() {
+				// The same instance can be reached more than once, e.g. through `cond ? window : globalThis`.
+				const checked = new Map<TSESTree.Node, Set<string>>();
 				const referenceTracker = new ReferenceTracker(context.sourceCode.scopeManager.globalScope!);
 				for (const { node, path } of referenceTracker.iterateGlobalReferences({
 					Date: {
@@ -80,6 +82,11 @@ export default createRule('prefer-svelte-reactivity', {
 						[ReferenceTracker.CONSTRUCT]: true
 					}
 				})) {
+					const checkedClasses = checked.get(node) ?? new Set();
+					if (checkedClasses.has(path[0])) {
+						continue;
+					}
+					checked.set(node, checkedClasses.add(path[0]));
 					const messageId =
 						path[0] === 'Date'
 							? 'mutableDateUsed'
@@ -95,13 +102,12 @@ export default createRule('prefer-svelte-reactivity', {
 						// so it doesn't need to be reactive.
 						continue;
 					}
-					for (const exportedVar of exportedVars) {
-						if (isIn(node, exportedVar)) {
-							context.report({
-								messageId,
-								node
-							});
-						}
+					if (exportedVars.some((exportedVar) => isIn(node, exportedVar))) {
+						context.report({
+							messageId,
+							node
+						});
+						continue;
 					}
 					if (path[0] === 'Date' && isDateMutable(referenceTracker, node as TSESTree.Expression)) {
 						context.report({
