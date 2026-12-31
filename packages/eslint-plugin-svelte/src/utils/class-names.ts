@@ -94,24 +94,46 @@ export function findCertainClassNames(
 	context: RuleContext,
 	attribute: AST.SvelteAttribute
 ): string[] {
-	// Svelte writes `null` and `undefined` as an empty text, but Svelte 3 and 4 keep them next to other text.
-	const keepsNullish = getSvelteVersion() === '3/4' && attribute.value.length > 1;
-	let classes: Value[] = [''];
-	for (const part of attribute.value) {
-		classes =
-			part.type === 'SvelteLiteral'
-				? combine(classes, [part.value], (a, b) => `${a}${b}`)
-				: combine(
-						classes,
-						new ValueFinder(context).find(part.expression),
-						(a, b) => `${a}${keepsNullish ? b : (b ?? '')}`
-					);
-	}
-	const [first, ...others] = classes.map((value) => String(value).split(/\s+/u));
+	const [first, ...others] = findAttributeTexts(context, attribute).map((text) =>
+		text.split(/\s+/u)
+	);
 	return [...new Set(first)].filter(
 		(name) =>
 			name !== '' && !name.includes(UNKNOWN) && others.every((names) => names.includes(name))
 	);
+}
+
+/** Finds the text of an attribute. Returns null if the text can change or is not known. */
+export function findKnownText(
+	context: RuleContext,
+	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute
+): string | null {
+	const texts = findAttributeTexts(context, attribute);
+	return texts.length === 1 && !texts[0].includes(UNKNOWN) ? texts[0] : null;
+}
+
+/** Finds all texts that an attribute may have. */
+function findAttributeTexts(
+	context: RuleContext,
+	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute
+): string[] {
+	const parts = attribute.type === 'SvelteAttribute' ? attribute.value : [attribute];
+	// Svelte writes `null` and `undefined` as an empty text, but Svelte 3 and 4 keep them next to other text.
+	const keepsNullish = getSvelteVersion() === '3/4' && parts.length > 1;
+	let texts: Value[] = [''];
+	for (const part of parts) {
+		texts =
+			part.type === 'SvelteLiteral'
+				? combine(texts, [part.value], (a, b) => `${a}${b}`)
+				: combine(
+						texts,
+						new ValueFinder(context).find(
+							part.type === 'SvelteShorthandAttribute' ? part.value : part.expression
+						),
+						(a, b) => `${a}${keepsNullish ? b : (b ?? '')}`
+					);
+	}
+	return texts.map(String);
 }
 
 /** Calculates the result for every pair of values. */
