@@ -81,7 +81,7 @@ const ELEMENT_METHODS = new Set('at find findLast get pop shift'.split(' '));
 /** Methods that return a new array or an iterator with the same elements. */
 const COPY_METHODS = new Set(
 	(
-		'concat entries filter flat keys next reverse slice sort splice toReversed toSorted toSpliced ' +
+		'concat drop entries filter flat keys next reverse slice sort splice take toArray toReversed toSorted toSpliced ' +
 		'values with'
 	).split(' ')
 );
@@ -121,7 +121,8 @@ function isNativeElement(
 	return (
 		element.type === 'SvelteElement' &&
 		element.kind !== 'component' &&
-		/^(?:svelte:(?:body|document|window)|(?!slot$)[^-:]+)$/u.test(element.name.name)
+		/^(?:svelte:(?:body|document|window)|(?!slot$)[^-:]+)$/u.test(element.name.name) &&
+		!findAttribute(element, 'is')
 	);
 }
 
@@ -147,7 +148,7 @@ function isPrimitive(context: RuleContext, node: TSESTree.Node): boolean {
 				isPrimitive(context, node.right)
 			);
 		case 'CallExpression':
-			return /^(?:Boolean|JSON\.stringify|Math\.\w+|Number|String|parseFloat|parseInt)$/u.test(
+			return /^(?:Array\.isArray|Boolean|JSON\.stringify|Math\.\w+|Number(?:\.is\w+)?|String|parseFloat|parseInt)$/u.test(
 				getGlobalName(context, node.callee) ?? ''
 			);
 		default:
@@ -189,7 +190,10 @@ function isWholeValue(context: RuleContext, node: TSESTree.Node): boolean {
 	if (node.type === 'ConditionalExpression') {
 		return isWholeValue(context, node.consequent) || isWholeValue(context, node.alternate);
 	}
-	if ('expression' in node) return isWholeValue(context, node.expression as TSESTree.Node);
+	// `expression` of a function is a boolean.
+	if ('expression' in node && typeof node.expression === 'object') {
+		return isWholeValue(context, node.expression as TSESTree.Node);
+	}
 	return node.type !== 'MemberExpression' && !isPrimitive(context, node);
 }
 
@@ -282,8 +286,9 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			} else {
 				// The first parameter of `reduce()` is the result.
 				const initial = name.startsWith('reduce') ? call.arguments[1] : null;
-				// With `null`, the callback may return an element as the first result.
-				const skip = initial && !(initial.type === 'Literal' && initial.value === null) ? 1 : 0;
+				// Without a value, the callback may return an element as the first result.
+				const skip =
+					initial && !/^(?:null|undefined)$/u.test(context.sourceCode.getText(initial)) ? 1 : 0;
 				if (callback.params.slice(skip).some((param) => isTargetChanged(param, false))) return true;
 			}
 		}
@@ -344,7 +349,11 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		}
 		// e.g. `Object.assign(a, v)`
 		const [target] = call.arguments;
-		if (name === 'Object.assign' && target.type === 'Identifier' && isTargetChanged(target, true)) {
+		if (
+			name === 'Object.assign' &&
+			target.type !== 'ObjectExpression' &&
+			isTargetChanged(target, true)
+		) {
 			return true;
 		}
 		// The result shares nothing with the object.
@@ -468,7 +477,7 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				return isTargetChanged(parent.then?.value ?? null, isCopy);
 			case 'SvelteDirective':
 				if (parent.kind === 'Binding') return isPart || !isNativeElement(parent.parent.parent);
-				return parent.kind === 'Action' && isWhole;
+				return isWhole && /^(?:Action|Animation|Transition)$/u.test(parent.kind);
 			case 'SvelteShorthandAttribute':
 			case 'SvelteSpreadAttribute':
 				return (

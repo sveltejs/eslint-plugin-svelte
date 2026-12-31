@@ -8,6 +8,11 @@
 		mode = data.loading ? ('busy' as const) : ('idle' as const);
 	});
 
+	let isList = $state(Array.isArray(data.list));
+	$effect(() => {
+		isList = Array.isArray(data.list);
+	});
+
 	let rows = $state(data.rows);
 	$effect(() => {
 		rows = data.rows;
@@ -46,3 +51,5 @@
 </select>
 {id}
 {labels.join()}{sorted.length}
+<button onclick={rows.onclick ?? (() => {})}>Click</button>
+<Child {isList} />
