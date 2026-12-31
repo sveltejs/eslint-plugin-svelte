@@ -26,7 +26,7 @@ const SOMETIMES_RESOLVED = '\uE003';
 const FALSY = '\uE004';
 /** The same, but it is not null or undefined. */
 const FALSY_TEXT = '\uE004\uE004';
-/** null of an array item that is missing. The type does not show that. */
+/** An array item can be missing, but the type does not show that. Only `??`, `||` and `&&` use this. */
 const MISSING = '\uE005';
 /** An unknown value that is not null or undefined. */
 const NOT_NULLISH = [UNKNOWN_TEXT, FALSY_TEXT];
@@ -46,7 +46,8 @@ const MAX_COMBINATIONS = 100;
 const PROBLEMS = ['missing', 'pathAfterResolve', 'unverified'] as const;
 
 function problemOf(url: Url, isLink: boolean): (typeof PROBLEMS)[number] | null {
-	if (isTruthyUrl(url) === undefined || url === FALSY_TEXT) return isLink ? null : 'unverified';
+	if (url === MISSING) return null;
+	if (url === null || url === FALSY || url === FALSY_TEXT) return isLink ? null : 'unverified';
 	// Browsers ignore these characters.
 	// eslint-disable-next-line no-control-regex -- U+0000 to U+0020 is intended
 	const text = String(url).replace(/^[\u0000-\u0020]+|[\t\n\r]/gu, '');
@@ -89,9 +90,8 @@ function settle(urls: Url[]): Url[] {
 function concat(parts: Url[][], nullish: string): Url[] {
 	let texts = [''];
 	for (const urls of parts) {
-		const part = urls.map((url) =>
-			String(url === MISSING ? nullish : (url ?? nullish)).replace(/\ue004+/u, UNKNOWN)
-		);
+		const values = urls.filter((url) => url !== MISSING);
+		const part = values.map((url) => String(url ?? nullish).replace(/\ue004+/u, UNKNOWN));
 		const isTooMany = texts.length > 1 && texts.length * part.length > MAX_COMBINATIONS;
 		const followers = isTooMany ? [`${UNKNOWN_TEXT}?`] : part;
 		texts = unique(
@@ -597,11 +597,6 @@ class UrlEvaluator {
 		const tsNode = this.tsNodeOf(node);
 		if (!checker || !tsNode) return urls;
 
-		function propertyOf(object: TS.Node, name: string): TS.Symbol | undefined {
-			const type = checker!.getNonNullableType(checker!.getTypeAtLocation(object));
-			return checker!.getPropertyOfType(type, name);
-		}
-
 		const isMember = key === null && node.type === 'MemberExpression';
 		const name = isMember ? this.keyOf(node) : key;
 		// `{href}` is a property and a variable.
@@ -609,18 +604,45 @@ class UrlEvaluator {
 			name === null
 				? (checker.getShorthandAssignmentValueSymbol(tsNode.parent) ??
 					checker.getSymbolAtLocation(tsNode))
-				: propertyOf(isMember ? this.tsNodeOf(node.object)! : tsNode, name);
+				: this.propertyOf(isMember ? this.tsNodeOf(node.object)! : tsNode, name);
 		if (key !== null && !symbol) return urls;
 		const type =
 			key === null ? checker.getTypeAtLocation(tsNode) : checker.getTypeOfSymbol(symbol!);
 		// `{...attrs}` sets nothing if `attrs` is undefined.
 		const isNullable = [type, checker.getTypeAtLocation(tsNode)].some((it) => this.isNullable(it));
 		// `path` in `path ? resolve(path) : path`
-		if (isNullable && checker.getNonNullableType(type).flags & this.tsTools!.ts.TypeFlags.Never) {
-			return [null];
-		}
-		// TypeScript also infers `ResolvedPathname` for `href ?? '/about'`, so the type of a variable or
-		// a property must be in its declaration. A constant has a narrower type where it is used.
+		const isNever = checker.getNonNullableType(type).flags & this.tsTools!.ts.TypeFlags.Never;
+		if (isNullable && isNever) return [null];
+		// A constant has a narrower type where it is used.
+		const isWritten =
+			this.hasWrittenType(node, symbol) &&
+			this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
+		const isResolved = isWritten || this.isResolvedPathname(type);
+		return urls.flatMap((url): Url[] => {
+			switch (url) {
+				case null:
+					if (isNullable) return [null];
+					// `links[0]` has no symbol.
+					if (isMember && !symbol) return [null, MISSING];
+					return isMember && this.isMissing(node) ? [MISSING] : [];
+				case UNKNOWN:
+					if (isResolved) return isNullable ? [RESOLVED, null] : [RESOLVED];
+					return isNullable ? [UNKNOWN] : [UNKNOWN_TEXT, this.falsyOf(type)[0] ?? FALSY_TEXT];
+				case FALSY:
+					return isNullable ? [...this.falsyOf(type), null] : this.falsyOf(type);
+				case FALSY_TEXT:
+					return isNullable || this.falsyOf(type).length > 0 ? [FALSY_TEXT] : [];
+				default:
+					return [isWritten && isTruthyUrl(url) && !String(url).startsWith(OPEN) ? RESOLVED : url];
+			}
+		});
+	}
+
+	/**
+	 * Whether the author wrote the type. TypeScript also infers `ResolvedPathname` for
+	 * `href ?? '/about'`, so the type of a variable or a property must be in its declaration.
+	 */
+	private hasWrittenType(node: TSESTree.Node, symbol: TS.Symbol | undefined): boolean {
 		const { ts } = this.tsTools!;
 		let declaration = symbol?.valueDeclaration;
 		// `nav.home` can be a destructured export of another file.
@@ -630,35 +652,27 @@ class UrlEvaluator {
 			const source = property.type === 'Property' ? this.keyOf(property) : '';
 			// The items of an array and of a record have no declaration.
 			if (source !== null) {
-				declaration = propertyOf(declaration.parent, source)?.valueDeclaration;
+				declaration = this.propertyOf(declaration.parent, source)?.valueDeclaration;
 			}
 		}
-		const isInferred = declaration
-			? !ts.isParameter(declaration) &&
-				!(declaration as TS.VariableDeclaration).type &&
-				declaration.parent?.parent?.kind !== ts.SyntaxKind.ForOfStatement
-			: !symbol &&
-				!/^(?:TSAsExpression|TSTypeAssertion|MemberExpression)$/u.test(node.type) &&
-				!('typeArguments' in node && node.typeArguments);
-		const isWritten =
-			!isInferred && this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
-		const isResolved = isWritten || this.isResolvedPathname(type);
-		const isMissing = isMember && (!symbol || this.isMissing(node));
-		return urls.flatMap((url): Url[] => {
-			if (url === null && !isNullable) return isMissing ? [MISSING] : [];
-			if (url === UNKNOWN && isResolved) return isNullable ? [RESOLVED, null] : [RESOLVED];
-			if (url === UNKNOWN && !isNullable)
-				return [UNKNOWN_TEXT, this.falsyOf(type)[0] ?? FALSY_TEXT];
-			if (url === FALSY) {
-				const falsy = this.falsyOf(type);
-				if (!isNullable) return falsy;
-				return falsy.includes(FALSY_TEXT) ? [FALSY] : [...falsy, null];
-			}
-			if (url === FALSY_TEXT && !isNullable) return this.falsyOf(type).length > 0 ? [url] : [];
-			return [
-				isWritten && url && url !== MISSING && !String(url).startsWith(OPEN) ? RESOLVED : url
-			];
-		});
+		if (declaration) {
+			return (
+				ts.isParameter(declaration) ||
+				Boolean((declaration as TS.VariableDeclaration).type) ||
+				declaration.parent?.parent?.kind === ts.SyntaxKind.ForOfStatement
+			);
+		}
+		return (
+			symbol !== undefined ||
+			/^(?:TSAsExpression|TSTypeAssertion|MemberExpression)$/u.test(node.type) ||
+			('typeArguments' in node && Boolean(node.typeArguments))
+		);
+	}
+
+	private propertyOf(object: TS.Node, name: string): TS.Symbol | undefined {
+		const checker = this.checker!;
+		const type = checker.getNonNullableType(checker.getTypeAtLocation(object));
+		return checker.getPropertyOfType(type, name);
 	}
 
 	/** Whether it is like `links[0]?.href`, and the type does not show that the object can be missing. */
@@ -673,11 +687,12 @@ class UrlEvaluator {
 	/** The falsy values of a type, without null and undefined. */
 	private falsyOf(type: TS.Type): Url[] {
 		const names = (type.isUnion() ? type.types : [type]).map((it) => {
-			if (!it.isLiteral()) return (it as { intrinsicName?: string }).intrinsicName ?? '';
-			return it.value ? '' : typeof it.value;
+			if (!it.isLiteral()) return (it as { intrinsicName?: string }).intrinsicName;
+			if (typeof it.value === 'object') return 'bigint';
+			return it.value ? undefined : typeof it.value;
 		});
-		if (names.some((name) => /^(?:number|bigint|false|any|unknown)$/u.test(name)))
-			return [FALSY_TEXT];
+		const others = ['number', 'bigint', 'false', 'any', 'unknown'];
+		if (others.some((name) => names.includes(name))) return [FALSY_TEXT];
 		return names.includes('string') ? [''] : [];
 	}
 
