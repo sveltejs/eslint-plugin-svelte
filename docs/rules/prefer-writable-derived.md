@@ -48,7 +48,7 @@ When this pattern is detected, the rule suggests refactoring to use `$derived()`
 - The code changes it, for example `value.name = 'foo'`, `value.push(x)` or `bind:value={value.name}`. The rule also follows values that share the object, for example `const { items } = value`, `{#each value as item}`, `value.filter((item) => item.done)` and `[...value]`.
 - Other code gets the whole object, for example `save(value)`, `<Child {value} />` or `return value`.
 
-A variable that only gets primitives, such as `count * 2`, is always reported.
+If the rule can tell that a variable only gets primitives, such as `count * 2`, it reports the variable even when other code gets it.
 
 <!--eslint-skip-->
 

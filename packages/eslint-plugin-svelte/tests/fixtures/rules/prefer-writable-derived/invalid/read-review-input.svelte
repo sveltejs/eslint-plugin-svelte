@@ -28,6 +28,13 @@
 		const [, ...rest] = rows;
 		return rest.sort((x, y) => x.rank - y.rank);
 	});
+	const active = $derived(rows.reduce((sum, row) => (row.active ? sum + 1 : sum), 0));
+	const byId = $derived(
+		rows.reduce((all, row) => {
+			all[row.id] = true;
+			return all;
+		}, {})
+	);
 	function remove(i) {
 		rows = rows.slice(0, i).concat(rows.slice(i + 1));
 	}
@@ -59,3 +66,5 @@
 <button onclick={rows.onclick ?? (() => {})}>Click</button>
 <Child {isList} />
 <Child {count} label={rows[0].name ?? data.fallback} />
+<Child {active} />
+{byId[1]}

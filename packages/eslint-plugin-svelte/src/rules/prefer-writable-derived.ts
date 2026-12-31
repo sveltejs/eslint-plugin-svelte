@@ -81,7 +81,8 @@ const ELEMENT_METHODS = new Set('at find findLast get pop shift'.split(' '));
 /** Methods that return a new array or an iterator with the same elements. */
 const COPY_METHODS = new Set(
 	(
-		'concat drop entries filter flat keys next reverse slice sort splice take toArray toReversed toSorted toSpliced ' +
+		'add concat copyWithin difference drop entries fill filter flat intersection keys next reverse ' +
+		'set slice sort splice symmetricDifference take toArray toReversed toSorted toSpliced union ' +
 		'values with'
 	).split(' ')
 );
@@ -265,17 +266,23 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				// e.g. `v.filter(Boolean)`
 				if (getGlobalName(context, callback) == null) return true;
 			} else {
-				// The first parameter of `reduce()` is the result.
-				const initial = name.startsWith('reduce') ? call.arguments[1] : null;
-				// The callback may get an element as the result, unless the initial value is new.
-				const isNew =
-					initial && /^(?:[\d"'\-[`{]|false|new |true)/u.test(context.sourceCode.getText(initial));
-				const skip = isNew ? 1 : 0;
-				if (callback.params.slice(skip).some((param) => isTargetChanged(param, false))) return true;
+				const [initial] = name.startsWith('reduce') ? call.arguments.slice(1) : [];
+				const seed = initial ? context.sourceCode.getText(initial) : '';
+				const isChangedByCallback = callback.params.some((param, i) => {
+					if (i > 0 || !seed) return isTargetChanged(param, false);
+					// The result of `reduce()`. It is a number, or a new object that may get elements.
+					return (
+						!/^(?:[\d"'\-`]|false|true)/u.test(seed) &&
+						isTargetChanged(param, /^(?:[[{]|new )/u.test(seed))
+					);
+				});
+				if (isChangedByCallback) return true;
 			}
 		}
 		return (
-			(ELEMENT_METHODS.has(name) && isChanged(call, false)) ||
+			// `reduce()` without an initial value may return an element.
+			((ELEMENT_METHODS.has(name) || (name.startsWith('reduce') && call.arguments.length === 1)) &&
+				isChanged(call, false)) ||
 			(COPY_METHODS.has(name) && isChanged(call, true))
 		);
 	}
@@ -319,6 +326,8 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				SEARCH_METHODS.has(method ?? '') && (method !== 'get' || call.arguments.length === 1);
 			return isWhole && !isSearch;
 		}
+		// These give the object to others.
+		if (isWhole && /^(?:Promise\.|Reflect\.set)/u.test(name)) return true;
 		// Unknown globals may change the object, but built-in ones don't.
 		if (
 			!/^(?:[$A-Z]|console\.|(?:local|session)Storage\.|encode|is|parse|structured)/u.test(name)
@@ -348,8 +357,9 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		) {
 			return false;
 		}
+		if (name === 'Reflect.get') return isChanged(call, false);
 		// e.g. `Object.values(v)` has parts of `v`.
-		return isChanged(call, isCopy || !/^(?:\$derived|\$state|Reflect\.get)/u.test(name));
+		return isChanged(call, isCopy || !/^(?:\$derived|\$state)/u.test(name));
 	}
 
 	/** Checks a value that is returned by a function. */
