@@ -448,26 +448,9 @@ function isEventHandler(node: AnyNode): boolean {
 function hasEvents({ parent }: AST.SvelteStartTag): boolean {
 	return (
 		parent.type === 'SvelteElement' &&
-		((parent.kind === 'html' && (parent.name.name !== 'slot' || isInShadowRoot(parent))) ||
+		((parent.kind === 'html' && parent.name.name !== 'slot') ||
 			(parent.kind === 'special' && ELEMENTS_WITH_EVENTS.has(parent.name.name)))
 	);
-}
-
-/** Checks whether Svelte renders a `<slot>` as an element, instead of the content of the component. */
-function isInShadowRoot(element: AST.SvelteElement): boolean {
-	let node: AnyNode | null = element;
-	while (node) {
-		if (
-			node.type === 'SvelteElement' &&
-			node.startTag.attributes.some(
-				(e) => e.type === 'SvelteAttribute' && e.key.name === 'shadowrootmode'
-			)
-		) {
-			return true;
-		}
-		node = node.parent as AnyNode | null;
-	}
-	return false;
 }
 
 /** Checks whether the node is always evaluated, and before the other children of its parent. */
