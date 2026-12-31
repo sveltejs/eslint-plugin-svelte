@@ -1,0 +1,16 @@
+- message: "`<svelte:self>` is deprecated. Import the component into itself instead."
+  line: 6
+  column: 2
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: |
+        <script>
+        	import ConfiguredGlobalInput from './configured-global-input.svelte';
+        	let { depth } = $props();
+        </script>
+
+        {#if depth > 0}
+        	<ConfiguredGlobalInput depth={depth - 1} />
+        {/if}
