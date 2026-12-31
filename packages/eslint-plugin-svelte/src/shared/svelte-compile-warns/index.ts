@@ -47,12 +47,16 @@ const CSS_WARN_CODES = new Set([
 	'css-invalid-global',
 	'css-invalid-global-selector'
 ]);
-const cacheAll = new WeakMap<AST.SvelteProgram, SvelteCompileWarnings>();
+type TransformedStyles = {
+	stripStyleElements: AST.SvelteStyleElement[];
+	transformResults: TransformResult[];
+};
+const stylesCache = new WeakMap<AST.SvelteProgram, TransformedStyles>();
+/** Compile results for each source text given to the compiler. */
+const warningsCache = new WeakMap<AST.SvelteProgram, Map<string, SvelteCompileWarnings>>();
 export type SvelteCompileWarnings = {
 	warnings: Warning[];
-	unusedIgnores: IgnoreItem[];
 	kind: 'warn' | 'error';
-	stripStyleElements: AST.SvelteStyleElement[];
 	/** Whether the Svelte v5 compiler compiled the component in runes mode. */
 	runes?: boolean;
 };
@@ -81,65 +85,89 @@ export type Warning = (
 	Loc;
 
 /**
- * Get svelte compile warnings
+ * Get svelte compile warnings.
+ * `svelte-ignore` comments are kept in the code, so the compiler itself applies them.
  */
 export function getSvelteCompileWarnings(context: RuleContext): SvelteCompileWarnings {
-	const sourceCode = context.sourceCode;
-	const cache = cacheAll.get(sourceCode.ast);
-	if (cache) {
-		return cache;
-	}
-	const result = getSvelteCompileWarningsWithoutCache(context);
-	cacheAll.set(sourceCode.ast, result);
-	return result;
+	const { stripStyleElements } = transformStyles(context);
+	return compileWithCache(context, buildStrippedText(context, [], stripStyleElements));
 }
 
 /**
- * Get svelte compile warnings
+ * Get the `svelte-ignore` comment items that do not ignore any warning.
+ * This compiles the code without the comments to know what is reported when they are absent.
  */
-function getSvelteCompileWarningsWithoutCache(context: RuleContext): SvelteCompileWarnings {
-	const sourceCode = context.sourceCode;
-
-	// Process for styles
-	const styleElementsWithNotCSS = [...extractStyleElementsWithLangOtherThanCSS(context)];
-	const stripStyleElements: AST.SvelteStyleElement[] = [];
-	const transformResults: TransformResult[] = [];
-	for (const style of styleElementsWithNotCSS) {
-		const transform = STYLE_TRANSFORMS[style.lang];
-		if (transform) {
-			const result = transform(style.node, context.sourceCode.text, context);
-			if (result) {
-				transformResults.push(result);
-				continue;
-			}
-		}
-		stripStyleElements.push(style.node);
-	}
-
-	const stripStyleTokens = stripStyleElements.flatMap((e) => e.children);
+export function getUnusedSvelteIgnores(
+	context: RuleContext
+): Pick<SvelteCompileWarnings, 'kind' | 'runes'> & { unusedIgnores: IgnoreItem[] } {
+	const { stripStyleElements } = transformStyles(context);
 	const ignoreComments = getSvelteIgnoreItems(context).filter(
 		(item): item is IgnoreItem => item.code != null
 	);
+	const { warnings, kind, runes } = compileWithCache(
+		context,
+		buildStrippedText(context, ignoreComments, stripStyleElements)
+	);
+	return {
+		kind,
+		runes,
+		unusedIgnores:
+			kind === 'error'
+				? ignoreComments
+				: findUnusedIgnores(warnings, stripStyleElements, ignoreComments, context, runes)
+	};
+}
 
-	const text = buildStrippedText(context, ignoreComments, stripStyleTokens);
+/** Transform the styles written in languages other than CSS. */
+function transformStyles(context: RuleContext): TransformedStyles {
+	const program = context.sourceCode.ast;
+	const cache = stylesCache.get(program);
+	if (cache) {
+		return cache;
+	}
+	const result: TransformedStyles = { stripStyleElements: [], transformResults: [] };
+	for (const style of extractStyleElementsWithLangOtherThanCSS(context)) {
+		const transformed = STYLE_TRANSFORMS[style.lang]?.(
+			style.node,
+			context.sourceCode.text,
+			context
+		);
+		if (transformed) {
+			result.transformResults.push(transformed);
+		} else {
+			result.stripStyleElements.push(style.node);
+		}
+	}
+	stylesCache.set(program, result);
+	return result;
+}
 
-	transformResults.push(...transformScripts(context, text));
+/** Compile the given text, or return the cached result if it is already compiled. */
+function compileWithCache(context: RuleContext, text: string): SvelteCompileWarnings {
+	const program = context.sourceCode.ast;
+	let cache = warningsCache.get(program);
+	if (!cache) {
+		cache = new Map();
+		warningsCache.set(program, cache);
+	}
+	let result = cache.get(text);
+	if (!result) {
+		result = compileWithTransforms(context, text);
+		cache.set(text, result);
+	}
+	return result;
+}
+
+/** Compile the given text after applying the style and script transforms. */
+function compileWithTransforms(context: RuleContext, text: string): SvelteCompileWarnings {
+	const sourceCode = context.sourceCode;
+	const transformResults = [
+		...transformStyles(context).transformResults,
+		...transformScripts(context, text)
+	];
 
 	if (!transformResults.length) {
-		const warnings = getWarningsFromCode(text, context);
-		return {
-			...processIgnore(
-				warnings.warnings,
-				warnings.kind,
-				stripStyleElements,
-				ignoreComments,
-				context,
-				warnings.runes
-			),
-			kind: warnings.kind,
-			stripStyleElements,
-			runes: warnings.runes
-		};
+		return getWarningsFromCode(text, context);
 	}
 
 	class RemapContext {
@@ -309,19 +337,7 @@ function getSvelteCompileWarningsWithoutCache(context: RuleContext): SvelteCompi
 		});
 	}
 
-	return {
-		...processIgnore(
-			warnings,
-			baseWarnings.kind,
-			stripStyleElements,
-			ignoreComments,
-			context,
-			baseWarnings.runes
-		),
-		kind: baseWarnings.kind,
-		stripStyleElements,
-		runes: baseWarnings.runes
-	};
+	return { ...baseWarnings, warnings };
 }
 
 /**
@@ -349,12 +365,15 @@ function* extractStyleElementsWithLangOtherThanCSS(context: RuleContext): Iterab
 function buildStrippedText(
 	context: RuleContext,
 	ignoreComments: IgnoreItem[],
-	stripStyleTokens: AST.SvelteText[]
+	stripStyleElements: AST.SvelteStyleElement[]
 ) {
 	const sourceCode = context.sourceCode;
 	const baseText = sourceCode.text;
 
-	const stripTokens = new Set([...ignoreComments.map((item) => item.token), ...stripStyleTokens]);
+	const stripTokens = new Set([
+		...ignoreComments.map((item) => item.token),
+		...stripStyleElements.flatMap((e) => e.children)
+	]);
 	if (!stripTokens.size) {
 		return baseText;
 	}
@@ -442,14 +461,7 @@ function resolveRunes(runes: unknown, filename: string): boolean | undefined {
 /**
  * Get compile warnings
  */
-function getWarningsFromCode(
-	code: string,
-	context: RuleContext
-): {
-	warnings: Warning[];
-	kind: 'warn' | 'error';
-	runes?: boolean;
-} {
+function getWarningsFromCode(code: string, context: RuleContext): SvelteCompileWarnings {
 	try {
 		const svelteConfig = context.sourceCode.parserServices.svelteParseContext?.svelteConfig;
 		const compilerOptions = svelteConfig?.compilerOptions ?? {};
@@ -498,27 +510,16 @@ function getWarningsFromCode(
 	}
 }
 
-/** Ignore process */
-function processIgnore(
+/** Find the ignore comment items that do not ignore any of the given warnings. */
+function findUnusedIgnores(
 	warnings: Warning[],
-	kind: 'warn' | 'error',
 	stripStyleElements: AST.SvelteStyleElement[],
 	ignoreComments: IgnoreItem[],
 	context: RuleContext,
 	runes: boolean | undefined
-): {
-	warnings: Warning[];
-	unusedIgnores: IgnoreItem[];
-} {
-	if (kind === 'error') {
-		return {
-			warnings,
-			unusedIgnores: ignoreComments
-		};
-	}
+): IgnoreItem[] {
 	const sourceCode = context.sourceCode;
 	const unusedIgnores = new Set(ignoreComments);
-	const remainingWarning = new Set(warnings);
 	// In runes mode, Svelte reads the codes after the first one without a comma as prose.
 	const readIgnores = runes
 		? ignoreComments.filter((item) => item.readInRunesMode)
@@ -552,12 +553,9 @@ function processIgnore(
 			}
 		}
 	}
-	return {
-		warnings: [...remainingWarning],
-		unusedIgnores: [...unusedIgnores]
-	};
+	return [...unusedIgnores];
 
-	/** Mark the warning as ignored if a leading comment of the node ignores it */
+	/** Mark a leading comment of the node as used if it ignores the warning */
 	function checkComments(warning: Warning, node: ASTNodeWithParent) {
 		for (const comment of extractLeadingComments(context, node).reverse()) {
 			if (isTrailingComment(comment)) {
@@ -569,7 +567,6 @@ function processIgnore(
 			);
 			if (ignoreItem) {
 				unusedIgnores.delete(ignoreItem);
-				remainingWarning.delete(warning);
 				break;
 			}
 		}

@@ -1,4 +1,4 @@
-import { getSvelteCompileWarnings } from '../shared/svelte-compile-warns/index.js';
+import { getUnusedSvelteIgnores } from '../shared/svelte-compile-warns/index.js';
 import { createRule } from '../utils/index.js';
 import type { IgnoreItem } from '../shared/svelte-compile-warns/ignore-comment.js';
 import {
@@ -45,13 +45,13 @@ export default createRule('no-unused-svelte-ignore', {
 			return {};
 		}
 
-		const warnings = getSvelteCompileWarnings(context);
-		if (warnings.kind === 'error') {
+		const result = getUnusedSvelteIgnores(context);
+		if (result.kind === 'error') {
 			return {};
 		}
 
-		const runes = Boolean(warnings.runes);
-		for (const unused of warnings.unusedIgnores) {
+		const runes = Boolean(result.runes);
+		for (const unused of result.unusedIgnores) {
 			if (unused.code === 'reactive-component' && semver.satisfies(SVELTE_VERSION, '<5')) {
 				// Svelte v4 `reactive-component` warnings are not emitted
 				// when we use the `generate: false` compiler option.
