@@ -31,6 +31,12 @@ export default createRule('prefer-style-directive', {
 	},
 	create(context) {
 		const sourceCode = context.sourceCode;
+		const hasDisableComment = sourceCode.text.includes('eslint-disable');
+		// Svelte before 5.34.6 removes the CSS rule if there is no `style` attribute.
+		const hasStyleSelector = sourceCode.ast.body.some(
+			(node) =>
+				node.type === 'SvelteStyleElement' && /\[[^\]]*style/iu.test(sourceCode.getText(node))
+		);
 
 		/**
 		 * Get the style directives that replace the whole style attribute. Returns null unless all of
@@ -45,19 +51,14 @@ export default createRule('prefer-style-directive', {
 					(value) =>
 						value.type !== 'SvelteLiteral' ||
 						// `!important`, comments, and characters that Svelte escapes in another way in a directive
-						/[!"&<\\`]|\/\*/u.test(value.value)
+						/[!"&<\\`]|\/\*/u.test(sourceCode.getText(value))
 				) ||
 				attrNode.parent.attributes.some(
 					(attr) => attr.type === 'SvelteStyleDirective' || attr.type === 'SvelteSpreadAttribute'
 				) ||
 				// A comment can disable the rule for some of the lines.
-				(attrNode.loc.start.line !== attrNode.loc.end.line &&
-					sourceCode.text.includes('eslint-disable')) ||
-				// Svelte before 5.34.6 removes the CSS rule if there is no `style` attribute.
-				sourceCode.ast.body.some(
-					(node) =>
-						node.type === 'SvelteStyleElement' && /\[[^\]]*style/iu.test(sourceCode.getText(node))
-				)
+				(attrNode.loc.start.line !== attrNode.loc.end.line && hasDisableComment) ||
+				hasStyleSelector
 			) {
 				return null;
 			}
