@@ -76,6 +76,7 @@ This rule only reports calls that certainly run after initialization, or before 
 - Bindings, actions, attachments, transitions and animations.
 - `setContext` in the template, in `$:`, `$derived`, `$effect.pre` and `beforeUpdate`, and in the default values of `$props`. It works there during initialization, unless the compiler option `experimental.async` is set.
 - Expressions that Svelte evaluates together with an `await` in another expression of the template, such as `{await user} {getContext('user')}`.
+- Imported functions in a variable that can have another value, such as `(read = getContext) => read('theme')`.
 - Other names of global functions, such as `const later = setTimeout`, and context functions that are passed as a callback, such as `promise.then(getContext)`.
 
 The rule assumes that methods named `then`, `catch`, `finally` and `addEventListener`, and the names of array methods, belong to promises, event targets and arrays, unless the object is created in the same file from an object literal or a class.

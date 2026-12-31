@@ -2,10 +2,10 @@ import type { TSESTree } from '@typescript-eslint/types';
 import type { AST } from 'svelte-eslint-parser';
 import { ReferenceTracker, getPropertyName } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
-import { findVariable, isModuleScript } from '../utils/ast-utils.js';
-import type { RuleContext } from '../types.js';
+import { FindVariableContext, findVariable, isModuleScript } from '../utils/ast-utils.js';
 import { createAwaitTracker } from './reference-helpers/await-tracker.js';
 
+type Variable = NonNullable<ReturnType<typeof findVariable>>;
 type AnyNode = TSESTree.Node | AST.SvelteNode;
 type Call = TSESTree.CallExpression | TSESTree.NewExpression;
 type FunctionNode =
@@ -97,16 +97,16 @@ export default createRule('valid-context-access', {
 			...awaitTracker.visitor,
 			'Program:exit'() {
 				const svelteCalls = new Map([
-					...extractCalls(context, 'svelte', [
+					...extractCalls('svelte', [
 						'onMount',
 						'afterUpdate',
 						'onDestroy',
 						'flushSync',
 						'untrack'
 					]),
-					...extractCalls(context, 'svelte/events', ['on'])
+					...extractCalls('svelte/events', ['on'])
 				]);
-				for (const [node, name] of extractCalls(context, 'svelte', CONTEXT_FUNCTIONS)) {
+				for (const [node, name] of extractCalls('svelte', CONTEXT_FUNCTIONS)) {
 					if (isInvalid(node, svelteCalls, name === 'svelte:setContext')) {
 						const data = { function: name.replace('svelte:', '') };
 						context.report({ node, messageId: 'unexpected', data });
@@ -114,6 +114,45 @@ export default createRule('valid-context-access', {
 				}
 			}
 		};
+
+		/** Extracts the calls of the functions of the module, with names such as `svelte:onMount`. */
+		function extractCalls(source: string, names: string[]): Map<Call, string> {
+			const { globalScope } = context.sourceCode.scopeManager;
+			const calls = new Map<Call, string>();
+			for (const { node, path } of new ReferenceTracker(globalScope!).iterateEsmReferences({
+				[source]: {
+					[ReferenceTracker.ESM]: true,
+					...Object.fromEntries(names.map((name) => [name, { [ReferenceTracker.CALL]: true }]))
+				}
+			})) {
+				const call = node as TSESTree.CallExpression;
+				if (isAlwaysImported(call.callee, new FindVariableContext(context))) {
+					calls.set(call, `${source}:${path[path.length - 1]}`);
+				}
+			}
+			return calls;
+		}
+
+		/**
+		 * Checks whether the expression always has an imported value.
+		 * `ReferenceTracker` also follows default values and variables that are assigned again.
+		 */
+		function isAlwaysImported(
+			expression: TSESTree.Expression,
+			variableContext: FindVariableContext
+		): boolean {
+			const node = getInnermostExpression(expression);
+			if (node.type === 'MemberExpression') return isAlwaysImported(node.object, variableContext);
+			const variable = node.type === 'Identifier' ? variableContext.findVariable(node) : null;
+			if (variable?.defs.length !== 1 || isReassigned(variable)) return false;
+			const [def] = variable.defs;
+			if (def.type === 'ImportBinding') return true;
+			if (def.type !== 'Variable' || !def.node.init) return false;
+			for (let id: TSESTree.Node = def.name; id !== def.node; id = id.parent!) {
+				if (id.type === 'AssignmentPattern') return false;
+			}
+			return isAlwaysImported(def.node.init, variableContext);
+		}
 
 		/**
 		 * Checks whether the call of a context function may run after the initialization.
@@ -126,12 +165,13 @@ export default createRule('valid-context-access', {
 			isWrite: boolean
 		): boolean {
 			const visited = new Set<AnyNode>();
+			const visitedCallbacks = new Set<AnyNode>();
 			return isInvalidCall(contextCall);
 
 			/** Marks the node as visited. Returns false if there is nothing left to check. */
-			function visit(node: AnyNode): boolean {
-				if (visited.has(node) || visited.size >= MAX_STEPS) return false;
-				visited.add(node);
+			function visit(node: AnyNode, nodes = visited): boolean {
+				if (nodes.has(node) || nodes.size >= MAX_STEPS) return false;
+				nodes.add(node);
 				return true;
 			}
 
@@ -176,88 +216,95 @@ export default createRule('valid-context-access', {
 				return awaitTracker.isAfterAwait(call, reactive);
 			}
 
-			/** Checks the places where the function is used. */
-			function isInvalidFunction(node: FunctionNode): boolean {
-				return node.type === 'FunctionDeclaration' ? isInvalidVariable(node) : isInvalidValue(node);
+			/**
+			 * Checks the places where the function is used.
+			 * @param isReturned whether the checked function is not this one, but the one that it returns
+			 */
+			function isInvalidFunction(node: FunctionNode, isReturned = false): boolean {
+				return node.type === 'FunctionDeclaration'
+					? isInvalidVariable(node, isReturned)
+					: isInvalidValue(node, isReturned);
 			}
 
 			/** Checks the references to the declared function. */
 			function isInvalidVariable(
-				node: TSESTree.FunctionDeclaration | TSESTree.VariableDeclarator
+				node: TSESTree.FunctionDeclaration | TSESTree.VariableDeclarator,
+				isReturned: boolean
 			): boolean {
 				const [variable] = context.sourceCode.scopeManager.getDeclaredVariables(node as never);
-				if (!variable || variable.references.some((e) => e.isWrite() && !e.init)) return false;
+				if (!variable || isReassigned(variable)) return false;
 				return variable.references.some(
 					({ identifier }) =>
 						// Ignore store subscriptions, e.g. `$name`.
-						identifier.name === variable.name && isInvalidValue(identifier as TSESTree.Identifier)
+						identifier.name === variable.name &&
+						isInvalidValue(identifier as TSESTree.Identifier, isReturned)
 				);
 			}
 
 			/** Checks the place where the expression with the function is used. */
-			function isInvalidValue(expression: TSESTree.Expression): boolean {
-				if (!visit(expression)) return false;
+			function isInvalidValue(expression: TSESTree.Expression, isReturned: boolean): boolean {
+				if (!visit(expression, isReturned ? visitedCallbacks : visited)) return false;
 
 				const node = getOutermostExpression(expression);
 				const parent = node.parent as AnyNode;
 				switch (parent.type) {
 					case 'CallExpression':
 					case 'NewExpression':
-						if (parent.callee !== node) return isInvalidArgument(parent, node);
-						return parent.type === 'CallExpression' && isInvalidCall(parent);
+						if (parent.callee !== node) return isInvalidArgument(parent, node, isReturned);
+						return !isReturned && parent.type === 'CallExpression' && isInvalidCall(parent);
 					case 'VariableDeclarator':
 						return (
-							parent.init === node && parent.id.type === 'Identifier' && isInvalidVariable(parent)
+							parent.init === node &&
+							parent.id.type === 'Identifier' &&
+							isInvalidVariable(parent, isReturned)
 						);
 					case 'ArrowFunctionExpression':
-						return parent.body === node && isCleanupCallback(parent);
+						return !isReturned && parent.body === node && isInvalidCleanup(parent);
 					case 'ReturnStatement':
-						return isCleanupCallback(getFunction(parent));
+						return !isReturned && isInvalidCleanup(getFunction(parent));
 					default:
-						return isEventHandler(parent);
+						return !isReturned && isEventHandler(parent);
 				}
 			}
 
-			function isInvalidArgument(call: Call, node: TSESTree.Expression): boolean {
+			function isInvalidArgument(
+				call: Call,
+				node: TSESTree.Expression,
+				isReturned: boolean
+			): boolean {
 				const index = call.arguments.indexOf(node);
 				if (call.arguments.slice(0, index).some((e) => e.type === 'SpreadElement')) return false;
 				const name = getName(call);
+				if (isReturned) return index === 0 && CLEANUP_CALLBACKS.has(name);
 				if (LATER_CALLBACKS.get(name)?.includes(index)) return true;
 				if (index !== 0) return false;
 				if (name === '$effect') return isWrite;
 				return IMMEDIATE_CALLBACKS.has(name) && isInvalidCall(call);
 			}
 
-			/** Checks whether the function that the given function returns is called as a cleanup. */
-			function isCleanupCallback(callback: FunctionNode | null): boolean {
-				if (!callback || callback.type === 'FunctionDeclaration') return false;
-				if (callback.async || callback.generator) return false;
-				const node = getOutermostExpression(callback);
-				const { parent } = node;
+			/** Checks whether the function that the callback returns is called as a cleanup. */
+			function isInvalidCleanup(callback: FunctionNode | null): boolean {
 				return (
-					parent?.type === 'CallExpression' &&
-					parent.arguments[0] === node &&
-					CLEANUP_CALLBACKS.has(getName(parent))
+					callback != null &&
+					!callback.async &&
+					!callback.generator &&
+					isInvalidFunction(callback, true)
 				);
 			}
 
 			/** Gets the name of the called function, as in the lists of known functions. */
 			function getName(call: Call): string {
-				const callee = getInnermostExpression(call.callee);
 				const svelteName = svelteCalls.get(call);
 				if (svelteName) return svelteName;
-				if (callee.type === 'Identifier') {
-					if (!isGlobal(callee)) return '';
-					return call.type === 'NewExpression' ? `new ${callee.name}` : callee.name;
+				const globalName = getGlobalName(call.callee);
+				if (call.type === 'NewExpression') return `new ${globalName}`;
+				if (globalName === '$effect.pre' || (globalName && !globalName.includes('.'))) {
+					return globalName;
 				}
-				if (callee.type !== 'MemberExpression' || call.type === 'NewExpression') return '';
-				const property = getPropertyName(callee) ?? '';
-				const object = getInnermostExpression(callee.object);
-				if (object.type === 'Identifier' && isGlobal(object)) {
-					if (GLOBAL_OBJECTS.has(object.name)) return property;
-					if (object.name === '$effect') return `$effect.${property}`;
-				}
-				return isOwnObject(object) ? '' : `.${property}`;
+				const callee = getInnermostExpression(call.callee);
+				return callee.type === 'MemberExpression' && !isOwnObject(callee.object)
+					? `.${getPropertyName(callee)}`
+					: '';
 			}
 		}
 
@@ -269,30 +316,34 @@ export default createRule('valid-context-access', {
 			return (
 				value.type === 'ThisExpression' ||
 				value.type === 'ObjectExpression' ||
-				(value.type === 'NewExpression' &&
-					!(value.callee.type === 'Identifier' && isGlobal(value.callee)))
+				(value.type === 'NewExpression' && getGlobalName(value.callee) == null)
 			);
 		}
 
-		function isGlobal(node: TSESTree.Identifier): boolean {
-			return !findVariable(context, node)?.defs.length;
+		/** Gets the name of the global value, e.g. `Promise` for `window.Promise`. */
+		function getGlobalName(expression: TSESTree.Expression): string | null {
+			const names: string[] = [];
+			let node = getInnermostExpression(expression);
+			while (node.type === 'MemberExpression') {
+				const name = getPropertyName(node);
+				if (name == null) return null;
+				names.unshift(name);
+				node = getInnermostExpression(node.object);
+			}
+			if (node.type !== 'Identifier' || findVariable(context, node)?.defs.length) return null;
+			names.unshift(node.name);
+			while (names.length > 1 && GLOBAL_OBJECTS.has(names[0])) names.shift();
+			return names.join('.');
 		}
 	}
 });
 
-/** Extracts the calls of the functions of the module, with names such as `svelte:onMount`. */
-function extractCalls(context: RuleContext, source: string, names: string[]): Map<Call, string> {
-	const referenceTracker = new ReferenceTracker(context.sourceCode.scopeManager.globalScope!);
-	const calls = new Map<Call, string>();
-	for (const { node, path } of referenceTracker.iterateEsmReferences({
-		[source]: {
-			[ReferenceTracker.ESM]: true,
-			...Object.fromEntries(names.map((name) => [name, { [ReferenceTracker.CALL]: true }]))
-		}
-	})) {
-		calls.set(node as TSESTree.CallExpression, `${source}:${path[path.length - 1]}`);
-	}
-	return calls;
+/** Checks whether the variable can have another value than in its declaration. */
+function isReassigned(variable: Variable): boolean {
+	const [def] = variable.defs;
+	// The parser adds a virtual write to exported variables, because they can be props.
+	if (def?.type === 'Variable' && def.parent.kind === 'const') return false;
+	return variable.references.some((reference) => reference.isWrite() && !reference.init);
 }
 
 /** Checks whether the node is an event handler of an element. */
