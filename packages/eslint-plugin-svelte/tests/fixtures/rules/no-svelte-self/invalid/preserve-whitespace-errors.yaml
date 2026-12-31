@@ -1,0 +1,4 @@
+- message: "`<svelte:self>` is deprecated. Import the component into itself instead."
+  line: 2
+  column: 24
+  suggestions: null
