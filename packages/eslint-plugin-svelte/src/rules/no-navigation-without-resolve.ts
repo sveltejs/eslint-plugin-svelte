@@ -339,8 +339,12 @@ class UrlEvaluator {
 		return this.references.get(definition) ?? [];
 	}
 
-	/** Whether it is from `$props()`, or `export let` in the instance script. */
+	/** Whether other code gives the value: a parameter, `$props()`, or `export let` in the instance. */
 	private isProp(definition: Definition): boolean {
+		// The items of `{#each}` are also defined as parameters.
+		if (definition.type === 'Parameter') {
+			return (definition.node as TSESTree.Node | AST.SvelteNode).type !== 'SvelteEachBlock';
+		}
 		if (definition.type !== 'Variable') return false;
 		const { name, node, parent } = definition;
 		if (node.init && /^\$props[(<]/u.test(this.context.sourceCode.getText(node.init))) return true;
@@ -403,7 +407,6 @@ class UrlEvaluator {
 		return definitions.flatMap((definition) => {
 			if (definition.type === 'ImportBinding') return [pathsExportOf(definition)];
 			// The function of a parameter or a prop is not known, also if there is a default value.
-			// The items of `{#each}` are also defined as parameters.
 			const parent = (definition.name as TSESTree.Node).parent!;
 			if (parent.type === 'RestElement') {
 				if (purpose !== 'urls') return [null];
@@ -413,9 +416,7 @@ class UrlEvaluator {
 				this.unchanged.set(parent, isRead);
 				return [isRead ? parent : null];
 			}
-			const { type } = definition.node as TSESTree.Node | AST.SvelteNode;
-			const isParameter = definition.type === 'Parameter' && type !== 'SvelteEachBlock';
-			if (isParameter || this.isProp(definition)) return [''];
+			if (this.isProp(definition)) return [''];
 			const writes = this.referencesOf(definition).filter((reference) => reference.isWrite());
 			// `let href: string; $: href = …`
 			const statement = writes[0]?.identifier.parent.parent?.parent as AST.SvelteNode | undefined;
@@ -453,6 +454,9 @@ class UrlEvaluator {
 			case 'AssignmentPattern': {
 				return this.sourcesOfPattern(parent, purpose).flatMap((source) => {
 					const values = this.expand([source], purpose);
+					// An unknown value can also be undefined.
+					const isUnknown = values.some((value) => isTruthySource(value) === null);
+					if (purpose === 'objects' && isUnknown) values.push(undefined);
 					if (!values.includes(undefined)) return [source];
 					return values.map((value) => (value === undefined ? parent.right : value));
 				});
@@ -626,17 +630,19 @@ class UrlEvaluator {
 		const isWritten =
 			!isInferred && this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
-		const canBeFalsy = (type.isUnion() ? type.types : [type]).some((it) =>
-			/^(?:string|number|bigint|false|0|"")$/u.test(checker.typeToString(it))
-		);
+		const types = (type.isUnion() ? type.types : [type]).map((it) => checker.typeToString(it));
+		// `text && …` gives an empty text.
+		const empty = types.some((it) => /^(?:string|"")$/u.test(it)) ? [''] : [];
+		const falsy = types.some((it) => /^(?:number|bigint|false|0n?)$/u.test(it))
+			? [FALSY_TEXT]
+			: empty;
 		return urls.flatMap((url): Url[] => {
 			// The type of `links[0]` does not show that the item can be missing.
 			if (url === null) return isNullable || (isMember && !symbol) ? [null] : [];
-			if ((url === FALSY || url === FALSY_TEXT) && !isNullable) {
-				return canBeFalsy ? [FALSY_TEXT] : [];
-			}
+			if (url === FALSY && !isNullable) return falsy;
+			if (url === FALSY_TEXT && !isNullable) return falsy.length > 0 ? [url] : [];
 			if (url === UNKNOWN && isResolved) return isNullable ? [RESOLVED, null] : [RESOLVED];
-			if (url === UNKNOWN && !isNullable) return NOT_NULLISH;
+			if (url === UNKNOWN && !isNullable) return [UNKNOWN_TEXT, falsy[0] ?? FALSY_TEXT];
 			return [isWritten && url && !String(url).startsWith(OPEN) ? RESOLVED : url];
 		});
 	}
