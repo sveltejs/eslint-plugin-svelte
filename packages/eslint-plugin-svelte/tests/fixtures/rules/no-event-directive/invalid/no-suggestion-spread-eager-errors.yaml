@@ -1,4 +1,6 @@
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    The attribute does not receive events from child elements while the element
+    is disabled. If this is a problem, use `on` from `svelte/events` instead.
     The spread attribute may also have `onclick`, and only the last one is used.
     Combine the handlers in one function. Svelte reads this attribute when the
     element renders, not when the event fires. If the handler does not exist by
@@ -8,6 +10,8 @@
   column: 20
   suggestions: null
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    The attribute does not receive events from child elements while the element
+    is disabled. If this is a problem, use `on` from `svelte/events` instead.
     The spread attribute may also have `onclick`, and only the last one is used.
     Combine the handlers in one function. Svelte does not allow mixing both
     syntaxes, so change all `on:` directives on elements in this file together."
@@ -15,10 +19,12 @@
   column: 20
   suggestions: null
 - message: Forwarding events with `on:click` is deprecated. Accept a callback prop
-    such as `onclick` and pass it on instead. The spread attribute may also have
-    `onclick`, and only the last one is used. Combine the handlers in one
-    function. Svelte does not allow mixing both syntaxes, so change all `on:`
-    directives on elements in this file together.
+    such as `onclick` and pass it on instead. The attribute does not receive
+    events from child elements while the element is disabled. If this is a
+    problem, use `on` from `svelte/events` instead. The spread attribute may
+    also have `onclick`, and only the last one is used. Combine the handlers in
+    one function. Svelte does not allow mixing both syntaxes, so change all
+    `on:` directives on elements in this file together.
   line: 13
   column: 20
   suggestions: null

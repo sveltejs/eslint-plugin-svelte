@@ -42,24 +42,57 @@ const DELEGATED_EVENTS = [
 	'touchstart'
 ];
 
-/** The events that `bind:` listens to. Bindings that are not in this list may use any event. */
-const BINDING_EVENTS = new Map([
-	['this', []],
-	['clientWidth', []],
-	['clientHeight', []],
-	['offsetWidth', []],
-	['offsetHeight', []],
-	['value', ['input', 'change']],
-	['checked', ['change']],
-	['group', ['change']],
-	['files', ['change']],
-	['indeterminate', ['change']],
-	['innerHTML', ['input']],
-	['innerText', ['input']],
-	['textContent', ['input']],
-	['focused', ['focus', 'blur']],
-	['open', ['toggle']]
-] as [string, string[]][]);
+/** The events that `bind:` listens to. Other bindings do not use events. */
+const BINDING_EVENTS: Record<string, string[]> = {
+	activeElement: ['focusin', 'focusout'],
+	buffered: ['loadedmetadata', 'progress', 'timeupdate', 'seeking'],
+	checked: ['change'],
+	currentTime: ['timeupdate'],
+	devicePixelRatio: ['resize'],
+	duration: ['durationchange'],
+	ended: ['timeupdate', 'ended'],
+	files: ['change'],
+	focused: ['focus', 'blur'],
+	fullscreenElement: ['fullscreenchange'],
+	group: ['change'],
+	indeterminate: ['change'],
+	innerHeight: ['resize'],
+	innerHTML: ['input'],
+	innerText: ['input'],
+	innerWidth: ['resize'],
+	muted: ['volumechange'],
+	naturalHeight: ['load'],
+	naturalWidth: ['load'],
+	online: ['online', 'offline'],
+	open: ['toggle'],
+	outerHeight: ['resize'],
+	outerWidth: ['resize'],
+	paused: ['play', 'pause', 'canplay'],
+	playbackRate: ['ratechange'],
+	played: ['timeupdate'],
+	pointerLockElement: ['pointerlockchange'],
+	readyState: [
+		'loadedmetadata',
+		'loadeddata',
+		'canplay',
+		'canplaythrough',
+		'playing',
+		'waiting',
+		'emptied'
+	],
+	scrollX: ['scroll'],
+	scrollY: ['scroll'],
+	seekable: ['loadedmetadata'],
+	seeking: ['seeking', 'seeked'],
+	textContent: ['input'],
+	videoHeight: ['resize'],
+	videoWidth: ['resize'],
+	visibilityState: ['visibilitychange'],
+	volume: ['volumechange']
+};
+
+/** The elements that have a `disabled` property and can have child elements. */
+const DISABLEABLE_ELEMENTS = ['button', 'fieldset', 'optgroup', 'option', 'select'];
 
 /** Svelte rejects these characters in attribute names, and warns about `:`. */
 const ILLEGAL_ATTRIBUTE_CHARACTER = /[!#$%&()*+:;?@[\]^{|}~]/u;
@@ -243,9 +276,14 @@ function getAttributeWarnings(
 			'The attribute does not receive events that do not bubble, which are common on custom elements.'
 		);
 	}
-	if (isDelegated(node) && mayBeDisabledWithChildren(node.parent)) {
+	if (isDelegated(node) && mayBeDisabled(node.parent, hasSpread)) {
 		warnings.push(
 			'The attribute does not receive events from child elements while the element is disabled.'
+		);
+	}
+	if (isDelegated(node) && getTagNames(node.parent).includes('form')) {
+		warnings.push(
+			'The attribute does not receive events from child elements if a control of the form has the name or ID `disabled`.'
 		);
 	}
 	if (warnings.length) {
@@ -411,12 +449,6 @@ function isGlobalEventReference(
 	);
 }
 
-function isCustomElement(element: AST.SvelteStartTag['parent']): boolean {
-	return (
-		element.type === 'SvelteElement' && element.kind === 'html' && element.name.name.includes('-')
-	);
-}
-
 function isSvelteElement(element: AST.SvelteStartTag['parent']): boolean {
 	return (
 		element.type === 'SvelteElement' &&
@@ -425,22 +457,29 @@ function isSvelteElement(element: AST.SvelteStartTag['parent']): boolean {
 	);
 }
 
-/** Checks whether `<svelte:element this={...}>` never renders a custom element. */
-function isKnownHTMLTag(startTag: AST.SvelteStartTag): boolean {
-	return startTag.attributes.some((attr) => {
-		if (attr.type === 'SvelteAttribute') {
-			// `<svelte:element this="div">`
-			return attr.key.name === 'this' && getStaticAttributeValue(attr)?.includes('-') === false;
+/** Gets the tag names that the element can have. `null` is a name that is not known. */
+function getTagNames(startTag: AST.SvelteStartTag): (string | null)[] {
+	const element = startTag.parent;
+	if (!isSvelteElement(element)) {
+		return element.type === 'SvelteElement' && element.kind === 'html' ? [element.name.name] : [];
+	}
+	for (const attr of startTag.attributes) {
+		// `<svelte:element this="div">`
+		if (attr.type === 'SvelteAttribute' && attr.key.name === 'this') {
+			return [getStaticAttributeValue(attr)];
 		}
-		return attr.type === 'SvelteSpecialDirective' && isKnownTagName(attr.expression);
-	});
+		if (attr.type === 'SvelteSpecialDirective') {
+			return getStaticNames(attr.expression);
+		}
+	}
+	return [null];
 }
 
-function isKnownTagName(node: TSESTree.Expression): boolean {
+function getStaticNames(node: TSESTree.Expression): (string | null)[] {
 	if (node.type === 'ConditionalExpression') {
-		return isKnownTagName(node.consequent) && isKnownTagName(node.alternate);
+		return [...getStaticNames(node.consequent), ...getStaticNames(node.alternate)];
 	}
-	return node.type === 'Literal' && !String(node.value).includes('-');
+	return [node.type === 'Literal' ? String(node.value) : null];
 }
 
 /**
@@ -469,8 +508,7 @@ function isFunctionExpression(node: TSESTree.Expression | null): boolean {
 
 /** Checks whether the element is or may be a custom element. Its types and events are not known. */
 function mayBeCustomElement(startTag: AST.SvelteStartTag): boolean {
-	const element = startTag.parent;
-	return isCustomElement(element) || (isSvelteElement(element) && !isKnownHTMLTag(startTag));
+	return getTagNames(startTag).some((name) => name == null || name.includes('-'));
 }
 
 /** Checks for `<button is="custom-button">` and `<button {is}>`. */
@@ -483,20 +521,15 @@ function hasIsAttribute(startTag: AST.SvelteStartTag): boolean {
  * Svelte skips the delegated handler of a disabled element if the event comes from a child element.
  * It only looks at the element itself, so a disabled `<fieldset>` around it does not matter.
  */
-function mayBeDisabledWithChildren(startTag: AST.SvelteStartTag): boolean {
-	const element = startTag.parent;
+function mayBeDisabled(startTag: AST.SvelteStartTag, hasSpread: boolean): boolean {
 	return (
-		// These cannot have child elements.
-		!(
-			element.type === 'SvelteElement' &&
-			element.kind === 'html' &&
-			['input', 'textarea'].includes(element.name.name)
-		) &&
-		startTag.attributes.some(
-			(attr) =>
-				(attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
-				attr.key.name.toLowerCase() === 'disabled'
-		)
+		getTagNames(startTag).some((name) => name == null || DISABLEABLE_ELEMENTS.includes(name)) &&
+		(hasSpread ||
+			startTag.attributes.some(
+				(attr) =>
+					(attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
+					attr.key.name.toLowerCase() === 'disabled'
+			))
 	);
 }
 
@@ -509,10 +542,13 @@ function isDelegated(node: AST.SvelteEventHandlerDirective): boolean {
  * An event attribute can run before or after the binding in a different order than the directive.
  */
 function isBindingEvent(node: AST.SvelteEventHandlerDirective): boolean {
-	return node.parent.attributes.some(
-		(attr) =>
-			attr.type === 'SvelteDirective' &&
-			attr.kind === 'Binding' &&
-			(BINDING_EVENTS.get(attr.key.name.name)?.includes(node.key.name.name) ?? true)
-	);
+	return node.parent.attributes.some((attr) => {
+		if (attr.type !== 'SvelteDirective' || attr.kind !== 'Binding') return false;
+		const name = attr.key.name.name;
+		const events =
+			name === 'value'
+				? [getTagNames(node.parent).includes('select') ? 'change' : 'input']
+				: BINDING_EVENTS[name];
+		return Boolean(events?.includes(node.key.name.name));
+	});
 }

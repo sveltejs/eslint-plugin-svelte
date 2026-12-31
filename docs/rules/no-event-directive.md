@@ -48,6 +48,7 @@ There is no suggestion for the elements of a file if one of them has one of thes
 - `capture` with an event that has no capture attribute in the types of Svelte, such as `on:mouseenter|capture`.
 - A custom event such as `on:ready`. An action or your own types may declare `on:ready` but not `onready`.
 - A delegated event on an element with a `disabled` attribute, such as `<button {disabled} on:pointerover={handler}>`. While the element is disabled, Svelte does not call the event attribute for events from its child elements.
+- A delegated event on `<form>`, such as `<form on:input={handler}>`. If a control of the form has the name or ID `disabled`, Svelte treats the form as disabled.
 - `touchstart` or `touchmove`, because their event attributes add passive listeners.
 - An event name that has no equivalent event attribute, such as `on:mycapture` or `on:htmx:afterSwap`. Use [`on`](https://svelte.dev/docs/svelte/svelte-events#on) from `svelte/events` for these and for the `passive` and `nonpassive` modifiers.
 - More than one handler for the same event, because an attribute can only be set once. Combine the handlers in one function.

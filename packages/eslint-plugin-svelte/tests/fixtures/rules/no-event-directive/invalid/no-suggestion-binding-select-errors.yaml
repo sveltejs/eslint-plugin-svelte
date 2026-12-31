@@ -1,0 +1,6 @@
+- message: "`on:change` is deprecated. Use the event attribute `onchange` instead.
+    The attribute can run in a different order than the binding that uses the
+    same event."
+  line: 6
+  column: 31
+  suggestions: null

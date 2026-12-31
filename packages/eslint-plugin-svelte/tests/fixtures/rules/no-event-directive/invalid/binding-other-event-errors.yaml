@@ -1,0 +1,174 @@
+- message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
+  line: 9
+  column: 40
+  suggestions:
+    - desc: Use the event attribute `onkeydown`. It can run in a different order than
+        `on:keydown`.
+      messageId: useAttribute
+      output: >
+        <script>
+        	let width;
+        	let value;
+        	let selected;
+        	let paused;
+        	const handler = () => {};
+        </script>
+
+
+        <svelte:window bind:innerWidth={width} onkeydown={handler} />
+
+        <input bind:value on:change={handler} />
+
+        <textarea bind:value on:change={handler}></textarea>
+
+        <select bind:value={selected}
+        on:input={handler}><option>a</option></select>
+
+        <video bind:paused on:ended={handler}></video>
+
+        <div bind:contentRect={width} on:click={handler}></div>
+- message: "`on:change` is deprecated. Use the event attribute `onchange` instead."
+  line: 10
+  column: 19
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let value;
+        	let selected;
+        	let paused;
+        	const handler = () => {};
+        </script>
+
+
+        <svelte:window bind:innerWidth={width} on:keydown={handler} />
+
+        <input bind:value onchange={handler} />
+
+        <textarea bind:value onchange={handler}></textarea>
+
+        <select bind:value={selected}
+        oninput={handler}><option>a</option></select>
+
+        <video bind:paused onended={handler}></video>
+
+        <div bind:contentRect={width} onclick={handler}></div>
+- message: "`on:change` is deprecated. Use the event attribute `onchange` instead."
+  line: 11
+  column: 22
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let value;
+        	let selected;
+        	let paused;
+        	const handler = () => {};
+        </script>
+
+
+        <svelte:window bind:innerWidth={width} on:keydown={handler} />
+
+        <input bind:value onchange={handler} />
+
+        <textarea bind:value onchange={handler}></textarea>
+
+        <select bind:value={selected}
+        oninput={handler}><option>a</option></select>
+
+        <video bind:paused onended={handler}></video>
+
+        <div bind:contentRect={width} onclick={handler}></div>
+- message: "`on:input` is deprecated. Use the event attribute `oninput` instead."
+  line: 12
+  column: 31
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let value;
+        	let selected;
+        	let paused;
+        	const handler = () => {};
+        </script>
+
+
+        <svelte:window bind:innerWidth={width} on:keydown={handler} />
+
+        <input bind:value onchange={handler} />
+
+        <textarea bind:value onchange={handler}></textarea>
+
+        <select bind:value={selected}
+        oninput={handler}><option>a</option></select>
+
+        <video bind:paused onended={handler}></video>
+
+        <div bind:contentRect={width} onclick={handler}></div>
+- message: "`on:ended` is deprecated. Use the event attribute `onended` instead."
+  line: 13
+  column: 20
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let value;
+        	let selected;
+        	let paused;
+        	const handler = () => {};
+        </script>
+
+
+        <svelte:window bind:innerWidth={width} on:keydown={handler} />
+
+        <input bind:value onchange={handler} />
+
+        <textarea bind:value onchange={handler}></textarea>
+
+        <select bind:value={selected}
+        oninput={handler}><option>a</option></select>
+
+        <video bind:paused onended={handler}></video>
+
+        <div bind:contentRect={width} onclick={handler}></div>
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 14
+  column: 31
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let value;
+        	let selected;
+        	let paused;
+        	const handler = () => {};
+        </script>
+
+
+        <svelte:window bind:innerWidth={width} on:keydown={handler} />
+
+        <input bind:value onchange={handler} />
+
+        <textarea bind:value onchange={handler}></textarea>
+
+        <select bind:value={selected}
+        oninput={handler}><option>a</option></select>
+
+        <video bind:paused onended={handler}></video>
+
+        <div bind:contentRect={width} onclick={handler}></div>

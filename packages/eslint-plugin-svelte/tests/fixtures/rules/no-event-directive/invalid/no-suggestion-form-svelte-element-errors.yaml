@@ -1,0 +1,7 @@
+- message: "`on:input` is deprecated. Use the event attribute `oninput` instead.
+    The attribute does not receive events from child elements if a control of
+    the form has the name or ID `disabled`. If this is a problem, use `on` from
+    `svelte/events` instead."
+  line: 5
+  column: 31
+  suggestions: null

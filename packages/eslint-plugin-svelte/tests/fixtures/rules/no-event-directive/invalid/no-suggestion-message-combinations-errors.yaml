@@ -69,11 +69,10 @@
   suggestions: null
 - message: "`on:change` is deprecated. Use the event attribute `onchange` instead.
     The attribute does not receive events that do not bubble, which are common
-    on custom elements. The attribute does not receive events from child
-    elements while the element is disabled. If this is a problem, use `on` from
-    `svelte/events` instead. If an action or your own types declare `on:change`,
-    also declare `onchange` there. Svelte does not allow mixing both syntaxes,
-    so change all `on:` directives on elements in this file together."
+    on custom elements. If this is a problem, use `on` from `svelte/events`
+    instead. If an action or your own types declare `on:change`, also declare
+    `onchange` there. Svelte does not allow mixing both syntaxes, so change all
+    `on:` directives on elements in this file together."
   line: 16
   column: 26
   suggestions: null
@@ -81,9 +80,8 @@
     prop such as `ontouchmove` and pass it on instead. The attribute adds a
     passive listener, in which `preventDefault()` does nothing. The attribute
     does not receive events that do not bubble, which are common on custom
-    elements. The attribute does not receive events from child elements while
-    the element is disabled. If this is a problem, use `on` from `svelte/events`
-    with `{ passive: false }` instead. If an action or your own types declare
+    elements. If this is a problem, use `on` from `svelte/events` with `{
+    passive: false }` instead. If an action or your own types declare
     `on:touchmove`, also declare `ontouchmove` there. Svelte does not allow
     mixing both syntaxes, so change all `on:` directives on elements in this
     file together."
