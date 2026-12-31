@@ -89,6 +89,38 @@
 		}
 	}
 
+	async function breakInFinally(run) {
+		leave: {
+			try {
+				run();
+				await Promise.resolve();
+			} finally {
+				if (remote) break leave;
+			}
+		}
+		getContext('a');
+	}
+
+	async function continueToFinally() {
+		for (const item of items) {
+			try {
+				if (item) continue;
+				await Promise.resolve();
+			} catch {
+				await Promise.resolve();
+			} finally {
+				getContext(item);
+			}
+		}
+	}
+
+	async function breakBeforeTest(check) {
+		do {
+			if (remote) break;
+		} while (await check());
+		getContext('a');
+	}
+
 	async function hoisted() {
 		read();
 		await Promise.resolve();
@@ -105,5 +137,8 @@
 	rejected(() => {});
 	labeled();
 	jumps('a');
+	breakInFinally(() => {});
+	continueToFinally();
+	breakBeforeTest(async () => false);
 	hoisted();
 </script>

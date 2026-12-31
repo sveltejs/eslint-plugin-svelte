@@ -15,7 +15,7 @@ description: 'require context functions to be called during component initializa
 
 `setContext`, `getContext`, `hasContext` and `getAllContexts` must be called during component initialization. This rule reports calls of these functions in places that never run during initialization:
 
-- after a statement that always executes an `await`
+- after an `await` that is always executed before the call
 - in event handlers of elements, e.g. `onclick={...}` and `on:click={...}`
 - in callbacks of `onMount`, `afterUpdate` and `onDestroy`, and for `setContext` also of `$effect`
 - in the cleanup function that a callback of `onMount`, `$effect` or `$effect.pre` returns
@@ -71,8 +71,8 @@ This rule only reports calls that certainly run after initialization, or before 
 
 - Functions in objects, arrays, classes and stores, functions that another function returns, and functions in variables that are assigned again.
 - Functions that are passed to other functions than the ones above. Only `untrack`, `flushSync`, `new Promise`, `Array.from` and the methods of arrays, such as `forEach`, are known to call the callback immediately.
-- An `await` in the same statement as the call, such as `(await load()) ?? getContext('theme')`.
-- An `await` that is not always executed, such as in an `if`, a loop or `try`, or after a `break` or `continue`, for the code after that block.
+- An `await` that is not always executed before the call, such as in an `if` without `else`.
+- A top-level `await` in the same statement as the call, such as `setContext('user', await load())`, and an `await` in the same destructuring assignment.
 - Default values of parameters.
 - Props and events of components, props of `<slot>`, and event handlers with a spread attribute after them.
 - Bindings, actions, attachments, transitions and animations.

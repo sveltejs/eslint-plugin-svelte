@@ -7,6 +7,8 @@ import { FindVariableContext, findVariable, isModuleScript } from '../utils/ast-
 type Variable = NonNullable<ReturnType<typeof findVariable>>;
 type AnyNode = TSESTree.Node | AST.SvelteNode;
 type Call = TSESTree.CallExpression | TSESTree.NewExpression;
+/** A part of a code path, see https://eslint.org/docs/latest/extend/code-path-analysis */
+type Segment = { prevSegments: Segment[] };
 type FunctionNode =
 	| TSESTree.FunctionDeclaration
 	| TSESTree.FunctionExpression
@@ -66,22 +68,6 @@ const IMMEDIATE_CALLBACKS = new Map([
 /** The known functions that are methods of a global object. */
 const GLOBAL_METHODS = new Set(['$effect.pre', 'Array.from']);
 
-/** The nodes that do not always evaluate all of their children, and the children that are always evaluated. */
-const EVALUATED_CHILDREN = new Map([
-	['AssignmentPattern', ['left']],
-	['ConditionalExpression', ['test']],
-	['DoWhileStatement', ['body']],
-	['ForInStatement', ['right']],
-	['ForOfStatement', ['right']],
-	['ForStatement', ['init', 'test']],
-	['IfStatement', ['test']],
-	['LogicalExpression', ['left']],
-	['SwitchCase', ['consequent']],
-	['SwitchStatement', ['discriminant']],
-	['TryStatement', ['finalizer']],
-	['WhileStatement', ['test']]
-]);
-
 /** The nodes that contain a list of statements. */
 const STATEMENT_LISTS = new Set(['BlockStatement', 'SvelteScriptElement', 'SwitchCase']);
 
@@ -127,12 +113,43 @@ export default createRule('valid-context-access', {
 			return {};
 		}
 
-		/** The statements that always execute an `await`. */
-		const asyncStatements = new Set<AnyNode>();
+		/** The parts of the code paths that are executed now, for each function around the current node. */
+		const currentSegments: Set<Segment>[] = [];
+		const callSegments = new Map<Call, Segment[]>();
+		/** The expressions that wait for a promise. */
+		const awaits = new Map<Segment, TSESTree.Node[]>();
+		/** The starts of `finally` blocks that a `break` or `continue` may enter. The code paths ignore this. */
+		const jumpTargets = new Set<Segment>();
 
 		return {
-			'AwaitExpression, ForOfStatement[await=true]'(node: TSESTree.Node) {
-				addAsyncStatements(node);
+			onCodePathStart() {
+				currentSegments.push(new Set());
+			},
+			onCodePathEnd() {
+				currentSegments.pop();
+			},
+			onCodePathSegmentStart(segment: Segment) {
+				currentSegments.at(-1)!.add(segment);
+			},
+			onCodePathSegmentEnd(segment: Segment) {
+				currentSegments.at(-1)!.delete(segment);
+			},
+			':matches(CallExpression, NewExpression):exit'(node: Call) {
+				callSegments.set(node, [...currentSegments.at(-1)!]);
+			},
+			// A pattern is executed after the right side, but it is before it in the code path.
+			':matches(AwaitExpression:not(:matches(ArrayPattern, ObjectPattern) *), ForOfStatement[await=true] > .right):exit'(
+				node: TSESTree.Node
+			) {
+				for (const segment of currentSegments.at(-1)!) {
+					awaits.set(segment, [...(awaits.get(segment) ?? []), node]);
+				}
+			},
+			'TryStatement > .finalizer'(node: TSESTree.BlockStatement) {
+				const { text } = context.sourceCode;
+				if (/\b(?:break|continue)\b/u.test(text.slice(node.parent.range[0], node.range[0]))) {
+					for (const segment of currentSegments.at(-1)!) jumpTargets.add(segment);
+				}
 			},
 			'Program:exit'() {
 				const svelteCalls = new Map([
@@ -218,13 +235,11 @@ export default createRule('valid-context-access', {
 			function isInvalidCall(call: Call): boolean {
 				if (!visit(call)) return false;
 
-				/** The parents of the call in the same function. */
-				const ancestors = new Set<AnyNode>();
 				let child: AnyNode = call;
 				let node = call.parent as AnyNode | null;
 				for (; node; child = node, node = node.parent as AnyNode | null) {
 					if (isFunction(node)) {
-						if (isAfterAwait(call, ancestors)) return true;
+						if (isAfterAwait(call)) return true;
 						// Default values of parameters are not always evaluated.
 						return child === node.body && !node.generator && isInvalidFunction(node);
 					}
@@ -236,25 +251,23 @@ export default createRule('valid-context-access', {
 							// Svelte can restore the component after an `await` in it.
 							if (getName(node) === '$derived') return false;
 							break;
-						case 'SvelteScriptElement':
+						case 'SvelteScriptElement': {
 							// Svelte restores the component for the next statement, but it is too late for `setContext`.
-							if (isWrite) ancestors.add(node);
-							return isModuleScript(node) || isAfterAwait(call, ancestors);
+							const scope = isWrite ? node : child;
+							return (
+								isModuleScript(node) ||
+								isAfterAwait(
+									call,
+									(awaited) => contains(scope, awaited) && !contains(getStatement(awaited), call)
+								)
+							);
+						}
 						default:
 							break;
 					}
-					ancestors.add(node);
 				}
 				// In the template
 				return false;
-			}
-
-			/** Checks whether a statement with an `await` is before the call, or before one of its parents. */
-			function isAfterAwait(call: Call, ancestors: Set<AnyNode>): boolean {
-				return [...asyncStatements].some(
-					(statement) =>
-						ancestors.has(statement.parent as AnyNode) && statement.range[1] <= call.range[0]
-				);
 			}
 
 			/**
@@ -360,46 +373,26 @@ export default createRule('valid-context-access', {
 			}
 		}
 
-		/** Adds the statements that contain the `await` and always execute it. */
-		function addAsyncStatements(node: TSESTree.Node): void {
-			let child = node;
-			while (child.parent && !isFunction(child.parent)) {
-				const { parent } = child;
-				const keys = EVALUATED_CHILDREN.get(parent.type);
-				const evaluated: unknown[] | undefined = keys?.flatMap(
-					(key) => parent[key as keyof typeof parent] as unknown
-				);
-				if (evaluated?.includes(child) === false) return;
-				if (STATEMENT_LISTS.has(parent.type)) {
-					asyncStatements.add(child);
-					if (parent.type !== 'BlockStatement' || hasJump(parent, child)) return;
-				}
-				if (
-					parent.type === 'AssignmentExpression' &&
-					parent.right === child &&
-					/^(?:&&|\|\||\?\?)=$/u.test(parent.operator)
-				) {
-					return;
-				}
-				if (
-					((parent.type === 'CallExpression' && parent.callee !== child) ||
-						(parent.type === 'MemberExpression' && parent.object !== child)) &&
-					isOptional(parent)
-				) {
-					return;
-				}
-				child = parent;
+		/** Checks whether every path to the call in its function has an `await` that the filter accepts. */
+		function isAfterAwait(
+			call: Call,
+			filter: (node: TSESTree.Node) => boolean = () => true
+		): boolean {
+			const ownSegments = callSegments.get(call);
+			if (!ownSegments?.length) return false;
+			const segments = new Set(ownSegments);
+			for (const segment of segments) {
+				const isLate = awaits
+					.get(segment)
+					?.some(
+						(node) =>
+							(!ownSegments.includes(segment) || node.range[1] < call.range[1]) && filter(node)
+					);
+				if (isLate) continue;
+				if (!segment.prevSegments.length || jumpTargets.has(segment)) return false;
+				for (const previous of segment.prevSegments) segments.add(previous);
 			}
-		}
-
-		/** Checks whether a `break` or `continue` may leave the block before the statement. */
-		function hasJump(block: TSESTree.BlockStatement, statement: TSESTree.Node): boolean {
-			return context.sourceCode
-				.getTokens(block)
-				.some(
-					(token) =>
-						token.range[1] <= statement.range[0] && /^(?:break|continue)$/u.test(token.value)
-				);
+			return true;
 		}
 
 		/** Checks whether the object has methods of this file or of a package, e.g. another `then`. */
@@ -481,20 +474,6 @@ function hasEvents({ parent }: AST.SvelteStartTag): boolean {
 	);
 }
 
-/** Checks whether a `?.` can skip the evaluation of the arguments or the computed key of the node. */
-function isOptional(node: TSESTree.Expression): boolean {
-	switch (node.type) {
-		case 'CallExpression':
-			return node.optional || isOptional(node.callee);
-		case 'MemberExpression':
-			return node.optional || isOptional(node.object);
-		case 'TSNonNullExpression':
-			return isOptional(node.expression);
-		default:
-			return false;
-	}
-}
-
 /** Checks whether the `this` is of a class or an object literal. In other functions, it can be an element. */
 function isInMethod(node: TSESTree.ThisExpression): boolean {
 	let current: TSESTree.Node | undefined = node;
@@ -514,6 +493,16 @@ function getFunction(node: TSESTree.ReturnStatement): FunctionNode | null {
 		current = current.parent as AnyNode | null;
 	}
 	return current;
+}
+
+/** Gets the innermost statement of a list of statements that contains the node. */
+function getStatement(node: AnyNode): AnyNode {
+	const parent = node.parent as AnyNode;
+	return STATEMENT_LISTS.has(parent.type) ? node : getStatement(parent);
+}
+
+function contains(outer: AnyNode, inner: AnyNode): boolean {
+	return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
 }
 
 function isFunction(node: AnyNode): node is FunctionNode {

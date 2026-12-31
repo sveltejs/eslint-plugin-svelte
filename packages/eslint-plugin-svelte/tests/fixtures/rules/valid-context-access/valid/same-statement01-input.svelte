@@ -1,43 +1,19 @@
 <script>
 	import { getContext, setContext } from 'svelte';
 
-	// These calls fail, but the rule does not check the order in a statement.
+	// This call fails, but the rule does not check the order in a destructuring assignment.
 	async function defaultValue(promise) {
 		const { theme = getContext('theme') } = await promise;
 		return theme;
 	}
 
-	async function optionalChain(promise) {
-		return (await promise)?.theme ?? getContext('theme');
-	}
-
-	async function computedKey(settings, promise) {
-		settings[await promise] = getContext('theme');
-	}
-
-	async function argument(promise) {
-		setContext('theme', await promise);
-	}
-
-	async function declarations(promise) {
-		const a = await promise,
-			b = getContext('b');
-		return [a, b];
-	}
-
-	async function condition(promise) {
-		if (await promise) getContext('a');
-	}
-
-	async function forAwait(stream) {
-		for await (const item of stream) getContext(item);
+	async function earlier(promise) {
+		return [getContext('a'), await promise];
 	}
 
 	defaultValue();
-	optionalChain();
-	computedKey({});
-	argument();
-	declarations();
-	condition();
-	forAwait([]);
+	earlier();
+
+	setContext('name', await Promise.resolve('a'));
+	console.log(await Promise.resolve('a'), getContext('user'));
 </script>
