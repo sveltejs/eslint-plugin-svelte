@@ -14,7 +14,7 @@ describe('TypeScript documentation configuration', () => {
 		const readme = fs.readFileSync(new URL('../../../../../README.md', import.meta.url), 'utf8');
 		const sections = readme.split('#### TypeScript project');
 		// [1] is the basic config, [2] is the one with further options.
-		for (const [index, section] of [sections[1], sections[2]].entries()) {
+		for (const section of [sections[1], sections[2]]) {
 			const code = section.split('```js\n')[1].split('```')[0];
 			const config = new Function(
 				'globals',
@@ -38,9 +38,11 @@ describe('TypeScript documentation configuration', () => {
 					['.svelte'],
 					file
 				);
-				if (index === 0) {
-					assert.strictEqual(resolved.languageOptions.parserOptions.projectService, true, file);
-				}
+				assert.strictEqual(
+					resolved.languageOptions.parserOptions.projectService,
+					file === 'example.ts' ? undefined : true,
+					file
+				);
 			}
 		}
 	});

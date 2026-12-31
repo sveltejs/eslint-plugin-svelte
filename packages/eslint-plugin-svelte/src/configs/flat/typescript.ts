@@ -39,16 +39,16 @@ export function createTypeScriptConfig(): Linter.Config[] {
 			languageOptions: {
 				parserOptions: {
 					// Enable TypeScript parsing for `.svelte`, `.svelte.ts` and `.svelte.js` files.
-					parser: loadTypeScriptParser()
+					parser: loadTypeScriptParser(),
+					// Required for type-aware rules. See more details at: https://typescript-eslint.io/packages/parser/
+					projectService: true
 				}
 			}
 		},
 		{
-			name: 'svelte:typescript:project-service',
+			name: 'svelte:typescript:extra-file-extensions',
 			languageOptions: {
 				parserOptions: {
-					// Required for type-aware rules. See more details at: https://typescript-eslint.io/packages/parser/
-					projectService: true,
 					// Keep this consistent for TypeScript and Svelte files to avoid project reloads.
 					extraFileExtensions: ['.svelte']
 				}

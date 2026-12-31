@@ -141,7 +141,7 @@ import svelte from 'eslint-plugin-svelte';
 
 export default defineConfig(
   js.configs.recommended,
-  ts.configs.recommendedTypeChecked,
+  ts.configs.recommended,
   svelte.configs.recommended,
   svelte.configs.typescript
 );

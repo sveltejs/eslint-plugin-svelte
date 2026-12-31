@@ -9,7 +9,7 @@ describe('`typescript` config', () => {
 		ESLint = await loadESLint({ useFlatConfig: true });
 	});
 
-	it('should enable the project service for all files', async () => {
+	it('should enable the project service for Svelte files only', async () => {
 		const linter = new ESLint({
 			overrideConfigFile: true,
 			// ESLint only lints `.ts` files if a config targets them.
@@ -18,7 +18,11 @@ describe('`typescript` config', () => {
 
 		for (const filePath of ['test.ts', 'test.svelte', 'test.svelte.ts', 'test.svelte.js']) {
 			const { parserOptions } = (await linter.calculateConfigForFile(filePath)).languageOptions;
-			assert.strictEqual(parserOptions.projectService, true, filePath);
+			assert.strictEqual(
+				parserOptions.projectService,
+				filePath === 'test.ts' ? undefined : true,
+				filePath
+			);
 			assert.deepStrictEqual(parserOptions.extraFileExtensions, ['.svelte'], filePath);
 		}
 	});
