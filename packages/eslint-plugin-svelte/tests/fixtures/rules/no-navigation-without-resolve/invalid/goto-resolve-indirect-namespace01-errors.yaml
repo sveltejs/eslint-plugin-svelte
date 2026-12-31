@@ -1,0 +1,52 @@
+- message: Unexpected goto() call without resolve().
+  line: 17
+  column: 8
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 18
+  column: 8
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 19
+  column: 8
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 29
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 30
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 31
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 32
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 33
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 34
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 35
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 36
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 37
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve().
+  line: 38
+  column: 7
+  suggestions: null

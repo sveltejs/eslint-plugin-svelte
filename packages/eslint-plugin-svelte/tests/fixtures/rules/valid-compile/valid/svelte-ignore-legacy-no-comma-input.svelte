@@ -1,4 +1,5 @@
 <script>
+	// svelte-ignore legacy_mode_deprecated
 	export let src;
 </script>
 

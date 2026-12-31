@@ -167,6 +167,11 @@ export interface RuleOptions {
    */
   'svelte/no-dynamic-slot-name'?: Linter.RuleEntry<[]>
   /**
+   * disallow `on:` directives in favor of event attributes and callback props
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-event-directive/
+   */
+  'svelte/no-event-directive'?: Linter.RuleEntry<[]>
+  /**
    * disallow exporting load functions in `*.svelte` module in SvelteKit page components.
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-export-load-in-svelte-module-in-kit-pages/
    */
@@ -258,6 +263,11 @@ export interface RuleOptions {
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-restricted-html-elements/
    */
   'svelte/no-restricted-html-elements'?: Linter.RuleEntry<SvelteNoRestrictedHtmlElements>
+  /**
+   * disallow `<script context="module">` in favor of `<script module>`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-script-context-module/
+   */
+  'svelte/no-script-context-module'?: Linter.RuleEntry<[]>
   /**
    * disallow shorthand style properties that override related longhand properties
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-shorthand-style-property-overrides/

@@ -1,4 +1,5 @@
 import type { AST } from 'svelte-eslint-parser';
+import type { TSESTree } from '@typescript-eslint/types';
 import type { AnyNode } from 'postcss';
 import type {
 	ClassName as SelectorClass,
@@ -12,7 +13,9 @@ import {
 	extractExpressionSuffixLiteral
 } from '../utils/expression-affixes.js';
 import { createRule } from '../utils/index.js';
+import { parseSelector } from '../utils/css-utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
+import { stripVendorPrefix } from '../utils/css-utils/index.js';
 
 interface Selections {
 	exact: Map<string, AST.SvelteHTMLElement[]>;
@@ -94,16 +97,36 @@ export default createRule('consistent-selector-style', {
 		};
 
 		/**
+		 * Adds an element whose class or ID is set by an expression
+		 */
+		function addDynamicSelection(
+			target: Selections,
+			expression: TSESTree.Expression,
+			element: AST.SvelteHTMLElement
+		): void {
+			const prefix = extractExpressionPrefixLiteral(context, expression);
+			const suffix = extractExpressionSuffixLiteral(context, expression);
+			if (prefix === null && suffix === null) {
+				target.universalSelector = true;
+			} else {
+				addToArrayMap(target.affixes, [prefix, suffix], element);
+			}
+		}
+
+		/**
 		 * Checks selectors in a given PostCSS node
 		 */
 		function checkSelectorsInPostCSSNode(node: AnyNode): void {
 			if (node.type === 'rule') {
-				checkSelector(getStyleSelectorAST(node));
+				const selectorAST = parseSelector(node, getStyleSelectorAST);
+				if (selectorAST !== null) {
+					checkSelector(selectorAST);
+				}
 			}
 			if (
 				(node.type === 'root' ||
 					(node.type === 'rule' && (node.selector !== ':global' || checkGlobal)) ||
-					node.type === 'atrule') &&
+					(node.type === 'atrule' && !isKeyframesAtRule(node.name))) &&
 				node.nodes !== undefined
 			) {
 				node.nodes.flatMap((node) => checkSelectorsInPostCSSNode(node));
@@ -229,30 +252,22 @@ export default createRule('consistent-selector-style', {
 					for (const className of findClassesInAttribute(attribute)) {
 						addToArrayMap(selections.class.exact, className, node);
 					}
+					if (attribute.type === 'SvelteShorthandAttribute' && attribute.key.name === 'id') {
+						addDynamicSelection(selections.id, attribute.value, node);
+						continue;
+					}
 					if (attribute.type !== 'SvelteAttribute') {
 						continue;
 					}
 					for (const value of attribute.value) {
 						if (attribute.key.name === 'class' && value.type === 'SvelteMustacheTag') {
-							const prefix = extractExpressionPrefixLiteral(context, value.expression);
-							const suffix = extractExpressionSuffixLiteral(context, value.expression);
-							if (prefix === null && suffix === null) {
-								selections.class.universalSelector = true;
-							} else {
-								addToArrayMap(selections.class.affixes, [prefix, suffix], node);
-							}
+							addDynamicSelection(selections.class, value.expression, node);
 						}
 						if (attribute.key.name === 'id') {
 							if (value.type === 'SvelteLiteral') {
 								addToArrayMap(selections.id.exact, value.value, node);
 							} else if (value.type === 'SvelteMustacheTag') {
-								const prefix = extractExpressionPrefixLiteral(context, value.expression);
-								const suffix = extractExpressionSuffixLiteral(context, value.expression);
-								if (prefix === null && suffix === null) {
-									selections.id.universalSelector = true;
-								} else {
-									addToArrayMap(selections.id.affixes, [prefix, suffix], node);
-								}
+								addDynamicSelection(selections.id, value.expression, node);
 							}
 						}
 					}
@@ -271,6 +286,13 @@ export default createRule('consistent-selector-style', {
 		};
 	}
 });
+
+/**
+ * Checks whether an at-rule is `@keyframes` (also with a vendor prefix). Keyframe selectors such as `from` or `50%` don't select elements.
+ */
+function isKeyframesAtRule(name: string): boolean {
+	return stripVendorPrefix(name).toLowerCase() === 'keyframes';
+}
 
 /**
  * Helper function to add a value to a Map of arrays

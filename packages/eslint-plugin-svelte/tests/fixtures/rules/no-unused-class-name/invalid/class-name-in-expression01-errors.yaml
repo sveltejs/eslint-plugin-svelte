@@ -1,0 +1,28 @@
+- message: Unused class "foo".
+  line: 7
+  column: 1
+  suggestions: null
+- message: Unused class "bar".
+  line: 7
+  column: 1
+  suggestions: null
+- message: Unused class "ui-card".
+  line: 8
+  column: 1
+  suggestions: null
+- message: Unused class "ui-card--featured".
+  line: 8
+  column: 1
+  suggestions: null
+- message: Unused class "base".
+  line: 9
+  column: 1
+  suggestions: null
+- message: Unused class "btn".
+  line: 10
+  column: 1
+  suggestions: null
+- message: Unused class "btn-primary".
+  line: 10
+  column: 1
+  suggestions: null

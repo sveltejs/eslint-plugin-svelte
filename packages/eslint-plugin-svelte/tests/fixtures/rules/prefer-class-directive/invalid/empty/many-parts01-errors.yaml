@@ -1,0 +1,12 @@
+- message: Unexpected class using the ternary operator.
+  line: 9
+  column: 83
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 16
+  column: 53
+  suggestions: null
+- message: Unexpected class using the ternary operator.
+  line: 19
+  column: 80
+  suggestions: null

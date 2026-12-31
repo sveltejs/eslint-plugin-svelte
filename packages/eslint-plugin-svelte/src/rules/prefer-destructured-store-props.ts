@@ -1,10 +1,18 @@
 import type { TSESTree } from '@typescript-eslint/types';
+import type { Scope } from '@typescript-eslint/scope-manager';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import type { AST } from 'svelte-eslint-parser';
 import { keyword } from 'esutils';
+import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import type { SuggestionReportDescriptor } from '../types.js';
 import { createRule } from '../utils/index.js';
-import { isExpressionIdentifier, isModuleScript, findVariable } from '../utils/ast-utils.js';
+import {
+	findAttribute,
+	findVariable,
+	getStaticAttributeValue,
+	isIn,
+	isModuleScript
+} from '../utils/ast-utils.js';
 import { getSvelteContext } from '../utils/svelte-context.js';
 import { SVELTE_RUNES } from '../shared/runes.js';
 
@@ -34,6 +42,12 @@ export default createRule('prefer-destructured-store-props', {
 		let mainScript: AST.SvelteScriptElement | null = null;
 		const svelteContext = getSvelteContext(context);
 		const runes = svelteContext?.runes === true;
+
+		const references = new Map(
+			context.sourceCode.scopeManager.scopes
+				.flatMap((scope) => scope.references)
+				.map((reference) => [reference.identifier as TSESTree.Node, reference])
+		);
 
 		// Store off instances of probably-destructurable statements
 		const reports: StoreMemberExpression[] = [];
@@ -127,6 +141,27 @@ export default createRule('prefer-destructured-store-props', {
 			return moduleScope?.set.has(name) || false;
 		}
 
+		/** Checks whether a block or a function around the given node has a variable with the given name. */
+		function hasLocalVariable(name: string, node: StoreMemberExpression) {
+			return context.sourceCode.scopeManager.scopes.some(
+				(scope) =>
+					isLocalScope(scope) &&
+					scope.set.has(name) &&
+					scope.block.range[0] <= node.range[0] &&
+					node.range[1] <= scope.block.range[1]
+			);
+		}
+
+		/** Finds the scope of the local variable (e.g. an `{#each}` item) that the given name refers to at the given identifier. */
+		function findLocalScopeAt(name: string, id: TSESTree.Identifier): Scope | null {
+			// `{#each $foo.bar as { id }}` is in the range of the `{#each}` scope, but `id` is not defined at `$foo.bar`.
+			let scope = references.get(id)?.from ?? null;
+			while (scope && (!scope.set.has(name) || isOutsideLetScope(scope, id))) {
+				scope = scope.upper;
+			}
+			return scope && isLocalScope(scope) ? scope : null;
+		}
+
 		return {
 			SvelteScriptElement(node) {
 				inScriptElement = true;
@@ -153,20 +188,20 @@ export default createRule('prefer-destructured-store-props', {
 				storeMemberAccessStack.unshift({ node, identifiers: [] });
 			},
 			Identifier(node: TSESTree.Identifier) {
-				storeMemberAccessStack[0]?.identifiers.push(node);
+				// An outer access also depends on the variables in an inner access, e.g. `$foo[$bar[i]]`.
+				for (const { identifiers } of storeMemberAccessStack) identifiers.push(node);
 			},
 			"MemberExpression[object.type='Identifier'][object.name=/^\\$[^\\$]/]:exit"(
 				node: StoreMemberExpression
 			) {
 				if (storeMemberAccessStack[0]?.node !== node) return;
 				const { identifiers } = storeMemberAccessStack.shift()!;
+				if (isWriteTarget(node)) return;
 
 				for (const id of identifiers) {
-					if (!isExpressionIdentifier(id)) continue;
-					const variable = findVariable(context, id);
-					const isTopLevel =
-						!variable || variable.scope.type === 'module' || variable.scope.type === 'global';
-					if (!isTopLevel) {
+					const scope = findLocalScopeAt(id.name, id);
+					// The parameters of a function in the member expression move together with it.
+					if (scope && !isIn(scope.block, node)) {
 						// Member expressions may use variables defined with {#each} etc.
 						return;
 					}
@@ -183,9 +218,14 @@ export default createRule('prefer-destructured-store-props', {
 					if (
 						// Avoid suggestions for:
 						//  dynamic accesses like {$foo[bar]}
-						!node.computed
+						!node.computed &&
+						//  names that a block also uses like {#each items as { bar }}{$foo.bar}{/each}
+						!hasLocalVariable(node.property.name, node) &&
+						//  stores that a block hides like {#each $foo.bar as foo}. Svelte 3/4 allows it
+						!hasLocalVariable(store.slice(1), node)
 					) {
 						for (const variable of new Set(findReactiveVariable(node.object, node.property.name))) {
+							if (findLocalScopeAt(variable.name, node.object)) continue;
 							suggest.push({
 								messageId: 'fixUseVariable',
 								data: {
@@ -226,7 +266,7 @@ export default createRule('prefer-destructured-store-props', {
 									) {
 										varName = `${baseName}${++suffix}`;
 									}
-									while (hasTopLevelVariable(varName)) {
+									while (hasTopLevelVariable(varName) || hasLocalVariable(varName, node)) {
 										varName = `${baseName}${++suffix}`;
 									}
 
@@ -262,3 +302,80 @@ export default createRule('prefer-destructured-store-props', {
 		};
 	}
 });
+
+/** Checks whether replacing this access would redirect a store write. */
+function isWriteTarget(node: TSESTree.Node): boolean {
+	const parent = node.parent as TSESTree.Node | AST.SvelteNode;
+	switch (parent.type) {
+		case 'AssignmentExpression':
+		case 'ForInStatement':
+		case 'ForOfStatement':
+			return parent.left === node;
+		case 'UpdateExpression':
+			return parent.argument === node;
+		case 'UnaryExpression':
+			return parent.operator === 'delete' && parent.argument === node;
+		case 'SvelteDirective':
+			return parent.kind === 'Binding' && parent.expression === node;
+		case 'MemberExpression':
+			return parent.object === node && isWriteTarget(parent);
+		case 'TSAsExpression':
+		case 'TSTypeAssertion':
+		case 'TSNonNullExpression':
+		case 'TSSatisfiesExpression':
+		case 'ChainExpression':
+			return isWriteTarget(parent);
+		case 'Property':
+			return (
+				parent.parent.type === 'ObjectPattern' &&
+				parent.value === node &&
+				isWriteTarget(parent.parent)
+			);
+		case 'ArrayPattern':
+		case 'ObjectPattern':
+		case 'RestElement':
+			return isWriteTarget(parent);
+		case 'AssignmentPattern':
+			return parent.left === node && isWriteTarget(parent);
+		default:
+			return false;
+	}
+}
+
+/** Checks whether the scope is in a block or a function. */
+function isLocalScope(scope: Scope): boolean {
+	return scope.type !== 'module' && scope.type !== 'global';
+}
+
+/**
+ * Checks whether the scope has the `let:` variables of a component, and the node is in the props or a named slot of that component.
+ * The variables are only defined in the default slot, unless the component itself is in a named slot.
+ * In Svelte 3 they are also defined in the named slots.
+ */
+function isOutsideLetScope(scope: Scope, node: TSESTree.Node): boolean {
+	const element = scope.block as TSESTree.Node | AST.SvelteElement;
+	return (
+		element.type === 'SvelteElement' &&
+		(element.kind === 'component' ||
+			(element.kind === 'special' &&
+				['svelte:component', 'svelte:self'].includes(element.name.name))) &&
+		!findAttribute(element, 'slot') &&
+		(node.range[1] <= element.startTag.range[1] ||
+			(!SVELTE_VERSION.startsWith('3.') &&
+				element.children.some(
+					(child) =>
+						child.type === 'SvelteElement' &&
+						isInNamedSlot(child) &&
+						child.range[0] <= node.range[0] &&
+						node.range[1] <= child.range[1]
+				)))
+	);
+}
+
+/** Checks whether the element has a `slot` attribute for a slot other than the default one. */
+function isInNamedSlot(element: AST.SvelteElement): boolean {
+	const attribute = findAttribute(element, 'slot');
+	return Boolean(
+		attribute?.type === 'SvelteAttribute' && getStaticAttributeValue(attribute) !== 'default'
+	);
+}

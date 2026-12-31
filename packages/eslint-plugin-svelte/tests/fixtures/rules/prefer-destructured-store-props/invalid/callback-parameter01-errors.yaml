@@ -1,0 +1,20 @@
+- message: Destructure $answers[questions.find((q) => q.active).id] from $labels
+    for better change tracking & fewer redraws
+  line: 6
+  column: 2
+  suggestions: null
+- message: Destructure questions.find((q) => q.active).id from $answers for better
+    change tracking & fewer redraws
+  line: 6
+  column: 10
+  suggestions: null
+- message: Destructure questions.map((q) => $answers[q.id])[0] from $labels for
+    better change tracking & fewer redraws
+  line: 7
+  column: 2
+  suggestions: null
+- message: Destructure questions.find((question) => question.active).id from
+    $labels for better change tracking & fewer redraws
+  line: 10
+  column: 3
+  suggestions: null

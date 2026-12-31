@@ -14,6 +14,8 @@ since: 'v2.31.0'
 
 This rule is aimed at reducing unused classes in the HTML template. While `svelte-check` will produce the `css-unused-selector` if your `<style>` block includes any classes that aren't used in the template, this rule works the other way around - it reports cases wehre the template contains classes that aren't referred to in the `<style>` block.
 
+The rule also checks class names in expressions, but reports only the names that the element always has. For example, in `class="btn{active ? ' on' : ''}"` it checks `btn`, but not `on`.
+
 <!--eslint-skip-->
 
 ```svelte
