@@ -3832,16 +3832,30 @@ export default createRule('no-navigation-without-resolve', {
 			return attributeValue(attribute).map((alt) => {
 				if (alt == null) return parentForm(element);
 				const id = textOf(alt);
-				return id
-					? elements.find(
-							(candidate) =>
-								candidate.kind === 'html' &&
-								candidate.name.type === 'SvelteName' &&
-								candidate.name.name === 'form' &&
-								literalAttribute(candidate, 'id') === id
-						)
-					: undefined;
+				return id ? getFormsById().get(id) : undefined;
 			});
+		}
+
+		let formsById: Map<string, AST.SvelteElement> | null = null;
+		/** The forms whose action is used by a control, even if the form has `method="dialog"`. */
+		let formsWithUsedAction: Set<AST.SvelteElement | undefined> | null = null;
+
+		/** The first form for each `id`. Used only when all elements are known. */
+		function getFormsById(): Map<string, AST.SvelteElement> {
+			if (formsById === null) {
+				formsById = new Map();
+				for (const element of elements) {
+					if (
+						element.kind !== 'html' ||
+						element.name.type !== 'SvelteName' ||
+						element.name.name !== 'form'
+					)
+						continue;
+					const id = literalAttribute(element, 'id');
+					if (id !== undefined && !formsById.has(id)) formsById.set(id, element);
+				}
+			}
+			return formsById;
 		}
 
 		function parentForm(element: AST.SvelteElement): AST.SvelteElement | undefined {
@@ -3970,11 +3984,19 @@ export default createRule('no-navigation-without-resolve', {
 			return submitsAsDialog(control, form);
 		}
 
+		/** Whether a control submits `<form method="dialog">` to the action of the form. */
+		function isActionUsed(form: AST.SvelteElement): boolean {
+			formsWithUsedAction ??= new Set(
+				elements.filter(submitsToFormAction).flatMap((control) => formOwners(control))
+			);
+			return formsWithUsedAction.has(form);
+		}
+
 		/**
-		 * Whether the control submits `<form method="dialog">` to the action of the form:
+		 * Whether the control submits even `<form method="dialog">` to the action of the form:
 		 * `formmethod` replaces the method, and there is no `formaction`.
 		 */
-		function submitsDialogForm(control: AST.SvelteElement, form: AST.SvelteElement): boolean {
+		function submitsToFormAction(control: AST.SvelteElement): boolean {
 			if (!isSubmitControl(control) || (!strict && hasSpread(control))) return false;
 			const methods = attributeTexts(control, 'formmethod');
 			const actions = attributeTexts(control, 'formaction');
@@ -3989,12 +4011,7 @@ export default createRule('no-navigation-without-resolve', {
 
 			// When both depend on a condition, it may be the same one.
 			const isCertain = strict || methods.every(replaces) || actions.every(isAbsent);
-			return (
-				isCertain &&
-				methods.some(replaces) &&
-				actions.some(isAbsent) &&
-				formOwners(control).includes(form)
-			);
+			return isCertain && methods.some(replaces) && actions.some(isAbsent);
 		}
 
 		function checkElement(element: AST.SvelteElement) {
@@ -4007,7 +4024,7 @@ export default createRule('no-navigation-without-resolve', {
 			if (
 				tag === 'form' &&
 				attributeTexts(element, 'method').every((method) => method === 'dialog') &&
-				!elements.some((control) => submitsDialogForm(control, element))
+				!isActionUsed(element)
 			)
 				return;
 			if (tag === 'button' || tag === 'input') {
