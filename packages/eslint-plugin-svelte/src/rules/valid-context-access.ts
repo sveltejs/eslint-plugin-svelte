@@ -118,8 +118,10 @@ export default createRule('valid-context-access', {
 		const callSegments = new Map<Call, Segment[]>();
 		/** The expressions that wait for a promise. */
 		const awaits = new Map<Segment, TSESTree.Node[]>();
-		/** The starts of `finally` blocks that a `break` or `continue` may enter. The code paths ignore this. */
-		const jumpTargets = new Set<Segment>();
+		/** The segments before each `try`. */
+		const trySegments = new Map<AnyNode, Segment[]>();
+		/** The `catch` or `finally` that starts with the segment. */
+		const handlers = new Map<Segment, TSESTree.CatchClause | TSESTree.BlockStatement>();
 
 		return {
 			onCodePathStart() {
@@ -137,19 +139,18 @@ export default createRule('valid-context-access', {
 			':matches(CallExpression, NewExpression):exit'(node: Call) {
 				callSegments.set(node, [...currentSegments.at(-1)!]);
 			},
-			// A pattern is executed after the right side, but it is before it in the code path.
-			':matches(AwaitExpression:not(:matches(ArrayPattern, ObjectPattern) *), ForOfStatement[await=true] > .right):exit'(
-				node: TSESTree.Node
-			) {
+			':matches(AwaitExpression, ForOfStatement[await=true] > .right):exit'(node: TSESTree.Node) {
 				for (const segment of currentSegments.at(-1)!) {
 					awaits.set(segment, [...(awaits.get(segment) ?? []), node]);
 				}
 			},
-			'TryStatement > .finalizer'(node: TSESTree.BlockStatement) {
-				const { text } = context.sourceCode;
-				if (/\b(?:break|continue)\b/u.test(text.slice(node.parent.range[0], node.range[0]))) {
-					for (const segment of currentSegments.at(-1)!) jumpTargets.add(segment);
-				}
+			TryStatement(node: TSESTree.TryStatement) {
+				trySegments.set(node, [...currentSegments.at(-1)!]);
+			},
+			'CatchClause, TryStatement > .finalizer'(
+				node: TSESTree.CatchClause | TSESTree.BlockStatement
+			) {
+				for (const segment of currentSegments.at(-1)!) handlers.set(segment, node);
 			},
 			'Program:exit'() {
 				const svelteCalls = new Map([
@@ -378,19 +379,29 @@ export default createRule('valid-context-access', {
 			call: Call,
 			filter: (node: TSESTree.Node) => boolean = () => true
 		): boolean {
-			const ownSegments = callSegments.get(call);
-			if (!ownSegments?.length) return false;
-			const segments = new Set(ownSegments);
-			for (const segment of segments) {
+			const paths = (callSegments.get(call) ?? []).map((segment) => ({
+				segment,
+				end: call.range[1]
+			}));
+			if (!paths.length) return false;
+			const visited = new Map<Segment, number>();
+			for (const { segment, end } of paths) {
+				if (visited.has(segment) && visited.get(segment)! <= end) continue;
+				visited.set(segment, end);
 				const isLate = awaits
 					.get(segment)
-					?.some(
-						(node) =>
-							(!ownSegments.includes(segment) || node.range[1] < call.range[1]) && filter(node)
-					);
+					?.some((node) => node.range[1] < end && !isInLaterPattern(node, call) && filter(node));
 				if (isLate) continue;
-				if (!segment.prevSegments.length || jumpTargets.has(segment)) return false;
-				for (const previous of segment.prevSegments) segments.add(previous);
+
+				const handler = handlers.get(segment);
+				if (handler && (handler.type === 'CatchClause' || contains(handler, call))) {
+					// An error can skip every `await` in the `try`. The code paths do not have all of these errors.
+					const start = handler.parent.range[0];
+					paths.push(...trySegments.get(handler.parent)!.map((s) => ({ segment: s, end: start })));
+					continue;
+				}
+				if (!segment.prevSegments.length) return false;
+				paths.push(...segment.prevSegments.map((s) => ({ segment: s, end: Infinity })));
 			}
 			return true;
 		}
@@ -499,6 +510,23 @@ function getFunction(node: TSESTree.ReturnStatement): FunctionNode | null {
 function getStatement(node: AnyNode): AnyNode {
 	const parent = node.parent as AnyNode;
 	return STATEMENT_LISTS.has(parent.type) ? node : getStatement(parent);
+}
+
+/**
+ * Checks whether the `await` is in a pattern whose value has the call, e.g. `{ [await key]: a } = call()`.
+ * The pattern is executed after the call, but the code path has them in the order of the code.
+ */
+function isInLaterPattern(awaited: TSESTree.Node, call: Call): boolean {
+	let node: AnyNode = awaited;
+	for (; node.parent && !contains(node, call); node = node.parent as AnyNode) {
+		if (
+			(node.type === 'ArrayPattern' || node.type === 'ObjectPattern') &&
+			contains(node.parent as AnyNode, call)
+		) {
+			return true;
+		}
+	}
+	return false;
 }
 
 function contains(outer: AnyNode, inner: AnyNode): boolean {

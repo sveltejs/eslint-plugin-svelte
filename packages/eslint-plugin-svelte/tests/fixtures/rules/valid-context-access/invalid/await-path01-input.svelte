@@ -53,6 +53,20 @@
 		return getContext('f');
 	}
 
+	async function computedKey() {
+		const { [await Promise.resolve('name')]: key } = { name: 'theme' };
+		return getContext(key);
+	}
+
+	let {
+		load = async () => {
+			await Promise.resolve();
+			return getContext('g');
+		}
+	} = {};
+
+	load();
+	computedKey();
 	withoutCatch();
 	poll(async () => false);
 	bothBranches(loading);

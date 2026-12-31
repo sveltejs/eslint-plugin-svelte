@@ -68,4 +68,14 @@
 		[values[getContext('d')] = await Promise.resolve(1)] = [];
 	}
 	innerTarget({});
+
+	async function failedValue(parse) {
+		try {
+			const { [await Promise.resolve('a')]: a } = parse();
+			console.log(a);
+		} catch {
+			getContext('e');
+		}
+	}
+	failedValue(() => null);
 </script>

@@ -114,6 +114,21 @@
 		}
 	}
 
+	async function errorInCatch(run, parse) {
+		try {
+			try {
+				run();
+			} catch {
+				parse();
+				await Promise.resolve();
+			}
+			await Promise.resolve();
+		} catch {
+			console.log('error');
+		}
+		getContext('a');
+	}
+
 	async function breakBeforeTest(check) {
 		do {
 			if (remote) break;
@@ -139,6 +154,10 @@
 	jumps('a');
 	breakInFinally(() => {});
 	continueToFinally();
+	errorInCatch(
+		() => {},
+		() => {}
+	);
 	breakBeforeTest(async () => false);
 	hoisted();
 </script>
