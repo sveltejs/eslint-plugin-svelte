@@ -34,6 +34,8 @@ export default createRule('no-svelte-component', {
 	create(context) {
 		// The fix would leave an unused `svelte-ignore` comment.
 		const isIgnored = /\bsvelte[-_]component[-_]deprecated\b/u.test(context.sourceCode.text);
+		// This compiles the file, so it runs only if there is something to fix.
+		let isRunesMode: boolean | undefined;
 
 		return {
 			SvelteElement(node) {
@@ -53,11 +55,12 @@ export default createRule('no-svelte-component', {
 						}
 						const name = getDynamicTagName(context, thisDirective.expression);
 						const range = name && getRemovalRange(context, node, thisDirective, name);
-						if (
-							!range ||
-							// Outside runes mode `<X>` does not re-render when `X` changes.
-							getSvelteCompileWarnings(context).runes !== true
-						) {
+						if (!range) {
+							return;
+						}
+						// Outside runes mode `<X>` does not re-render when `X` changes.
+						isRunesMode ??= getSvelteCompileWarnings(context).runes === true;
+						if (!isRunesMode) {
 							return;
 						}
 						yield fixer.replaceText(node.name, name);
@@ -166,9 +169,32 @@ function isDeclared(context: RuleContext, node: TSESTree.Identifier): boolean {
 function getVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
 	const variable = findVariable(context, node);
 	// `let:X` or `{@const X}` inside the component may shadow the variable.
-	return variable?.references.some((reference) => (reference.identifier as TSESTree.Node) === node)
+	return variable?.references.some(
+		(reference) => (reference.identifier as TSESTree.Node) === node
+	) && !isOutsideDefaultSlot(node, variable)
 		? variable
 		: null;
+}
+
+/**
+ * Checks for `<Parent let:X><svelte:component slot="name" this={X} /></Parent>`. In Svelte, `let:X`
+ * and `{@const X}` of the default slot do not exist in named slots, but the parser finds them.
+ */
+function isOutsideDefaultSlot(node: TSESTree.Identifier, variable: Variable): boolean {
+	const parent = variable.scope.block as TSESTree.Node | AST.SvelteElement;
+	if (parent.type !== 'SvelteElement') {
+		return false;
+	}
+	let child = node as AST.SvelteNode | TSESTree.Node;
+	while (child.parent && child.parent !== parent) {
+		child = child.parent as AST.SvelteNode | TSESTree.Node;
+	}
+	return (
+		child.type === 'SvelteElement' &&
+		child.startTag.attributes.some(
+			(attr) => attr.type === 'SvelteAttribute' && attr.key.name === 'slot'
+		)
+	);
 }
 
 /** Svelte removes types and ambient declarations, so they do not declare a variable for it. */
