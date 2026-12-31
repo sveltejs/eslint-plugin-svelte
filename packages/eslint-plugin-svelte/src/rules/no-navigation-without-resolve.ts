@@ -2,10 +2,10 @@ import type { TSESTree } from '@typescript-eslint/types';
 
 import { createRule } from '../utils/index.js';
 import { getPropertyName, ReferenceTracker, getStaticValue } from '@eslint-community/eslint-utils';
-import { FindVariableContext, getScope } from '../utils/ast-utils.js';
+import { FindVariableContext, getScope, isModuleScript } from '../utils/ast-utils.js';
 import { findVariable } from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
-import type { Variable } from '@typescript-eslint/scope-manager';
+import type { Reference, ScopeManager, Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import type * as TS from 'typescript';
 import {
@@ -59,8 +59,6 @@ export default createRule('no-navigation-without-resolve', {
 	create(context) {
 		const tsTools = getTypeScriptTools(context);
 
-		let resolveReferences: Set<TSESTree.Identifier> = new Set<TSESTree.Identifier>();
-
 		const ignoreGoto = context.options[0]?.ignoreGoto ?? false;
 		const ignorePushState = context.options[0]?.ignorePushState ?? false;
 		const ignoreReplaceState = context.options[0]?.ignoreReplaceState ?? false;
@@ -69,7 +67,6 @@ export default createRule('no-navigation-without-resolve', {
 		return {
 			Program() {
 				const referenceTracker = new ReferenceTracker(context.sourceCode.scopeManager.globalScope!);
-				resolveReferences = extractResolveReferences(referenceTracker, context);
 				const {
 					goto: gotoCalls,
 					pushState: pushStateCalls,
@@ -77,18 +74,12 @@ export default createRule('no-navigation-without-resolve', {
 				} = extractFunctionCallReferences(referenceTracker);
 				if (!ignoreGoto) {
 					for (const gotoCall of gotoCalls) {
-						checkGotoCall(context, gotoCall, resolveReferences, tsTools);
+						checkGotoCall(context, gotoCall, tsTools);
 					}
 				}
 				if (!ignorePushState) {
 					for (const pushStateCall of pushStateCalls) {
-						checkShallowNavigationCall(
-							context,
-							pushStateCall,
-							resolveReferences,
-							tsTools,
-							'pushStateWithoutResolve'
-						);
+						checkShallowNavigationCall(context, pushStateCall, tsTools, 'pushStateWithoutResolve');
 					}
 				}
 				if (!ignoreReplaceState) {
@@ -96,7 +87,6 @@ export default createRule('no-navigation-without-resolve', {
 						checkShallowNavigationCall(
 							context,
 							replaceStateCall,
-							resolveReferences,
 							tsTools,
 							'replaceStateWithoutResolve'
 						);
@@ -105,7 +95,7 @@ export default createRule('no-navigation-without-resolve', {
 			},
 			...(!ignoreLinks && {
 				SvelteShorthandAttribute(node) {
-					checkLinkAttribute(context, node, [node.value], resolveReferences, tsTools);
+					checkLinkAttribute(context, node, [node.value], tsTools);
 				},
 				SvelteAttribute(node) {
 					if (node.value.length > 0) {
@@ -117,7 +107,6 @@ export default createRule('no-navigation-without-resolve', {
 									part.type === 'SvelteMustacheTag' ? part.expression : part
 								)
 							),
-							resolveReferences,
 							tsTools
 						);
 					}
@@ -127,41 +116,217 @@ export default createRule('no-navigation-without-resolve', {
 	}
 });
 
-// Extract all imports of the resolve() function
+// Recognize the resolve() and asset() functions
 
-function extractResolveReferences(
-	referenceTracker: ReferenceTracker,
-	context: RuleContext
-): Set<TSESTree.Identifier> {
-	const set = new Set<TSESTree.Identifier>();
-	for (const { node } of referenceTracker.iterateEsmReferences({
-		'$app/paths': {
-			[ReferenceTracker.ESM]: true,
-			asset: {
-				[ReferenceTracker.READ]: true
-			},
-			resolve: {
-				[ReferenceTracker.READ]: true
-			}
-		}
-	})) {
-		if (node.type === 'ImportSpecifier') {
-			const variable = findVariable(context, node.local);
-			if (variable === null) {
-				continue;
-			}
-			for (const reference of variable.references) {
-				if (reference.identifier.type === 'Identifier') set.add(reference.identifier);
-			}
-		} else if (
-			node.type === 'MemberExpression' &&
-			node.property.type === 'Identifier' &&
-			node.property.name === 'resolve'
-		) {
-			set.add(node.property);
-		}
+const URL_FUNCTIONS = ['resolve', 'asset'];
+
+/**
+ * The variable of each reference in a file. It is built once, because searching the references for each link is slow in a file with many links.
+ */
+const referencedVariables = new WeakMap<
+	ScopeManager,
+	Map<Reference['identifier'], Variable | null>
+>();
+
+type Definition = Variable['defs'][number];
+
+/**
+ * What a constant always is: `resolve` or `asset` from `$app/paths` (`'resolver'`), the namespace object of `$app/paths` (`'namespace'`), or anything else (null).
+ */
+type PathsKind = 'resolver' | 'namespace' | null;
+
+/**
+ * The kind of each definition. It is kept, because a file can have many links that use the same function.
+ */
+const definitionKinds = new WeakMap<Definition, PathsKind>();
+
+/**
+ * Finds the kind of an expression, possibly through constants, e.g. `resolve`, `paths.asset`, or `r` after `const { resolve: r } = paths`. An expression that can also be something else (e.g. a reassigned variable, a ternary or a parameter with a default value) has no kind.
+ */
+function classifyExpression(context: RuleContext, node: TSESTree.Expression): PathsKind {
+	if (isTypeWrapper(node) || node.type === 'TSInstantiationExpression') {
+		return classifyExpression(context, node.expression);
 	}
-	return set;
+	if (node.type === 'MemberExpression') {
+		return isResolveFunctionName(getPropertyName(node, getScope(context, node))) &&
+			classifyExpression(context, node.object) === 'namespace'
+			? 'resolver'
+			: null;
+	}
+	if (node.type !== 'Identifier') {
+		return null;
+	}
+	const variable = findReferencedVariable(context, node);
+	if (
+		variable === null ||
+		// `$resolve` is the value of a store, not the variable itself.
+		variable.name !== node.name
+	) {
+		return null;
+	}
+	const definitions = findVisibleDefinitions(variable, node);
+	if (definitions.length !== 1) {
+		return null;
+	}
+	const [definition] = definitions;
+	let kind = definitionKinds.get(definition);
+	if (kind === undefined) {
+		// A definition that leads back to itself has no kind.
+		definitionKinds.set(definition, null);
+		kind = isConstant(variable, definition) ? classifyDefinition(context, definition) : null;
+		definitionKinds.set(definition, kind);
+	}
+	return kind;
+}
+
+function classifyDefinition(context: RuleContext, { name }: Definition): PathsKind {
+	const { parent } = name;
+	if (parent === undefined) {
+		return null;
+	}
+	if (parent.type === 'ImportNamespaceSpecifier') {
+		return isPathsImport(parent) ? 'namespace' : null;
+	}
+	if (parent.type === 'ImportSpecifier') {
+		const { imported } = parent;
+		return isPathsImport(parent) &&
+			isResolveFunctionName(imported.type === 'Identifier' ? imported.name : imported.value)
+			? 'resolver'
+			: null;
+	}
+	if (parent.type === 'VariableDeclarator') {
+		return parent.init === null ? null : classifyExpression(context, parent.init);
+	}
+	// `const { resolve: r } = paths`
+	if (
+		parent.type === 'Property' &&
+		parent.value === name &&
+		parent.parent.type === 'ObjectPattern' &&
+		parent.parent.parent.type === 'VariableDeclarator'
+	) {
+		const { init } = parent.parent.parent;
+		return init !== null &&
+			isResolveFunctionName(getPropertyName(parent, getScope(context, parent))) &&
+			classifyExpression(context, init) === 'namespace'
+			? 'resolver'
+			: null;
+	}
+	return null;
+}
+
+/**
+ * Checks that nothing changes the value of a definition: no write in the code, and no parent component.
+ */
+function isConstant(variable: Variable, definition: Definition): boolean {
+	const references = variable.references.filter(({ identifier }) =>
+		findVisibleDefinitions(variable, identifier).includes(definition)
+	);
+	return (
+		!isLegacyProp(references, definition) &&
+		references.every(
+			(reference) =>
+				reference.init === true || reference.isReadOnly() || isExportReference(reference)
+		)
+	);
+}
+
+/**
+ * Finds the value definitions of a variable that a node can see. With the TypeScript parser, a name declared in both `<script module>` and the instance script is a single variable. The module script sees only its own definitions, and those of the instance script hide them everywhere else.
+ */
+function findVisibleDefinitions(variable: Variable, node: TSESTree.Node): Definition[] {
+	const definitions = variable.defs.filter((definition) => !isTypeDefinition(definition));
+	if (definitions.length < 2) {
+		return definitions;
+	}
+	const inModule = definitions.filter(({ name }) => isInModuleScript(name));
+	const others = definitions.filter((definition) => !inModule.includes(definition));
+	return isInModuleScript(node) || others.length === 0 ? inModule : others;
+}
+
+/**
+ * Finds the variable that the scope analysis resolved an identifier to. Unlike `findVariable()`, this does not depend on the position: in `{#each [asset('/a')] as asset}`, the call refers to the outer `asset`.
+ */
+function findReferencedVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
+	const { scopeManager } = context.sourceCode;
+	let variables = referencedVariables.get(scopeManager);
+	if (variables === undefined) {
+		variables = new Map();
+		for (const scope of scopeManager.scopes) {
+			for (const { identifier, resolved } of scope.references) {
+				variables.set(identifier, resolved);
+			}
+		}
+		referencedVariables.set(scopeManager, variables);
+	}
+	const variable = variables.get(node);
+	return variable === undefined ? findVariable(context, node) : variable;
+}
+
+/**
+ * Checks for the reference that svelte-eslint-parser adds to an exported variable, because it may be a prop. It is not a write in the code: `isLegacyProp()` checks if the variable can really be set.
+ */
+function isExportReference(reference: Reference): boolean {
+	return (reference as Reference & { sveltePropReference?: true }).sveltePropReference === true;
+}
+
+/**
+ * Checks for `type Foo = ...`, `import type { Foo }` and `import { type Foo }`, which can share the name of a value.
+ */
+function isTypeDefinition(definition: Definition): boolean {
+	return (
+		definition.type === 'Type' ||
+		(definition.type === 'ImportBinding' &&
+			((definition.parent.type === 'ImportDeclaration' &&
+				definition.parent.importKind === 'type') ||
+				(definition.node.type === 'ImportSpecifier' && definition.node.importKind === 'type')))
+	);
+}
+
+/**
+ * Checks for `export let foo` and `let foo; export { foo }` in the instance script, whose value can be set by the parent component. The same exports in `<script module>` or in a JS/TS module cannot be set from outside.
+ */
+function isLegacyProp(references: Reference[], definition: Definition): boolean {
+	const declaration = definition.parent;
+	return (
+		declaration?.type === 'VariableDeclaration' &&
+		declaration.kind !== 'const' &&
+		(declaration.parent.type === 'ExportNamedDeclaration' ||
+			references.some((reference) => reference.identifier.parent.type === 'ExportSpecifier')) &&
+		isInInstanceScript(declaration)
+	);
+}
+
+function isInInstanceScript(node: TSESTree.Node): boolean {
+	const script = findScript(node);
+	return script !== null && !isModuleScript(script);
+}
+
+function isInModuleScript(node: TSESTree.Node): boolean {
+	const script = findScript(node);
+	return script !== null && isModuleScript(script);
+}
+
+/**
+ * Finds the `<script>` that contains a node. Returns null in the template and in JS/TS modules.
+ */
+function findScript(node: TSESTree.Node): AST.SvelteScriptElement | null {
+	let current: TSESTree.Node | AST.SvelteScriptElement | null | undefined = node;
+	while (current && current.type !== 'SvelteScriptElement') {
+		current = current.parent as TSESTree.Node | AST.SvelteScriptElement | null | undefined;
+	}
+	return current ?? null;
+}
+
+function isPathsImport(
+	specifier: TSESTree.ImportSpecifier | TSESTree.ImportNamespaceSpecifier
+): boolean {
+	return (
+		specifier.parent.type === 'ImportDeclaration' && specifier.parent.source.value === '$app/paths'
+	);
+}
+
+function isResolveFunctionName(name: string | null): boolean {
+	return name !== null && URL_FUNCTIONS.includes(name);
 }
 
 // Extract all references to goto, pushState and replaceState
@@ -205,12 +370,11 @@ function extractFunctionCallReferences(referenceTracker: ReferenceTracker): {
 function checkGotoCall(
 	context: RuleContext,
 	call: TSESTree.CallExpression,
-	resolveReferences: Set<TSESTree.Identifier>,
 	tsTools: TSTools | null
 ): void {
 	if (
 		call.arguments.length > 0 &&
-		!isValueAllowed(context, [call.arguments[0]], resolveReferences, tsTools, {
+		!isValueAllowed(context, [call.arguments[0]], tsTools, {
 			allowEmpty:
 				call.arguments.length > 1 &&
 				expressionIsShallowOptions(new FindVariableContext(context), call.arguments[1])
@@ -223,13 +387,12 @@ function checkGotoCall(
 function checkShallowNavigationCall(
 	context: RuleContext,
 	call: TSESTree.CallExpression,
-	resolveReferences: Set<TSESTree.Identifier>,
 	tsTools: TSTools | null,
 	messageId: string
 ): void {
 	if (
 		call.arguments.length > 0 &&
-		!isValueAllowed(context, [call.arguments[0]], resolveReferences, tsTools, {
+		!isValueAllowed(context, [call.arguments[0]], tsTools, {
 			allowEmpty: true
 		})
 	) {
@@ -241,7 +404,6 @@ function checkLinkAttribute(
 	context: RuleContext,
 	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute,
 	value: UrlPart[],
-	resolveReferences: Set<TSESTree.Identifier>,
 	tsTools: TSTools | null
 ): void {
 	if (
@@ -251,7 +413,7 @@ function checkLinkAttribute(
 		attribute.parent.parent.name.name === 'a' &&
 		attribute.key.name === 'href' &&
 		!hasRelExternal(context, attribute.parent) &&
-		!isValueAllowed(context, value, resolveReferences, tsTools, {
+		!isValueAllowed(context, value, tsTools, {
 			allowAbsolute: true,
 			allowNullish: true
 		})
@@ -337,7 +499,6 @@ type UrlPart =
 function isValueAllowed(
 	context: RuleContext,
 	value: UrlPart[],
-	resolveReferences: Set<TSESTree.Identifier>,
 	tsTools: TSTools | null,
 	config: AllowedValueConfig
 ): boolean {
@@ -359,7 +520,7 @@ function isValueAllowed(
 			partStartsWith(first, '?') ||
 			partStartsWith(first, '#') ||
 			(config.allowAbsolute === true && partIsAbsoluteUrl(first)) ||
-			(partIsResolved(context, first, resolveReferences, allowNullish, tsTools) &&
+			(partIsResolved(context, first, allowNullish, tsTools) &&
 				// The suffix is checked with an empty `visited`, because it never refers back to the resolved value, but it can come from the same variable, e.g. `routes.home + routes.query`.
 				urlStartSatisfies(
 					context,
@@ -871,17 +1032,10 @@ function expressionIsAllowedType(
 function partIsResolved(
 	context: RuleContext,
 	part: UrlPart,
-	resolveReferences: Set<TSESTree.Identifier>,
 	allowNullish: boolean,
 	tsTools: TSTools | null
 ): boolean {
-	if (
-		part.type === 'CallExpression' &&
-		((part.callee.type === 'Identifier' && resolveReferences.has(part.callee)) ||
-			(part.callee.type === 'MemberExpression' &&
-				part.callee.property.type === 'Identifier' &&
-				resolveReferences.has(part.callee.property)))
-	) {
+	if (part.type === 'CallExpression' && classifyExpression(context, part.callee) === 'resolver') {
 		return true;
 	}
 	if (part.type === 'TemplateElement') {

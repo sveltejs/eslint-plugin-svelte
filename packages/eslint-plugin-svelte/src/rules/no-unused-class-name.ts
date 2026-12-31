@@ -1,10 +1,11 @@
 import { createRule } from '../utils/index.js';
 import type { AST } from 'svelte-eslint-parser';
-import type { AnyNode } from 'postcss';
-import type { Node as SelectorNode } from 'postcss-selector-parser';
+import type { Root } from 'postcss';
 import { findClassesInAttribute } from '../utils/ast-utils.js';
+import { findCertainClassNames } from '../utils/class-names.js';
 import type { SourceCode } from '../types.js';
 import { toRegExp } from '../utils/regexp.js';
+import { parseSelector } from '../utils/css-utils/index.js';
 
 export default createRule('no-unused-class-name', {
 	meta: {
@@ -46,7 +47,11 @@ export default createRule('no-unused-class-name', {
 				if (node.kind !== 'html') {
 					return;
 				}
-				const classes = node.startTag.attributes.flatMap(findClassesInAttribute);
+				const classes = node.startTag.attributes.flatMap((attribute) =>
+					attribute.type === 'SvelteAttribute' && attribute.key.name === 'class'
+						? findCertainClassNames(context, attribute)
+						: findClassesInAttribute(attribute)
+				);
 				for (const className of classes) {
 					classesUsedInTemplate.push({ className, loc: node.startTag.loc });
 				}
@@ -58,8 +63,12 @@ export default createRule('no-unused-class-name', {
 				}
 				const classesUsedInStyle =
 					styleContext.status === 'success'
-						? findClassesInPostCSSNode(styleContext.sourceAst, sourceCode.parserServices)
+						? findClassesInPostCSSRoot(styleContext.sourceAst, sourceCode.parserServices)
 						: [];
+				if (classesUsedInStyle === null) {
+					// A selector could not be parsed, so we don't know which classes are used.
+					return;
+				}
 
 				for (const { className, loc } of classesUsedInTemplate) {
 					if (
@@ -80,32 +89,24 @@ export default createRule('no-unused-class-name', {
 });
 
 /**
- * Extract all class names used in a PostCSS node.
+ * Extract all class names used in a PostCSS root.
+ * Returns null if a selector can't be parsed.
  */
-function findClassesInPostCSSNode(
-	node: AnyNode,
+function findClassesInPostCSSRoot(
+	root: Root,
 	parserServices: SourceCode['parserServices']
-): string[] {
-	if (node.type === 'rule') {
-		let classes = node.nodes.flatMap((node) => findClassesInPostCSSNode(node, parserServices));
-		classes = classes.concat(findClassesInSelector(parserServices.getStyleSelectorAST!(node)));
-		return classes;
-	}
-	if ((node.type === 'root' || node.type === 'atrule') && node.nodes !== undefined) {
-		return node.nodes.flatMap((node) => findClassesInPostCSSNode(node, parserServices));
-	}
-	return [];
-}
-
-/**
- * Extract all class names used in a PostCSS selector.
- */
-function findClassesInSelector(node: SelectorNode): string[] {
-	if (node.type === 'class') {
-		return [node.value];
-	}
-	if (node.type === 'pseudo' || node.type === 'root' || node.type === 'selector') {
-		return node.nodes.flatMap(findClassesInSelector);
-	}
-	return [];
+): string[] | null {
+	const classes: string[] = [];
+	const result = root.walkRules((rule) => {
+		const selectorAST = parseSelector(rule, parserServices.getStyleSelectorAST!);
+		if (selectorAST === null) {
+			// Stop the walk.
+			return false;
+		}
+		selectorAST.walkClasses((node) => {
+			classes.push(node.value);
+		});
+		return undefined;
+	});
+	return result === false ? null : classes;
 }

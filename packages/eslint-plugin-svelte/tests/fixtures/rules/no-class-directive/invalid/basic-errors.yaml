@@ -1,0 +1,190 @@
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 5
+  column: 6
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class={{ active }}>a</div>
+        <div class:active={active} class:disabled={!enabled} id="a">a</div>
+        <div class="card  big" class:active class:is-disabled={!enabled}>a</div>
+        <div class:active class="card" class:b={(a, b)}>a</div>
+        <div class="" class:active>a</div>
+        <div class:active="{a}">a</div>
+        <svelte:element this="div" class='card' class:active />
+        <div
+        	class="card"
+        	class:active
+        	class:disabled={!enabled}
+        >a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 6
+  column: 6
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class:active>a</div>
+        <div class={{ active, disabled: !enabled }} id="a">a</div>
+        <div class="card  big" class:active class:is-disabled={!enabled}>a</div>
+        <div class:active class="card" class:b={(a, b)}>a</div>
+        <div class="" class:active>a</div>
+        <div class:active="{a}">a</div>
+        <svelte:element this="div" class='card' class:active />
+        <div
+        	class="card"
+        	class:active
+        	class:disabled={!enabled}
+        >a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 7
+  column: 24
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class:active>a</div>
+        <div class:active={active} class:disabled={!enabled} id="a">a</div>
+        <div class={['card big', { active, 'is-disabled': !enabled }]}>a</div>
+        <div class:active class="card" class:b={(a, b)}>a</div>
+        <div class="" class:active>a</div>
+        <div class:active="{a}">a</div>
+        <svelte:element this="div" class='card' class:active />
+        <div
+        	class="card"
+        	class:active
+        	class:disabled={!enabled}
+        >a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 8
+  column: 6
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class:active>a</div>
+        <div class:active={active} class:disabled={!enabled} id="a">a</div>
+        <div class="card  big" class:active class:is-disabled={!enabled}>a</div>
+        <div class={['card', { active, b: (a, b) }]}>a</div>
+        <div class="" class:active>a</div>
+        <div class:active="{a}">a</div>
+        <svelte:element this="div" class='card' class:active />
+        <div
+        	class="card"
+        	class:active
+        	class:disabled={!enabled}
+        >a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 9
+  column: 15
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class:active>a</div>
+        <div class:active={active} class:disabled={!enabled} id="a">a</div>
+        <div class="card  big" class:active class:is-disabled={!enabled}>a</div>
+        <div class:active class="card" class:b={(a, b)}>a</div>
+        <div class={{ active }}>a</div>
+        <div class:active="{a}">a</div>
+        <svelte:element this="div" class='card' class:active />
+        <div
+        	class="card"
+        	class:active
+        	class:disabled={!enabled}
+        >a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 10
+  column: 6
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class:active>a</div>
+        <div class:active={active} class:disabled={!enabled} id="a">a</div>
+        <div class="card  big" class:active class:is-disabled={!enabled}>a</div>
+        <div class:active class="card" class:b={(a, b)}>a</div>
+        <div class="" class:active>a</div>
+        <div class={{ active: a }}>a</div>
+        <svelte:element this="div" class='card' class:active />
+        <div
+        	class="card"
+        	class:active
+        	class:disabled={!enabled}
+        >a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 11
+  column: 41
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class:active>a</div>
+        <div class:active={active} class:disabled={!enabled} id="a">a</div>
+        <div class="card  big" class:active class:is-disabled={!enabled}>a</div>
+        <div class:active class="card" class:b={(a, b)}>a</div>
+        <div class="" class:active>a</div>
+        <div class:active="{a}">a</div>
+        <svelte:element this="div" class={['card', { active }]} />
+        <div
+        	class="card"
+        	class:active
+        	class:disabled={!enabled}
+        >a</div>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 14
+  column: 2
+  suggestions:
+    - desc: Use the `class` attribute.
+      messageId: useClassAttribute
+      output: |
+        <script>
+        	let { active, enabled, a, b } = $props();
+        </script>
+
+        <div class:active>a</div>
+        <div class:active={active} class:disabled={!enabled} id="a">a</div>
+        <div class="card  big" class:active class:is-disabled={!enabled}>a</div>
+        <div class:active class="card" class:b={(a, b)}>a</div>
+        <div class="" class:active>a</div>
+        <div class:active="{a}">a</div>
+        <svelte:element this="div" class='card' class:active />
+        <div
+        	class={['card', { active, disabled: !enabled }]}
+        >a</div>
