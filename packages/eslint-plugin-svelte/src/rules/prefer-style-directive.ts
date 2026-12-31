@@ -33,9 +33,9 @@ export default createRule('prefer-style-directive', {
 		const sourceCode = context.sourceCode;
 		const hasDisableComment = sourceCode.text.includes('eslint-disable');
 		// Svelte before 5.34.6 removes the CSS rule if there is no `style` attribute.
-		const hasStyleSelector = sourceCode.ast.body.some(
-			(node) =>
-				node.type === 'SvelteStyleElement' && /\[[^\]]*style/iu.test(sourceCode.getText(node))
+		// Selectors of `<style>` in `<svg>` or `<svelte:head>` can also depend on the text of the attribute.
+		const hasStyleSelector = /\[[^\]]*style/iu.test(
+			sourceCode.text.split('<style').slice(1).join()
 		);
 
 		/**
@@ -63,9 +63,11 @@ export default createRule('prefer-style-directive', {
 				return null;
 			}
 			const directives = new Map<string, string>();
-			for (const node of root.nodes) {
+			for (const [index, node] of root.nodes.entries()) {
 				if (
 					node.type !== 'decl' ||
+					// The parser splits `--a: 1px color: red` into two declarations that overlap.
+					node.range[0] < (root.nodes[index - 1]?.range[1] ?? 0) ||
 					!/^[\w-]+$/u.test(node.prop.name) ||
 					!node.value.value ||
 					node.value.value.includes(';')
