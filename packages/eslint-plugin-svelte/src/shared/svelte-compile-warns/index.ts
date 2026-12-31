@@ -47,13 +47,12 @@ const CSS_WARN_CODES = new Set([
 	'css-invalid-global',
 	'css-invalid-global-selector'
 ]);
+const svelteVersion = getSvelteVersion();
 type TransformedStyles = {
 	stripStyleElements: AST.SvelteStyleElement[];
 	transformResults: TransformResult[];
 };
 const stylesCache = new WeakMap<AST.SvelteProgram, TransformedStyles>();
-/** Compile results for each source text given to the compiler. */
-const warningsCache = new WeakMap<AST.SvelteProgram, Map<string, SvelteCompileWarnings>>();
 export type SvelteCompileWarnings = {
 	warnings: Warning[];
 	kind: 'warn' | 'error';
@@ -90,7 +89,7 @@ export type Warning = (
  */
 export function getSvelteCompileWarnings(context: RuleContext): SvelteCompileWarnings {
 	const { stripStyleElements } = transformStyles(context);
-	return compileWithCache(context, buildStrippedText(context, [], stripStyleElements));
+	return compile(context, buildStrippedText(context, [], stripStyleElements));
 }
 
 /**
@@ -104,7 +103,7 @@ export function getUnusedSvelteIgnores(
 	const ignoreComments = getSvelteIgnoreItems(context).filter(
 		(item): item is IgnoreItem => item.code != null
 	);
-	const { warnings, kind, runes } = compileWithCache(
+	const { warnings, kind, runes } = compile(
 		context,
 		buildStrippedText(context, ignoreComments, stripStyleElements)
 	);
@@ -142,30 +141,31 @@ function transformStyles(context: RuleContext): TransformedStyles {
 	return result;
 }
 
-/** Compile the given text, or return the cached result if it is already compiled. */
-function compileWithCache(context: RuleContext, text: string): SvelteCompileWarnings {
-	const program = context.sourceCode.ast;
-	let cache = warningsCache.get(program);
-	if (!cache) {
-		cache = new Map();
-		warningsCache.set(program, cache);
+/** Compile the given text after transforming the languages that the compiler can't read. */
+function compile(context: RuleContext, text: string): SvelteCompileWarnings {
+	const styleResults = transformStyles(context).transformResults;
+	if (svelteVersion === '5' && isUseTypeScript(context)) {
+		// Svelte 5 reads most TypeScript syntax by itself. Prefer it,
+		// because TypeScript may drop `svelte-ignore` comments from its output.
+		const result = compileWithTransforms(context, text, styleResults);
+		if (result.kind === 'warn') {
+			return result;
+		}
+		// The script may use syntax that needs transpiling (e.g. enums).
 	}
-	let result = cache.get(text);
-	if (!result) {
-		result = compileWithTransforms(context, text);
-		cache.set(text, result);
-	}
-	return result;
+	return compileWithTransforms(context, text, [
+		...styleResults,
+		...transformScripts(context, text)
+	]);
 }
 
-/** Compile the given text after applying the style and script transforms. */
-function compileWithTransforms(context: RuleContext, text: string): SvelteCompileWarnings {
+/** Compile the given text after applying the given transform results. */
+function compileWithTransforms(
+	context: RuleContext,
+	text: string,
+	transformResults: TransformResult[]
+): SvelteCompileWarnings {
 	const sourceCode = context.sourceCode;
-	const transformResults = [
-		...transformStyles(context).transformResults,
-		...transformScripts(context, text)
-	];
-
 	if (!transformResults.length) {
 		return getWarningsFromCode(text, context);
 	}
@@ -442,8 +442,6 @@ function isCustomElement(program: AST.SvelteProgram) {
 		return Boolean(findAttribute(body, 'tag')) || Boolean(findAttribute(body, 'customElement'));
 	});
 }
-
-const svelteVersion = getSvelteVersion();
 
 /**
  * Resolve `compilerOptions.runes`.
