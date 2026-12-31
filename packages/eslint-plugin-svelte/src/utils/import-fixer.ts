@@ -41,6 +41,20 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 	const sameSourceImports = imports.filter(
 		(node) => node.source.value === request.source && node.importKind !== 'type'
 	);
+	if (
+		// The rule can't see what the external script uses, and `svelte-preprocess` ignores `src` if the
+		// script has content.
+		programBody.some(
+			(node) =>
+				(node.type === 'SvelteScriptElement' ||
+					// The parser reads `<script src="..." />` as an HTML element.
+					(node.type === 'SvelteElement' && node.kind === 'html' && node.name.name === 'script')) &&
+				findAttribute(node, 'src')
+		)
+	) {
+		return null;
+	}
+
 	for (const node of sameSourceImports) {
 		for (const specifier of node.specifiers) {
 			if (
@@ -52,17 +66,7 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 		}
 	}
 
-	if (
-		// `svelte-preprocess` ignores `src` if the script has content.
-		programBody.some(
-			(node) =>
-				(node.type === 'SvelteScriptElement' ||
-					// The parser reads `<script src="..." />` as an HTML element.
-					(node.type === 'SvelteElement' && node.kind === 'html' && node.name.name === 'script')) &&
-				findAttribute(node, 'src')
-		) ||
-		isNameUsed(context, request.local)
-	) {
+	if (isNameUsed(context, request.local)) {
 		return null;
 	}
 
