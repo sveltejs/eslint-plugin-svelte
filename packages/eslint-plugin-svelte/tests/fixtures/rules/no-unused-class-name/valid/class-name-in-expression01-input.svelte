@@ -2,7 +2,7 @@
 	export let kind = 'a';
 	let name = 'b';
 	let bound = 'c';
-	const none = false;
+	const none = null;
 	const x = `x-${y}`;
 	const y = `y-${x}`;
 	function change() {
@@ -17,7 +17,7 @@
 <input bind:value={bound} />
 <b class={none && 'on'}>4</b>
 <b class={none}>5</b>
-<b class={null}>6</b>
+<b class={kind && 'on'}>6</b>
 <b class={x}>7</b>
 <b class={kind === 'a' ? 'on' : 'off'}>8</b>
 <b class="btn{kind ? '-on' : ''}">9</b>

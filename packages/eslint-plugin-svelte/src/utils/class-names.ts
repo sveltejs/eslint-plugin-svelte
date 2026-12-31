@@ -94,6 +94,8 @@ export function findCertainClassNames(
 	context: RuleContext,
 	attribute: AST.SvelteAttribute
 ): string[] {
+	// Svelte writes `null` and `undefined` as an empty text, but Svelte 3 and 4 keep them next to other text.
+	const keepsNullish = getSvelteVersion() === '3/4' && attribute.value.length > 1;
 	let classes: Value[] = [''];
 	for (const part of attribute.value) {
 		classes =
@@ -102,7 +104,7 @@ export function findCertainClassNames(
 				: combine(
 						classes,
 						new ValueFinder(context).find(part.expression),
-						(a, b) => `${a}${toAttributeText(b, attribute.value.length === 1)}`
+						(a, b) => `${a}${keepsNullish ? b : (b ?? '')}`
 					);
 	}
 	const [first, ...others] = classes.map((value) => String(value).split(/\s+/u));
@@ -110,15 +112,6 @@ export function findCertainClassNames(
 		(name) =>
 			name !== '' && !name.includes(UNKNOWN) && others.every((names) => names.includes(name))
 	);
-}
-
-/** Converts the value of an expression to the text that Svelte writes in the attribute. */
-function toAttributeText(value: Value, isWholeValue: boolean): string {
-	if (isWholeValue) {
-		return String(value || '');
-	}
-	// Next to other text, Svelte 3 and 4 write `null` and `undefined` as they are.
-	return String(getSvelteVersion() === '3/4' ? value : (value ?? ''));
 }
 
 /** Calculates the result for every pair of values. */
