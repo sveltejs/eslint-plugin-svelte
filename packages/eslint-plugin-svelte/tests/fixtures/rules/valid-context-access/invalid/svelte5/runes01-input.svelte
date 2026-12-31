@@ -1,18 +1,14 @@
 <script>
-	import { setContext } from 'svelte';
+	import { getContext, setContext } from 'svelte';
 
 	let { value } = $props();
-	const a = $derived(setContext('a', value)); // error
-	const b = $derived.by(() => setContext('b', value)); // error
 	$effect(() => {
-		setContext('c', value); // error
+		setContext('a', value); // error
+		return () => getContext('b'); // error
 	});
 	$effect.pre(() => {
-		setContext('d', value); // error
+		return () => getContext('c'); // error
 	});
-	const attachment = () => {
-		setContext('e', value); // error
-	};
+	const write = () => setContext('d', value); // error
+	$effect(write);
 </script>
-
-<p {@attach attachment}>{a}{b}</p>

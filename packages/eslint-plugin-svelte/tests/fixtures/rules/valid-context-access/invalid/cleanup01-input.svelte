@@ -1,29 +1,12 @@
 <script>
 	import { getContext, onMount } from 'svelte';
 
-	onMount(() => () => getContext('bus').disconnect()); // error
-
+	onMount(() => () => getContext('a')); // error
 	onMount(() => {
 		return function () {
-			getContext('a'); // error
+			getContext('b'); // error
 		};
 	});
-
-	const cleanup = () => getContext('b'); // error
-	onMount(() => cleanup);
-
-	function start() {
-		const stop = () => getContext('c'); // error
-		return stop;
-	}
-	onMount(start);
-	onMount(() => start());
-
-	const action = () => ({
-		destroy() {
-			getContext('d'); // error
-		}
-	});
+	const cleanup = () => getContext('c'); // error
+	onMount(() => (Math.random() > 0.5 ? cleanup : undefined));
 </script>
-
-<p use:action>text</p>

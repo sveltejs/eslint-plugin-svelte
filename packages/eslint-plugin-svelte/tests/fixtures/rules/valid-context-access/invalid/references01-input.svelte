@@ -1,59 +1,52 @@
 <script>
-	import { setContext, onMount } from 'svelte';
-
-	const a = 1,
-		fn = () => setContext('a', a); // error
-	onMount(() => {
-		fn();
-	});
+	import { getContext, setContext, onMount } from 'svelte';
 
 	function setup() {
-		const localHelper = () => setContext('b', 2); // error
+		const helper = () => setContext('a', 1); // error
 		onMount(() => {
-			localHelper();
+			helper();
 		});
 	}
 	setup();
 
 	function handler() {
-		setContext('c', 3); // error
+		setContext('b', 2); // error
 	}
 	onMount(handler);
 
-	function thenHandler() {
-		setContext('d', 4); // error
+	function onFulfilled() {
+		setContext('c', 3); // error
 	}
-	Promise.resolve().then(thenHandler);
+	Promise.resolve().then(onFulfilled);
 
-	function clickHandler() {
-		setContext('e', 5); // error
-	}
+	const original = () => setContext('d', 4); // error
+	const alias = original;
+	setTimeout(alias);
 
-	const alias = () => setContext('f', 6); // error
-	const alias2 = alias;
-	setTimeout(alias2);
-
-	let assigned;
-	assigned = () => setContext('g', 7); // error
-	onMount(() => assigned?.());
-
-	const bound = () => setContext('h', 8); // error
-	onMount(bound.bind(null));
-
-	const called = () => setContext('i', 9); // error
-	onMount(() => called.call(null));
-
-	const mapped = () => setContext('j', 10); // error
-	onMount(() => [1].map(mapped));
-
-	const maybe = () => setContext('k', 11); // error
-	onMount(a ? maybe : null);
+	const conditional = () => setContext('e', 5); // error
+	onMount(Math.random() > 0.5 ? conditional : null);
 
 	const recursive = (n) => {
 		if (n) recursive(n - 1);
-		setContext('l', 12); // error
+		setContext('f', 6); // error
 	};
 	onMount(() => recursive(1));
+
+	async function load() {
+		await Promise.resolve();
+		afterAwait();
+	}
+	const afterAwait = () => getContext('g'); // error
+
+	const onclick = function () {
+		getContext('h'); // error
+	};
+
+	const get = getContext;
+	onMount(() => {
+		(() => get('i'))(); // error
+	});
 </script>
 
-<button on:click={clickHandler}>Click</button>
+<button on:click={() => load()}>Load</button>
+<button {onclick}>Click</button>

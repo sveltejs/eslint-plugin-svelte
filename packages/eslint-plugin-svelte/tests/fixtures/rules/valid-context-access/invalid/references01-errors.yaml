@@ -1,48 +1,36 @@
 - message: Do not call setContext except during component initialization.
   line: 5
-  column: 14
+  column: 24
   suggestions: null
 - message: Do not call setContext except during component initialization.
-  line: 11
-  column: 29
-  suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 19
+  line: 13
   column: 3
   suggestions: null
 - message: Do not call setContext except during component initialization.
-  line: 24
+  line: 18
   column: 3
   suggestions: null
 - message: Do not call setContext except during component initialization.
-  line: 29
+  line: 22
+  column: 25
+  suggestions: null
+- message: Do not call setContext except during component initialization.
+  line: 26
+  column: 28
+  suggestions: null
+- message: Do not call setContext except during component initialization.
+  line: 31
   column: 3
   suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 32
-  column: 22
+- message: Do not call getContext except during component initialization.
+  line: 39
+  column: 27
   suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 37
-  column: 19
-  suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 40
-  column: 22
-  suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 43
-  column: 23
-  suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 46
-  column: 23
-  suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 49
-  column: 22
-  suggestions: null
-- message: Do not call setContext except during component initialization.
-  line: 54
+- message: Do not call getContext except during component initialization.
+  line: 42
   column: 3
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 47
+  column: 10
   suggestions: null

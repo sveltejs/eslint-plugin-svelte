@@ -12,4 +12,11 @@
 		handler!();
 		getContext<string>('e'); // error
 	}) as () => void);
+
+	function overloaded(value: string): void;
+	function overloaded(value: number): void;
+	function overloaded(value: unknown) {
+		getContext(value); // error
+	}
+	setTimeout(() => overloaded(1));
 </script>
