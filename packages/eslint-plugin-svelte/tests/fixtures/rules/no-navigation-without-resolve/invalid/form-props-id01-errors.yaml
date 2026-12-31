@@ -1,0 +1,67 @@
+- message: "'/save' does not include the base path. Use `resolve()` from `$app/paths`."
+  line: 7
+  column: 29
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+        	const id = $props.id();
+        	let { other } = $props();
+        </script>
+
+        <dialog>
+        	<form {id} method="dialog" action={resolve('/save')}></form>
+        	<button form={id} formmethod="post">Save</button>
+        </dialog>
+        <form id="{id}-{other}" method="post" rel="external"></form>
+        <button form="{id}-{other}" formaction="/upload">Upload</button>
+        <button form={other} formaction="/upload">Upload</button>
+- message: "'/upload' does not include the base path. Use `resolve()` from
+    `$app/paths`."
+  line: 11
+  column: 29
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: >
+        <script>
+        	import { resolve } from '$app/paths';
+        	const id = $props.id();
+        	let { other } = $props();
+        </script>
+
+
+        <dialog>
+        	<form {id} method="dialog" action="/save"></form>
+        	<button form={id} formmethod="post">Save</button>
+        </dialog>
+
+        <form id="{id}-{other}" method="post" rel="external"></form>
+
+        <button form="{id}-{other}"
+        formaction={resolve('/upload')}>Upload</button>
+
+        <button form={other} formaction="/upload">Upload</button>
+- message: "'/upload' does not include the base path. Use `resolve()` from
+    `$app/paths`."
+  line: 12
+  column: 22
+  suggestions:
+    - desc: Wrap the URL with `resolve()`.
+      messageId: suggestWrap
+      output: |
+        <script>
+        	import { resolve } from '$app/paths';
+        	const id = $props.id();
+        	let { other } = $props();
+        </script>
+
+        <dialog>
+        	<form {id} method="dialog" action="/save"></form>
+        	<button form={id} formmethod="post">Save</button>
+        </dialog>
+        <form id="{id}-{other}" method="post" rel="external"></form>
+        <button form="{id}-{other}" formaction="/upload">Upload</button>
+        <button form={other} formaction={resolve('/upload')}>Upload</button>

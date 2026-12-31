@@ -80,6 +80,8 @@ type Part =
 			readonly browser?: true;
 			readonly truncated?: true;
 			readonly falsy?: true;
+			/** The result of `$props.id()`, which is the same in the whole component. */
+			readonly id?: true;
 	  };
 type Alt = readonly Part[] | null | undefined;
 type Value = readonly Alt[];
@@ -109,8 +111,9 @@ function based(label: string): Value {
 	return [[{ type: 'based', label }]];
 }
 
-const MAX_ALTS = 64;
-/** The number of items or candidates of an expression, such as the links of a long list. */
+/** The number of combinations of the values in a string concatenation. */
+const MAX_COMBINATIONS = 64;
+/** The number of values, items or candidates of an expression, such as the links of a long list. */
 const MAX_SOURCES = 1000;
 /** The number of steps to evaluate one URL, to stop on code that is too complex. */
 const MAX_COMPUTATIONS = 5000;
@@ -140,9 +143,16 @@ function normalize(parts: readonly Part[]): Part[] {
 				result[result.length - 1] = { type: 'text', value: last.value + part.value };
 				continue;
 			}
+			// `page.url.origin + '/docs'` is a URL of this origin. Other text may change the host.
+			if (result.length === 1 && isOrigin(result) && /^[/\\]/u.test(part.value)) {
+				const { browser } = last as Extract<Part, { type: 'unknown' }>;
+				result[0] = { type: 'absolute', sameOrigin: true, ...(browser && { browser }) };
+			}
 		} else if (part.type === 'absolute') {
 			if (result.length > 0) continue;
 		} else if (part.type === 'unknown' && last?.type === 'unknown') {
+			// It is not exactly the origin or the ID any more.
+			if (last.origin || last.id) result[result.length - 1] = STRING_PART;
 			continue;
 		}
 		result.push(part);
@@ -167,8 +177,7 @@ function union(...values: Value[]): Value {
 		for (const alt of value) {
 			const key = keyOf(alt);
 			if (seen.has(key)) continue;
-			// Dropping alternatives can only hide problems, never invent them.
-			if (result.length >= MAX_ALTS) return result;
+			if (result.length >= MAX_SOURCES) return [...result, ...TRUNCATED];
 			seen.add(key);
 			result.push(alt);
 		}
@@ -189,7 +198,7 @@ function concat(values: Value[]): Value {
 		// In a string concatenation, a nullish value becomes `"null"` / `"undefined"`.
 		// It is kept as unknown: `let q; if (a) q = '?a';` is rarely read before it has a value.
 		const right = value.map((alt) => (alt ?? [UNKNOWN_PART]).map(asString));
-		if (result.length * right.length > MAX_ALTS) {
+		if (result.length > 1 && right.length > 1 && result.length * right.length > MAX_COMBINATIONS) {
 			// Too many combinations: keep the heads, which decide the classification.
 			for (const left of result) next.push(normalize([...left, UNKNOWN_PART]));
 		} else {
@@ -207,6 +216,33 @@ function concat(values: Value[]): Value {
 	// The result of a concatenation is always a string.
 	return union(
 		result.map((alt) => (alt.length === 1 && alt[0].type === 'unknown' ? [STRING_PART] : alt))
+	);
+}
+
+/** Whether the value is a string, not a number or an unknown value. */
+function isStringAlt(alt: Alt): boolean {
+	return (
+		alt != null &&
+		(alt.length !== 1 ||
+			(alt[0].type === 'text'
+				? alt[0].truthy === undefined
+				: alt[0].type !== 'unknown' || alt[0].string === true))
+	);
+}
+
+/** `left + right`: a sum, unless one of them is a string. */
+function add(left: Value, right: Value): Value {
+	if (left.every(isStringAlt) || right.every(isStringAlt)) return concat([left, right]);
+	if (left.length * right.length > MAX_COMBINATIONS) return UNKNOWN;
+	return union(
+		...left.flatMap((a) =>
+			right.map((b) => {
+				if (isStringAlt(a) || isStringAlt(b)) return concat([[a], [b]]);
+				const [x, y] = [textOf(a), textOf(b)];
+				const isNumeric = ![x, y].some((value) => [null, 'true', 'false'].includes(value));
+				return isNumeric ? known(Number(x) + Number(y)) : UNKNOWN;
+			})
+		)
 	);
 }
 
@@ -299,7 +335,7 @@ function mayBeFalsy(value: Value): boolean {
 			isFalsyLiteral(alt) ||
 			alt.every(
 				(part) =>
-					(part.type === 'unknown' && !part.origin && !part.truncated) ||
+					(part.type === 'unknown' && !part.origin && !part.truncated && !part.id) ||
 					(part.type === 'based' && (part.label === 'base' || part.label === 'assets'))
 			)
 	);
@@ -591,7 +627,7 @@ function isPageUrlValue(alt: Alt): boolean {
 }
 
 /** The value of a property of a URL object, or null if it is not known. */
-function urlProperty(url: Value, key: string): Value | null {
+function urlProperty(url: Value, key: string, changedQuery = false): Value | null {
 	switch (key) {
 		case 'href':
 			return union(
@@ -609,12 +645,19 @@ function urlProperty(url: Value, key: string): Value | null {
 					return known ? text(known.origin) : UNKNOWN_STRING;
 				})
 			);
-		// Empty or starting with `?` / `#`.
 		case 'search':
 		case 'hash':
-			return union(text(''), [
-				[{ type: 'text', value: key === 'search' ? '?' : '#' }, STRING_PART]
-			]);
+			return union(
+				...url.map((alt) => {
+					const path = changedQuery || alt == null ? null : textOf(pathOf(alt));
+					if (path !== null && URL.canParse(path, 'http://localhost')) {
+						return text(new URL(path, 'http://localhost')[key]);
+					}
+					// Empty or starting with `?` / `#`.
+					const start: Part = { type: 'text', value: key === 'search' ? '?' : '#' };
+					return union(text(''), [[start, STRING_PART]]);
+				})
+			);
 		default:
 			return null;
 	}
@@ -654,6 +697,8 @@ type SourceRef =
 	  }
 	/** A value that is already known, such as `href` of `page.url`. */
 	| { readonly type: 'value'; readonly value: Value }
+	/** `resolve`, `asset` or `resolveRoute` from `$app/paths`. */
+	| { readonly type: 'paths'; readonly name: string }
 	| { readonly type: 'absent' }
 	/** `external` means that it comes from outside, so it is no object that is written in the code. */
 	| { readonly type: 'unknown'; readonly external?: true };
@@ -663,6 +708,92 @@ const EXTERNAL_SOURCE: SourceRef = { type: 'unknown', external: true };
 const ABSENT_SOURCE: SourceRef = { type: 'absent' };
 
 const COMPARISONS = new Set(['==', '!=', '===', '!==', '<', '<=', '>', '>=', 'in', 'instanceof']);
+
+const PATHS_FUNCTIONS = ['resolve', 'asset', 'resolveRoute'];
+
+/** What the namespace of `$app/paths` has for `name`. */
+function pathsSource(name: string): SourceRef {
+	if (name === 'base' || name === 'assets') return { type: 'value', value: based(name) };
+	return PATHS_FUNCTIONS.includes(name) ? { type: 'paths', name } : UNKNOWN_SOURCE;
+}
+
+/**
+ * The items of an array. The position is certain for the first `exact` items. `complete` means that
+ * there are no other items, and that every position is certain.
+ */
+type ItemList = {
+	readonly items: readonly SourceRef[];
+	readonly exact: number;
+	readonly complete: boolean;
+};
+
+function exactList(items: readonly SourceRef[]): ItemList {
+	return { items, exact: items.length, complete: true };
+}
+
+/** Some of the items, in any order. */
+function looseList(items: readonly SourceRef[]): ItemList {
+	return { items, exact: 0, complete: false };
+}
+
+/** `[...a, ...b]` */
+function joinLists(lists: readonly ItemList[]): ItemList {
+	const items: SourceRef[] = [];
+	let exact = 0;
+	let complete = true;
+	for (const list of lists) {
+		if (complete) exact += list.exact;
+		complete &&= list.complete;
+		for (const item of list.items) {
+			if (items.length >= MAX_SOURCES) {
+				items.push(UNKNOWN_SOURCE);
+				return { items, exact: Math.min(exact, MAX_SOURCES), complete: false };
+			}
+			items.push(item);
+		}
+	}
+	return { items, exact, complete };
+}
+
+/** `list[index]` or `list.at(index)`. `null` is an index that is not known. */
+function itemsAt(list: ItemList, index: number | null): readonly SourceRef[] {
+	const { items, exact, complete } = list;
+	const at = index !== null && index < 0 && complete ? items.length + index : index;
+	if (at !== null && at >= 0 && at < exact) return [items[at]];
+	if (at !== null && complete) return [ABSENT_SOURCE];
+	return [...(at !== null && at >= 0 ? items.slice(exact) : items), ABSENT_SOURCE];
+}
+
+/** The properties of an object. */
+type Entries = {
+	/** The last value for each name. It includes an absent source if the name may be missing. */
+	readonly known: Map<string, SourceRef[]>;
+	/** The values whose name is not known, or that may be overwritten. */
+	others: SourceRef[];
+	/** What any other name gives, if there is a spread or a name that is not known. */
+	rest: SourceRef | null;
+	/** Whether the object contains itself, as in `x = { ...x, a: 1 }`. Its own names are not new. */
+	partial: boolean;
+};
+
+const UNKNOWN_ENTRIES: Entries = {
+	known: new Map(),
+	others: [],
+	rest: UNKNOWN_SOURCE,
+	partial: false
+};
+const PARTIAL_ENTRIES: Entries = { known: new Map(), others: [], rest: null, partial: true };
+
+/** Add properties whose names are not known: they may overwrite anything before. */
+function addUnknown(entries: Entries, sources: SourceRef[], rest: SourceRef): void {
+	entries.others = uniqueSources([
+		...entries.others,
+		...[...entries.known.values()].flat(),
+		...sources
+	]);
+	entries.known.clear();
+	if (entries.rest === null || !isExternal(rest)) entries.rest = rest;
+}
 
 /** Methods of an array that return an array with the same items. */
 const SAME_ITEMS_METHODS = new Set(['filter', 'slice', 'toSorted', 'toReversed', 'values']);
@@ -726,6 +857,13 @@ function getImportInfo(target: Variable | Variable['defs'][number]): ImportInfo 
 		source,
 		imported: node.imported.type === 'Identifier' ? node.imported.name : String(node.imported.value)
 	};
+}
+
+/** The whole pattern that declares or assigns `name`, e.g. `{ a: [name] }`. */
+function patternOf(name: TSESTree.Identifier): TSESTree.Node {
+	let pattern: TSESTree.Node = name;
+	while (pattern.parent && PATTERN_PARENTS.has(pattern.parent.type)) pattern = pattern.parent;
+	return pattern;
 }
 
 function containsNode(pattern: TSESTree.Node, target: TSESTree.Node): boolean {
@@ -831,7 +969,14 @@ function uniqueSources(sources: SourceRef[]): SourceRef[] {
 	/** The flags that were seen for each node. */
 	const seen = new Map<unknown, Set<string>>();
 	for (const source of sources) {
-		const key = source.type === 'node' ? source.node : source.type === 'value' ? source.value : '';
+		const key =
+			source.type === 'node'
+				? source.node
+				: source.type === 'value'
+					? source.value
+					: source.type === 'paths'
+						? source.name
+						: '';
 		const kind =
 			source.type === 'node'
 				? `${source.defined}${source.changedQuery}`
@@ -944,20 +1089,22 @@ class UrlEvaluator {
 		cache: new Map<string, SourceRef[]>()
 	};
 
-	private readonly iterations = {
-		active: new Map<TSESTree.Expression, number>(),
-		cache: new Map<TSESTree.Expression, SourceRef[]>()
+	private readonly lists = {
+		active: new Map<string, number>(),
+		cache: new Map<string, ItemList[]>()
 	};
 
-	private readonly arrayElements = {
-		active: new Map<TSESTree.Expression, number>(),
-		cache: new Map<
-			TSESTree.Expression,
-			{ items: (TSESTree.Expression | null)[]; complete: boolean } | null
-		>()
+	private readonly objectEntries = {
+		active: new Map<TSESTree.ObjectExpression, number>(),
+		cache: new Map<TSESTree.ObjectExpression, Entries>()
 	};
 
-	private readonly mutations = new Map<Variable, { path: boolean; query: boolean }>();
+	private readonly spreads = {
+		active: new Map<string, number>(),
+		cache: new Map<string, { objects: Entries[]; mayBeEmpty: boolean }>()
+	};
+
+	private mutations = new Map<Variable, { path: boolean; query: boolean }>();
 
 	private readonly ids = new Map<TSESTree.Node | Variable, number>();
 
@@ -1056,11 +1203,6 @@ class UrlEvaluator {
 		}
 	}
 
-	private readonly propertyNameCache = new Map<
-		TSESTree.ObjectExpression,
-		{ names: (string | null)[]; index: Map<string, number> | null }
-	>();
-
 	private resolvedPathnameType: TS.Type | null | undefined = undefined;
 
 	private readonly context: RuleContext;
@@ -1072,10 +1214,25 @@ class UrlEvaluator {
 
 	private shapes: UrlEvaluator | null = null;
 
+	/** The only item to use for an `{#each}` block. */
+	private item: { each: AST.SvelteEachBlock; source: SourceRef } | null = null;
+
 	public constructor(context: RuleContext, tsTools: TSTools | null, shapesOnly = false) {
 		this.context = context;
 		this.tsTools = tsTools;
 		this.shapesOnly = shapesOnly;
+	}
+
+	/** An evaluator for each item of the block, to use the values of the same item together. */
+	public forEachItem(each: AST.SvelteEachBlock): UrlEvaluator[] {
+		const items = this.withBudget([UNKNOWN_SOURCE], () => this.itemsOf(each.expression));
+		return items.map((source) => {
+			const evaluator = new UrlEvaluator(this.context, this.tsTools);
+			evaluator.mutations = this.mutations;
+			evaluator.shapes = this.shapes;
+			evaluator.item = { each, source };
+			return evaluator;
+		});
 	}
 
 	/** Evaluate the URL of a sink. Gives up (unknown) on code that is too complex. */
@@ -1107,7 +1264,7 @@ class UrlEvaluator {
 			}
 			case 'BinaryExpression': {
 				if (node.operator === '+') {
-					return concat([this.evaluate(node.left), this.evaluate(node.right)]);
+					return add(this.evaluate(node.left), this.evaluate(node.right));
 				}
 				const result = getStaticValue(node, scopeOf(this.context, node));
 				if (result !== null) return known(result.value);
@@ -1156,13 +1313,21 @@ class UrlEvaluator {
 				}
 				// `&&`: the right side is used only when the left side may be truthy.
 				// `let open = $state(false)` may be changed where the rule cannot see it.
-				// `let open = $state(false)` may be changed where the rule cannot see it.
-				const mayUseRight = left.some((alt) => alt != null && alt.length > 0);
+				const mayUseRight =
+					this.item !== null
+						? truthyOf(left).length > 0
+						: left.some((alt) => alt != null && alt.length > 0);
 				return union(falsyOf(left), mayUseRight ? this.evaluate(node.right) : []);
 			}
 			case 'ConditionalExpression': {
 				const test = this.staticValue(node.test);
 				if (test !== null) return this.evaluate(test.value ? node.consequent : node.alternate);
+				// The properties of one item are known: `link.external ? 'external' : undefined`
+				const tested = this.item !== null ? this.evaluate(node.test) : [];
+				if (tested.length > 0) {
+					if (!mayBeFalsy(tested)) return this.evaluate(node.consequent);
+					if (truthyOf(tested).length === 0) return this.evaluate(node.alternate);
+				}
 				let consequent = this.evaluate(node.consequent);
 				let alternate = this.evaluate(node.alternate);
 				// `base ? base : '/'`, `!base ? '/' : base`
@@ -1176,10 +1341,6 @@ class UrlEvaluator {
 					}
 				}
 				return union(consequent, alternate);
-			}
-			case 'AwaitExpression': {
-				const value = this.refine(node);
-				return this.isCallResult(node) ? untrustLiterals(value) : value;
 			}
 			case 'SequenceExpression':
 				return this.evaluate(node.expressions[node.expressions.length - 1]);
@@ -1285,8 +1446,7 @@ class UrlEvaluator {
 			? union(result.value.map(withChangedQuery))
 			: result.value;
 		if (!result.unknown) return value;
-		const refined = this.refine(node);
-		return union(value, this.isCallResult(node) ? untrustLiterals(refined) : refined);
+		return union(value, this.refine(node));
 	}
 
 	/** The known values of the source (none if it is unknown). */
@@ -1294,6 +1454,7 @@ class UrlEvaluator {
 		if (source.type === 'absent') return [undefined];
 		if (source.type === 'unknown') return [];
 		if (source.type === 'value') return source.value;
+		if (source.type === 'paths') return UNKNOWN;
 		const value = this.evaluate(source.node);
 		return source.defined ? value.filter((alt) => alt !== undefined) : value;
 	}
@@ -1308,8 +1469,16 @@ class UrlEvaluator {
 		// `var x = ...; var x = ...` declares it more than once.
 		if (def === undefined || def.type === 'ImportBinding' || defs.length > 1) return null;
 		const name = def.name as TSESTree.Identifier;
-		const each = eachBlockOf(name);
-		if (each !== null) return this.eachSources(each, name);
+		const iteration = this.iterationOf(name);
+		if (iteration !== null) {
+			const { each } = iteration;
+			const items =
+				each !== null && each === this.item?.each
+					? [this.item.source]
+					: this.itemsOf(iteration.collection);
+			const sources = items.flatMap((item) => this.patternSources(iteration.pattern, name, item));
+			return this.withWrites(variable, sources);
+		}
 		if (isReactiveDeclaration(def)) {
 			return referencesOf(this.context, variable)
 				.filter((ref) => ref.isWrite())
@@ -1317,12 +1486,9 @@ class UrlEvaluator {
 		}
 		if (def.type === 'Parameter') {
 			// `(href = '/a') => ...`
-			let pattern: TSESTree.Node = name;
-			while (pattern.parent && PATTERN_PARENTS.has(pattern.parent.type)) pattern = pattern.parent;
-			const sources = this.argumentSources(pattern).flatMap((source) =>
-				this.patternSources(pattern, name, source)
-			);
-			return this.withWrites(variable, sources);
+			const pattern = patternOf(name);
+			const source = this.isGivenArray(pattern) ? UNKNOWN_SOURCE : EXTERNAL_SOURCE;
+			return this.withWrites(variable, this.patternSources(pattern, name, source));
 		}
 		if (def.type !== 'Variable' || def.node.type !== 'VariableDeclarator') return null;
 
@@ -1330,16 +1496,8 @@ class UrlEvaluator {
 		const declaration = declarator.parent;
 		// `declare const x: '/a'` has no value in this file.
 		if (declaration.declare) return null;
-		const loop = declaration.parent;
-		if (
-			(loop.type === 'ForOfStatement' || loop.type === 'ForInStatement') &&
-			loop.left === declaration
-		) {
-			// The keys of `for (const key in links)` are strings.
-			const items = loop.type === 'ForOfStatement' ? this.itemsOf(loop.right) : [EXTERNAL_SOURCE];
-			const sources = items.flatMap((item) => this.patternSources(declarator.id, name, item));
-			return this.withWrites(variable, sources);
-		}
+		// The keys of `for (const key in links)` are strings.
+		if (declaration.parent.type === 'ForInStatement') return null;
 
 		const sources: SourceRef[] = [];
 		const init = declarator.init ? this.unwrapRune(declarator.init) : ABSENT_SOURCE;
@@ -1358,24 +1516,49 @@ class UrlEvaluator {
 		return sources;
 	}
 
-	/** What a parameter gets: the items of the array in `links.map((link) => ...)`. */
-	private argumentSources(parameter: TSESTree.Node): SourceRef[] {
+	/**
+	 * The array whose items the variable gets: `{#each links as link}`, `for (const link of links)`
+	 * or `links.map((link) => ...)`.
+	 */
+	private iterationOf(name: TSESTree.Identifier): {
+		each: AST.SvelteEachBlock | null;
+		collection: TSESTree.Expression;
+		pattern: TSESTree.Node;
+	} | null {
+		const each = eachBlockOf(name);
+		if (each !== null) {
+			return { each, collection: each.expression, pattern: each.context as TSESTree.Node };
+		}
+		const pattern = patternOf(name);
+		const { parent } = pattern;
+		if (parent?.type === 'VariableDeclarator' && parent.id === pattern) {
+			const loop = parent.parent.parent;
+			return loop.type === 'ForOfStatement' && loop.left === parent.parent
+				? { each: null, collection: loop.right, pattern }
+				: null;
+		}
+		const call = this.callbackCallOf(pattern);
+		return call !== null && (parent as TSESTree.ArrowFunctionExpression).params[0] === pattern
+			? { each: null, collection: (call.callee as TSESTree.MemberExpression).object, pattern }
+			: null;
+	}
+
+	/** The call `links.map(...)` if `parameter` is a parameter of its callback. */
+	private callbackCallOf(parameter: TSESTree.Node): TSESTree.CallExpression | null {
 		const fn = parameter.parent;
 		const call = fn?.parent;
-		if (
-			(fn?.type !== 'ArrowFunctionExpression' && fn?.type !== 'FunctionExpression') ||
-			call?.type !== 'CallExpression' ||
-			call.arguments[0] !== fn ||
-			call.callee.type !== 'MemberExpression'
-		) {
-			return [EXTERNAL_SOURCE];
-		}
-		const name = getPropertyName(call.callee, scopeOf(this.context, call.callee));
-		if (name === null || !CALLBACK_METHODS.has(name)) return [EXTERNAL_SOURCE];
-		const index = fn.params.indexOf(parameter as TSESTree.Parameter);
-		if (index === 0) return this.itemsOf(call.callee.object);
-		// The index, or the array itself.
-		return [index === 1 ? EXTERNAL_SOURCE : UNKNOWN_SOURCE];
+		return (fn?.type === 'ArrowFunctionExpression' || fn?.type === 'FunctionExpression') &&
+			call?.type === 'CallExpression' &&
+			call.arguments[0] === fn &&
+			CALLBACK_METHODS.has(this.methodOf(call) ?? '')
+			? call
+			: null;
+	}
+
+	/** `links.map((link, index, links) => ...)`: the third parameter is the array itself. */
+	private isGivenArray(parameter: TSESTree.Node): boolean {
+		const call = this.callbackCallOf(parameter);
+		return call !== null && (parameter.parent as TSESTree.FunctionLike).params[1] !== parameter;
 	}
 
 	/** Add the values that are assigned later. Null if nothing is known. */
@@ -1392,8 +1575,7 @@ class UrlEvaluator {
 	/** The values of `x = value` and `({ x } = value)`. */
 	private assignedSources(reference: Reference): SourceRef[] {
 		const name = reference.identifier as TSESTree.Identifier;
-		let pattern: TSESTree.Node = name;
-		while (pattern.parent && PATTERN_PARENTS.has(pattern.parent.type)) pattern = pattern.parent;
+		const pattern = patternOf(name);
 		const { parent } = pattern;
 		if (parent?.type !== 'AssignmentExpression' || parent.left !== pattern) return [UNKNOWN_SOURCE];
 		if (!['=', '??=', '||='].includes(parent.operator)) return [UNKNOWN_SOURCE];
@@ -1422,7 +1604,7 @@ class UrlEvaluator {
 			}
 			return UNKNOWN_SOURCE;
 		}
-		if (isGlobalCall(this.context, node, ['$props', '$props.id'])) return EXTERNAL_SOURCE;
+		if (isGlobalCall(this.context, node, ['$props'])) return EXTERNAL_SOURCE;
 		if (isGlobalCall(this.context, node, ['$state.snapshot'])) return UNKNOWN_SOURCE;
 		return { type: 'node', node };
 	}
@@ -1440,7 +1622,7 @@ class UrlEvaluator {
 				let sources: SourceRef[];
 				if (source.type === 'absent') sources = [defaultSource];
 				else if (source.type === 'unknown') sources = [source, defaultSource];
-				else if (source.type === 'value') sources = [source];
+				else if (source.type !== 'node') sources = [source];
 				else if (this.isUndefined(source.node)) sources = [defaultSource];
 				else if (this.mayBeUndefined(source.node))
 					sources = [{ ...source, defined: true }, defaultSource];
@@ -1492,11 +1674,6 @@ class UrlEvaluator {
 		);
 	}
 
-	private eachSources(each: AST.SvelteEachBlock, target: TSESTree.Identifier): SourceRef[] {
-		const sources = this.itemsOf(each.expression);
-		return sources.flatMap((s) => this.patternSources(each.context as TSESTree.Node, target, s));
-	}
-
 	/** The expressions that `node` may evaluate to, following local variables and literals. */
 	private candidates(node: TSESTree.Expression): SourceRef[] {
 		return this.guard(this.candidateSearch, node, [], [UNKNOWN_SOURCE], () =>
@@ -1509,6 +1686,10 @@ class UrlEvaluator {
 		if (node.type === 'Identifier') {
 			const variable = findVariable(this.context, node);
 			if (variable === null || variable.name !== node.name) return [{ type: 'node', node }];
+			const info = getImportInfo(variable);
+			if (info?.source === '$app/paths') {
+				return [info.imported === '*' ? { type: 'node', node } : pathsSource(info.imported)];
+			}
 			// Its properties or elements may be changed later.
 			if (this.isMutated(variable)) return [UNKNOWN_SOURCE];
 			const sources = this.guard(this.variableCandidates, variable, [], [UNKNOWN_SOURCE], () => {
@@ -1550,12 +1731,9 @@ class UrlEvaluator {
 			return this.candidates(node.right);
 		}
 		if (node.type === 'CallExpression') {
-			if (this.givesItem(node)) {
-				const items = this.itemsOf((node.callee as TSESTree.MemberExpression).object);
-				return [
-					ABSENT_SOURCE,
-					...items.flatMap((s) => (s.type === 'node' ? this.candidates(s.node) : [s]))
-				];
+			const selected = this.selectedItems(node);
+			if (selected !== null) {
+				return selected.flatMap((s) => (s.type === 'node' ? this.candidates(s.node) : [s]));
 			}
 			const source = this.unwrapRune(node);
 			return source.type === 'node' && source.node !== node
@@ -1628,7 +1806,7 @@ class UrlEvaluator {
 		if (depth > MAX_DEPTH) return false;
 		const sources = this.candidates(node);
 		return (
-			sources.length > 0 &&
+			// An empty array has no items.
 			sources.every((source) => {
 				if (source.type !== 'node') return source.type !== 'unknown' || source.external === true;
 				const target = unwrapExpression(source.node);
@@ -1750,240 +1928,214 @@ class UrlEvaluator {
 				);
 				continue;
 			}
-			if (key === null) {
-				results.push(...this.allValues(candidate.node));
-				continue;
+			const { node } = candidate;
+			if (key !== null) {
+				if (this.isPathsNamespace(node)) {
+					results.push(pathsSource(key));
+					continue;
+				}
+				const url = this.urlObjectOf(node, candidate.changedQuery);
+				const property =
+					key === 'url' && this.isPage(node)
+						? based('page.url')
+						: url && urlProperty(url, key, candidate.changedQuery);
+				if (property) {
+					results.push({ type: 'value', value: property });
+					continue;
+				}
 			}
-			const url = this.urlObjectOf(candidate.node, candidate.changedQuery);
-			const property =
-				key === 'url' && this.isPage(candidate.node)
-					? based('page.url')
-					: url && urlProperty(url, key);
-			if (property) {
-				results.push({ type: 'value', value: property });
-				continue;
+			const target = unwrapTypeScript(node);
+			if (target.type === 'ObjectExpression') {
+				results.push(...this.lookupInObject(target, key));
+			} else {
+				const lists = key === null || index !== null ? this.listsOfArray(target) : null;
+				results.push(...(lists?.flatMap((list) => itemsAt(list, index)) ?? [UNKNOWN_SOURCE]));
 			}
-			const target = unwrapTypeScript(candidate.node);
-			if (target.type === 'ObjectExpression') results.push(...this.lookupInObject(target, key));
-			else if (target.type === 'ArrayExpression' && index !== null)
-				results.push(...this.lookupInArray(target, index));
-			else results.push(UNKNOWN_SOURCE);
 		}
 		return uniqueSources(results);
 	}
 
-	/** Every value of an object or array literal, for a key that is not known. */
-	private allValues(node: TSESTree.Expression): SourceRef[] {
-		const target = unwrapTypeScript(node);
-		if (target.type === 'ArrayExpression') return [...this.itemsOf(target), ABSENT_SOURCE];
-		if (target.type !== 'ObjectExpression') return [UNKNOWN_SOURCE];
-		const values = target.properties.flatMap((property) =>
-			property.type === 'SpreadElement'
-				? this.lookup(property.argument, null)
-				: this.propertySource(property)
-		);
-		return [...values, ABSENT_SOURCE];
-	}
-
-	/**
-	 * The property names of the object (null for an unknown name or a spread), and the index of
-	 * the last property for each name when every name is known.
-	 */
-	private propertyNames(object: TSESTree.ObjectExpression): {
-		names: (string | null)[];
-		index: Map<string, number> | null;
-	} {
-		let result = this.propertyNameCache.get(object);
-		if (!result) {
-			const scope = scopeOf(this.context, object);
-			const names = object.properties.map((property) => {
-				if (property.type === 'SpreadElement') return null;
-				const name = getPropertyName(property, scope);
-				// `{ __proto__: ... }` sets the prototype.
-				return name === '__proto__' && !property.computed ? null : name;
-			});
-			let index: Map<string, number> | null = new Map();
-			for (const [i, name] of names.entries()) {
-				if (name === null) {
-					index = null;
-					break;
-				}
-				index.set(name, i);
-			}
-			result = { names, index };
-			this.propertyNameCache.set(object, result);
-		}
-		return result;
-	}
-
-	private propertySource(property: TSESTree.Property): SourceRef[] {
-		return property.kind === 'init' && property.value.type !== 'AssignmentPattern'
-			? [{ type: 'node', node: property.value as TSESTree.Expression }]
-			: [UNKNOWN_SOURCE];
-	}
-
-	private lookupInObject(object: TSESTree.ObjectExpression, key: string): SourceRef[] {
-		// Last write wins.
-		const { names, index } = this.propertyNames(object);
-		if (index !== null) {
-			// Every name is known: only the last property with the key matters.
-			const i = index.get(key);
-			if (i !== undefined) return this.propertySource(object.properties[i] as TSESTree.Property);
-			return key in Object.prototype ? [UNKNOWN_SOURCE] : [ABSENT_SOURCE];
-		}
-		let result: SourceRef[] = [ABSENT_SOURCE];
-		for (const [i, property] of object.properties.entries()) {
-			if (property.type === 'SpreadElement') {
-				const spread = this.lookup(property.argument, key);
-				const defined = spread.filter((s) => s.type !== 'absent');
-				// An unknown spread may hide anything before it.
-				if (spread.some((s) => s.type === 'unknown') || defined.length === spread.length) {
-					result = defined;
-				} else {
-					result = [...result, ...defined];
-				}
-				continue;
-			}
-			const name = names[i];
-			if (name === null) {
-				result = [UNKNOWN_SOURCE];
-			} else if (name === key) {
-				result = this.propertySource(property);
-			}
-		}
+	private lookupInObject(object: TSESTree.ObjectExpression, key: string | null): SourceRef[] {
+		const { known, others, rest, partial } = this.entriesOf(object);
+		if (key === null) return [...known.values()].flat().concat(others, ABSENT_SOURCE);
+		const found = known.get(key) ?? (rest !== null ? [rest] : partial ? [] : [ABSENT_SOURCE]);
 		// Properties such as `toString` live on the prototype.
-		if (result.some((s) => s.type === 'absent') && key in Object.prototype) {
-			return [UNKNOWN_SOURCE];
-		}
-		return result;
+		return found.includes(ABSENT_SOURCE) && key in Object.prototype ? [UNKNOWN_SOURCE] : found;
 	}
 
-	private lookupInArray(array: TSESTree.ArrayExpression, index: number): SourceRef[] {
-		let offset = 0;
-		for (const element of array.elements) {
-			if (element?.type === 'SpreadElement') {
-				const items = this.arrayItems(element.argument);
-				if (items === null) return [UNKNOWN_SOURCE];
-				if (index < offset + items.items.length) {
-					const item = items.items[index - offset];
-					return [item === null ? ABSENT_SOURCE : { type: 'node', node: item }];
+	/** The properties of the object, where the last write wins. */
+	private entriesOf(object: TSESTree.ObjectExpression): Entries {
+		return this.guard(this.objectEntries, object, PARTIAL_ENTRIES, UNKNOWN_ENTRIES, () => {
+			const entries: Entries = { known: new Map(), others: [], rest: null, partial: false };
+			for (const property of object.properties) {
+				if (property.type === 'SpreadElement') {
+					this.addSpread(entries, property.argument);
+					continue;
 				}
-				if (!items.complete) return [UNKNOWN_SOURCE];
-				offset += items.items.length;
-				continue;
-			}
-			if (offset === index) {
-				return [element === null ? ABSENT_SOURCE : { type: 'node', node: element }];
-			}
-			offset++;
-		}
-		return [ABSENT_SOURCE];
-	}
-
-	/**
-	 * The elements of an array literal, with spreads of other array literals expanded.
-	 * `complete` is false if a spread of an unknown array was reached.
-	 */
-	private arrayItems(
-		node: TSESTree.Expression
-	): { items: (TSESTree.Expression | null)[]; complete: boolean } | null {
-		return this.guard(this.arrayElements, node, null, null, () => this.arrayItemsUncached(node));
-	}
-
-	private arrayItemsUncached(
-		node: TSESTree.Expression
-	): { items: (TSESTree.Expression | null)[]; complete: boolean } | null {
-		const candidates = this.candidates(unwrapTypeScript(node));
-		if (candidates.length !== 1 || candidates[0].type !== 'node') return null;
-		const array = unwrapTypeScript(candidates[0].node);
-		if (array.type !== 'ArrayExpression') return null;
-		const items: (TSESTree.Expression | null)[] = [];
-		for (const element of array.elements) {
-			if (element === null) {
-				items.push(null);
-			} else if (element.type === 'SpreadElement') {
-				const spread = this.arrayItems(element.argument);
-				if (spread === null) return { items, complete: false };
-				for (const item of spread.items) {
-					if (items.length >= MAX_SOURCES) return { items, complete: false };
-					items.push(item);
-				}
-				if (!spread.complete) return { items, complete: false };
-			} else {
-				if (items.length >= MAX_SOURCES) return { items, complete: false };
-				items.push(element);
-			}
-		}
-		return { items, complete: true };
-	}
-
-	/**
-	 * Every item of an array, in any order. Unlike `arrayItems()`, it knows the items after a spread
-	 * of an unknown array, and the items of every array that `node` may be.
-	 */
-	private itemsOf(node: TSESTree.Expression): SourceRef[] {
-		return this.guard(this.iterations, node, [], [UNKNOWN_SOURCE], () => {
-			const items: SourceRef[] = [];
-			for (const candidate of this.candidates(node)) {
-				if (isNullishSource(candidate)) continue;
-				const array = candidate.type === 'node' ? unwrapTypeScript(candidate.node) : null;
-				if (array?.type === 'ArrayExpression') {
-					for (const element of array.elements) {
-						if (element === null) items.push(ABSENT_SOURCE);
-						else if (element.type === 'SpreadElement')
-							items.push(...this.itemsOf(element.argument));
-						else items.push({ type: 'node', node: element });
-					}
-				} else if (
-					array?.type === 'CallExpression' &&
-					isGlobalCall(this.context, array, ['Object.values']) &&
-					array.arguments.length === 1 &&
-					array.arguments[0].type !== 'SpreadElement'
-				) {
-					items.push(...this.lookup(array.arguments[0], null));
-				} else if (array?.type === 'CallExpression' && this.keepsItems(array)) {
-					items.push(...this.itemsOf((array.callee as TSESTree.MemberExpression).object));
+				const source: SourceRef =
+					property.kind === 'init' && property.value.type !== 'AssignmentPattern'
+						? { type: 'node', node: property.value as TSESTree.Expression }
+						: UNKNOWN_SOURCE;
+				const name = getPropertyName(property, scopeOf(this.context, object));
+				// `{ __proto__: ... }` sets the prototype.
+				if (name === null || (name === '__proto__' && !property.computed)) {
+					addUnknown(entries, [source], UNKNOWN_SOURCE);
 				} else {
-					const isOutside =
-						isExternal(candidate) || (array !== null && this.holdsNoObject(array, 0));
-					items.push(isOutside ? EXTERNAL_SOURCE : UNKNOWN_SOURCE);
+					entries.known.set(name, [source]);
 				}
 			}
-			return uniqueSources(items);
+			return entries;
 		});
 	}
 
-	/** `links.filter(...)`: the result has the same items. */
-	private keepsItems(call: TSESTree.CallExpression): boolean {
-		return this.callsMethod(call, SAME_ITEMS_METHODS);
-	}
-
-	/** `links.find(...)`: the result is one of the items of an array that is written in the code. */
-	private givesItem(call: TSESTree.CallExpression): boolean {
-		return (
-			this.callsMethod(call, ITEM_METHODS) &&
-			this.candidates((call.callee as TSESTree.MemberExpression).object).some(isObjectSource)
+	/** The objects that the argument of a spread may be. */
+	private spreadsOf(argument: TSESTree.Expression): { objects: Entries[]; mayBeEmpty: boolean } {
+		return this.guard(
+			this.spreads,
+			this.lookupKey(argument, null),
+			{ objects: [PARTIAL_ENTRIES], mayBeEmpty: false },
+			{ objects: [UNKNOWN_ENTRIES], mayBeEmpty: false },
+			() => {
+				const candidates = this.candidates(argument);
+				const objects = candidates
+					// `...(show && { a: 1 })`: `false` has no properties.
+					.filter((s) => !isNullishSource(s) && !(s.type === 'node' && s.node.type === 'Literal'))
+					.map((candidate) => {
+						const node = candidate.type === 'node' ? unwrapTypeScript(candidate.node) : null;
+						return node?.type === 'ObjectExpression'
+							? this.entriesOf(node)
+							: { ...UNKNOWN_ENTRIES, rest: this.outsideSource(candidate) };
+					});
+				return { objects, mayBeEmpty: objects.length < candidates.length };
+			}
 		);
 	}
 
-	private callsMethod(call: TSESTree.CallExpression, methods: Set<string>): boolean {
-		if (call.callee.type !== 'MemberExpression') return false;
-		const name = getPropertyName(call.callee, scopeOf(this.context, call.callee));
-		return name !== null && methods.has(name);
+	private addSpread(entries: Entries, argument: TSESTree.Expression): void {
+		const { objects, mayBeEmpty } = this.spreadsOf(argument);
+		for (const { others, rest, partial } of objects) {
+			if (rest !== null) addUnknown(entries, others, rest);
+			if (partial) entries.partial = true;
+		}
+		for (const name of new Set(objects.flatMap(({ known }) => [...known.keys()]))) {
+			const found = objects.map(({ known }) => known.get(name));
+			const values = found.flatMap((sources) => sources ?? []);
+			const mayBeAbsent =
+				mayBeEmpty ||
+				values.includes(ABSENT_SOURCE) ||
+				objects.some(({ partial }, index) => !partial && found[index] === undefined);
+			// What the name had before.
+			const before = entries.known.get(name) ?? (mayBeAbsent ? [ABSENT_SOURCE] : []);
+			entries.known.set(
+				name,
+				mayBeAbsent || found.includes(undefined)
+					? uniqueSources([...before, ...values.filter((source) => source.type !== 'absent')])
+					: values
+			);
+		}
+	}
+
+	/** An unknown source for a value that is not written in the code. */
+	private outsideSource(source: SourceRef): SourceRef {
+		return isExternal(source) || (source.type === 'node' && this.holdsNoObject(source.node, 0))
+			? EXTERNAL_SOURCE
+			: UNKNOWN_SOURCE;
+	}
+
+	/** Every item of the arrays that `node` may be. */
+	private itemsOf(node: TSESTree.Expression): SourceRef[] {
+		return uniqueSources(this.listsOf(node).flatMap((list) => [...list.items]));
+	}
+
+	/** The arrays that `node` may be. */
+	private listsOf(node: TSESTree.Expression): ItemList[] {
+		return this.guard(
+			this.lists,
+			this.lookupKey(node, null),
+			[looseList([])],
+			[looseList([UNKNOWN_SOURCE])],
+			() =>
+				this.candidates(node).flatMap((candidate) => {
+					if (isNullishSource(candidate)) return [];
+					const lists =
+						candidate.type === 'node' ? this.listsOfArray(unwrapTypeScript(candidate.node)) : null;
+					return lists ?? [looseList([this.outsideSource(candidate)])];
+				})
+		);
+	}
+
+	/** The arrays that an array literal, `links.filter(...)` or `Object.values(...)` gives, or null. */
+	private listsOfArray(node: TSESTree.Expression): ItemList[] | null {
+		if (node.type === 'ArrayExpression') {
+			const parts = node.elements.map((element) => {
+				if (element === null) return exactList([ABSENT_SOURCE]);
+				if (element.type !== 'SpreadElement') return exactList([{ type: 'node', node: element }]);
+				const lists = this.listsOf(element.argument);
+				return lists.length === 1 ? lists[0] : looseList(lists.flatMap((list) => [...list.items]));
+			});
+			return [joinLists(parts)];
+		}
+		if (node.type !== 'CallExpression') return null;
+		const [first] = node.arguments;
+		if (isGlobalCall(this.context, node, ['Object.values'])) {
+			if (first === undefined || first.type === 'SpreadElement') return null;
+			const values = this.lookup(first, null).filter((source) => source.type !== 'absent');
+			return [looseList(values)];
+		}
+		const method = this.methodOf(node);
+		if (method === null || !SAME_ITEMS_METHODS.has(method)) return null;
+		const lists = this.listsOf((node.callee as TSESTree.MemberExpression).object);
+		if (method === 'values') return lists;
+		const [start, end] = [this.indexArgument(node, 0, 0), this.indexArgument(node, 1, Infinity)];
+		return lists.map((list) => {
+			if (!list.complete) return looseList(list.items);
+			if (method === 'toReversed') return exactList([...list.items].reverse());
+			return method === 'slice' && start !== null && end !== null
+				? exactList(list.items.slice(start, end))
+				: looseList(list.items);
+		});
+	}
+
+	/** The argument of `at()` or `slice()`, or null if it is not known. */
+	private indexArgument(
+		call: TSESTree.CallExpression,
+		position: number,
+		missing: number
+	): number | null {
+		if (call.arguments.some((argument) => argument.type === 'SpreadElement')) return null;
+		const argument = call.arguments[position] as TSESTree.Expression | undefined;
+		if (argument === undefined) return missing;
+		const value = this.staticValue(argument)?.value;
+		return Number.isInteger(value) ? (value as number) : null;
+	}
+
+	/**
+	 * The items that `links.at(0)` or `links.find(...)` may give, or null if it is another call or
+	 * nothing is known about the array.
+	 */
+	private selectedItems(call: TSESTree.CallExpression): SourceRef[] | null {
+		const method = this.methodOf(call);
+		if (method === null || !ITEM_METHODS.has(method)) return null;
+		const lists = this.listsOf((call.callee as TSESTree.MemberExpression).object);
+		const isUnknown = lists.every(
+			({ items }) => items.length > 0 && items.every((item) => item.type === 'unknown')
+		);
+		if (isUnknown) return null;
+		const index = method === 'at' ? this.indexArgument(call, 0, 0) : null;
+		return uniqueSources(lists.flatMap((list) => itemsAt(list, index)));
+	}
+
+	/** `filter` for `links.filter(...)`. */
+	private methodOf(call: TSESTree.CallExpression): string | null {
+		return call.callee.type === 'MemberExpression'
+			? getPropertyName(call.callee, scopeOf(this.context, call.callee))
+			: null;
 	}
 
 	private evaluateMember(node: TSESTree.MemberExpression): Value {
 		const key = getPropertyName(node, scopeOf(this.context, node));
 
-		// `paths.base` with `import * as paths from '$app/paths'`
-		const path = this.pathsMember(node, ['base', 'assets']);
-		if (path !== null) return based(path);
-		if (key === 'url' && this.isPage(node.object)) return based('page.url');
 		if (isGlobal(this.context, node, ['location'])) return LOCATION;
-		// `page.url.pathname`, `location.origin`, `new URL(...).href`
-		const url = this.evaluateUrlObject(node.object);
-		const property = url && key !== null && urlProperty(url, key);
-		if (property) return property;
 		const result = this.guard(
 			this.memberValues,
 			this.lookupKey(node.object, key),
@@ -1998,60 +2150,14 @@ class UrlEvaluator {
 			}
 		);
 		if (!result.unknown) return result.value;
-		// Only the type is untrusted: values found in the code are real.
-		const refined = this.refine(node);
-		return union(result.value, this.isCallResult(node.object) ? untrustLiterals(refined) : refined);
-	}
-
-	/**
-	 * Whether the value comes from a function call (other than runes), such as `f().a` or
-	 * `const { a } = f()`. Its literal type may describe the argument, not the result.
-	 */
-	private isCallResult(node: TSESTree.Node, depth = 0): boolean {
-		if (depth > MAX_DEPTH) return false;
-		const target = unwrapExpression(node as TSESTree.Expression);
-		switch (target.type) {
-			case 'CallExpression':
-				return !(target.callee.type === 'Identifier' && target.callee.name.startsWith('$'));
-			case 'AwaitExpression':
-				return this.isCallResult(target.argument, depth + 1);
-			case 'MemberExpression':
-				return this.isCallResult(target.object, depth + 1);
-			case 'Identifier': {
-				const variable = findVariable(this.context, target);
-				const def = variable ? valueDefsOf(variable)[0] : undefined;
-				// `{#each items as item}`, `for (const item of items)` and callback parameters
-				// such as `items.map((item) => ...)`: their types may come from a function result.
-				if (def?.type === 'Parameter') {
-					return !hasAnnotation(def.name as TSESTree.Identifier);
-				}
-				if (def && eachBlockOf(def.name as TSESTree.Identifier) !== null) return true;
-				if (def?.type === 'Variable' && def.node.type === 'VariableDeclarator') {
-					const loop = def.node.parent.parent;
-					if (
-						(loop.type === 'ForOfStatement' || loop.type === 'ForInStatement') &&
-						loop.left === def.node.parent
-					) {
-						return true;
-					}
-				}
-				// `{#await promise then value}`
-				for (let n = def?.name.parent; n; n = n.parent) {
-					const type = n.type as string;
-					if (type === 'SvelteAwaitThenBlock' || type === 'SvelteAwaitBlock') return true;
-					if (!PATTERN_PARENTS.has(type)) break;
-				}
-				if (def?.type !== 'Variable' || def.node.type !== 'VariableDeclarator') return false;
-				const init = def.node.init;
-				return init !== null && this.isCallResult(init, depth + 1);
-			}
-			default:
-				return false;
-		}
+		return union(result.value, this.refine(node));
 	}
 
 	private evaluateCall(node: TSESTree.CallExpression): Value {
-		const fn = this.pathsMember(node.callee, ['resolve', 'asset', 'resolveRoute']);
+		if (isGlobalCall(this.context, node, ['$props.id'])) {
+			return [[{ type: 'unknown', string: true, id: true }]];
+		}
+		const fn = this.pathsFunctionOf(node.callee);
 		if (fn !== null) return this.evaluateResolve(node, `${fn}()`);
 		// `page.url.toString()`, `new URL(...).toString()`
 		if (
@@ -2064,12 +2170,10 @@ class UrlEvaluator {
 			const url = this.evaluateUrlObject(node.callee.object);
 			if (url !== null) return url;
 		}
-		if (this.givesItem(node)) {
-			const items = this.itemsOf((node.callee as TSESTree.MemberExpression).object);
-			const known = union([undefined], ...items.map((source) => this.evaluateSource(source)));
-			return items.some((source) => source.type === 'unknown')
-				? union(known, untrustLiterals(this.refine(node)))
-				: known;
+		const selected = this.selectedItems(node);
+		if (selected !== null) {
+			const known = selected.map((source) => this.evaluateSource(source));
+			return union(...known, selected.some((s) => s.type === 'unknown') ? this.refine(node) : []);
 		}
 		// What a function returns is not known: a helper such as `<T>(href: T) => T` returns
 		// the literal type of its argument even when it adds the base path.
@@ -2108,7 +2212,7 @@ class UrlEvaluator {
 				result,
 				bases.map((alt) => joinUrl(input, alt, sameOrigin))
 			);
-			if (result.length >= MAX_ALTS) break;
+			if (result.length > MAX_SOURCES) break;
 		}
 		return result;
 	}
@@ -2182,29 +2286,19 @@ class UrlEvaluator {
 		return false;
 	}
 
-	/**
-	 * If `node` is one of `names` from `$app/paths` (as a named or a namespace import),
-	 * returns its name.
-	 */
-	private pathsMember(expression: TSESTree.Expression, names: string[]): string | null {
-		const node = unwrapTypeScript(expression);
-		if (node.type === 'Identifier') {
-			const variable = findVariable(this.context, node);
-			const info = variable && getImportInfo(variable);
-			return info?.source === '$app/paths' && names.includes(info.imported) ? info.imported : null;
-		}
-		if (node.type === 'MemberExpression' && node.object.type === 'Identifier') {
-			const variable = findVariable(this.context, node.object);
-			const info = variable && getImportInfo(variable);
-			const key = getPropertyName(node, scopeOf(this.context, node));
-			const matches =
-				info?.source === '$app/paths' &&
-				info.imported === '*' &&
-				key !== null &&
-				names.includes(key);
-			return matches ? key : null;
-		}
-		return null;
+	private isPathsNamespace(node: TSESTree.Node): boolean {
+		if (node.type !== 'Identifier') return false;
+		const variable = findVariable(this.context, node);
+		const info = variable && getImportInfo(variable);
+		return info?.source === '$app/paths' && info.imported === '*';
+	}
+
+	/** The function from `$app/paths` that `callee` always is, possibly through constants, or null. */
+	private pathsFunctionOf(callee: TSESTree.Expression): string | null {
+		const names = this.candidates(callee).map((s) => (s.type === 'paths' ? s.name : null));
+		if (names.length === 0 || names.includes(null)) return null;
+		// `(isFile ? asset : resolve)(...)`: `resolve()` allows less after it.
+		return names.find((name) => name !== 'asset') ?? 'asset';
 	}
 
 	// --- TypeScript ---------------------------------------------------------
@@ -2262,17 +2356,35 @@ class UrlEvaluator {
 	private hasDeclaredType(node: TSESTree.Node, depth = 0, asObject = false): boolean {
 		if (!this.tsTools || depth > MAX_DEPTH) return false;
 		const target = unwrapExpression(node as TSESTree.Expression);
+		if (target.type === 'CallExpression') {
+			// `links.filter(...)` and `links.at(0)` give the items of `links`.
+			const method = this.methodOf(target);
+			return (
+				method !== null &&
+				(SAME_ITEMS_METHODS.has(method) || ITEM_METHODS.has(method)) &&
+				this.isDeclaredArray((target.callee as TSESTree.MemberExpression).object, depth + 1)
+			);
+		}
 		if (target.type === 'MemberExpression') {
+			// `links[0]`: `Link[]` has no property `0`.
+			if (this.isDeclaredArray(target.object, depth + 1)) {
+				return this.isNumber(target.computed ? target.property : null);
+			}
 			// The property of the object type (`obj[key]` would give the symbol of `key`).
 			const key = getPropertyName(target, scopeOf(this.context, target));
 			const object = this.tsTools.service.esTreeNodeToTSNodeMap.get(target.object as never);
 			if (key === null || !object) return false;
 			// `link?.href`: `undefined` has no properties.
 			const type = this.checker().getNonNullableType(this.checker().getTypeAtLocation(object));
+			const property = this.checker().getApparentType(type).getProperty(key);
+			// `Record<string, Link>`
+			if (property === undefined && type.getStringIndexType()) {
+				return this.hasDeclaredType(target.object, depth + 1);
+			}
 			// The object itself must be declared too: `withBase(src).a` has the property symbol
 			// of `src.a`, but the value may differ.
 			return (
-				this.isDeclaredSymbol(this.checker().getApparentType(type).getProperty(key), 0, asObject) &&
+				this.isDeclaredSymbol(property, 0, asObject) &&
 				this.hasDeclaredType(target.object, depth + 1, true)
 			);
 		}
@@ -2295,6 +2407,10 @@ class UrlEvaluator {
 			);
 			return annotation !== undefined && this.isDeclaredTypeNode(annotation as TS.TypeNode);
 		}
+		const iteration = this.iterationOf(name);
+		if (iteration !== null && iteration.pattern === name) {
+			return this.isDeclaredArray(iteration.collection, depth + 1);
+		}
 		// `let { a }: Props = $props()`: the type of the property `a` of `Props`.
 		const { property, default: defaultValue } = destructuredProperty(name);
 		if (property !== null && property.parent.type === 'ObjectPattern') {
@@ -2306,6 +2422,12 @@ class UrlEvaluator {
 			if (objectPattern.typeAnnotation) return true;
 			// The type includes the type of the default value, which may be a function result.
 			if (defaultValue !== null) return false;
+			if (iteration !== null) {
+				return (
+					iteration.pattern === objectPattern &&
+					this.isDeclaredArray(iteration.collection, depth + 1)
+				);
+			}
 			// `const { a } = links`: `links` must be declared too.
 			const declarator = objectPattern.parent;
 			return (
@@ -2316,6 +2438,18 @@ class UrlEvaluator {
 		}
 		// `const src = { a: '/a' } as const`
 		if (def.type === 'Variable' && def.node.type === 'VariableDeclarator' && def.node.init) {
+			// `const link = data`, `const link = $derived(data)`
+			const source = this.unwrapRune(def.node.init);
+			const alias = source.type === 'node' ? unwrapExpression(source.node) : null;
+			if (
+				name === def.node.id &&
+				(alias?.type === 'Identifier' ||
+					alias?.type === 'MemberExpression' ||
+					alias?.type === 'CallExpression') &&
+				variable.references.every((ref) => ref.init === true || !ref.isWrite())
+			) {
+				return this.hasDeclaredType(alias, depth + 1, asObject);
+			}
 			const init = this.tsTools.service.esTreeNodeToTSNodeMap.get(def.node.init as never);
 			return (
 				init !== undefined &&
@@ -2324,6 +2458,19 @@ class UrlEvaluator {
 			);
 		}
 		return false;
+	}
+
+	/** Whether `node` is an array whose type is declared, with the types of its items. */
+	private isDeclaredArray(node: TSESTree.Expression, depth: number): boolean {
+		const type = this.typeOf(node);
+		const checker = this.checker();
+		if (type === null || !checker.isArrayLikeType(checker.getNonNullableType(type))) return false;
+		return this.hasDeclaredType(node, depth);
+	}
+
+	private isNumber(node: TSESTree.Node | null): boolean {
+		const type = node && this.typeOf(node);
+		return type !== null && (type.flags & this.tsTools!.ts.TypeFlags.NumberLike) !== 0;
 	}
 
 	/** Whether a type annotation is written out (not a type parameter such as `T`). */
@@ -3117,16 +3264,6 @@ function annotationOf(name: TSESTree.Identifier): Annotation | null {
 	return { type, optional: false, default: defaultValue };
 }
 
-/** Whether the name, or a pattern that it is destructured from, has a type annotation. */
-function hasAnnotation(name: TSESTree.Identifier): boolean {
-	let node: TSESTree.Node | undefined = name;
-	do {
-		if ('typeAnnotation' in node && node.typeAnnotation) return true;
-		node = node.parent;
-	} while (node && PATTERN_PARENTS.has(node.type));
-	return false;
-}
-
 /** Without TypeScript wrappers and `?.` chains. */
 function unwrapExpression(node: TSESTree.Expression): TSESTree.Expression {
 	let current = unwrapTypeScript(node);
@@ -3326,7 +3463,7 @@ export default createRule('no-navigation-without-resolve', {
 			preloadCode: false
 		};
 
-		const evaluator = new UrlEvaluator(context, getTypeScriptTools(context));
+		let evaluator = new UrlEvaluator(context, getTypeScriptTools(context));
 		const sourceCode = context.sourceCode;
 
 		function externalReport(
@@ -3801,14 +3938,6 @@ export default createRule('no-navigation-without-resolve', {
 			return element.startTag.attributes.some((attr) => attr.type === 'SvelteSpreadAttribute');
 		}
 
-		function literalAttribute(element: AST.SvelteElement, name: string): string | undefined {
-			const attr = getAttribute(element, name);
-			if (!attr) return undefined;
-			const value = attributeValue(attr);
-			if (value.length !== 1 || value[0]?.some((part) => part.type !== 'text')) return undefined;
-			return value[0]?.map((part) => (part.type === 'text' ? part.value : '')).join('');
-		}
-
 		/**
 		 * The values of an attribute in lower case. `null` means that there is no attribute (Svelte
 		 * removes one that is nullish), and `undefined` that the value is not known.
@@ -3826,23 +3955,35 @@ export default createRule('no-navigation-without-resolve', {
 
 		const elements: AST.SvelteElement[] = [];
 
+		/**
+		 * What an `id` or `form` attribute is, to compare the two: a text, possibly with the result of
+		 * `$props.id()`. Null if it is not known.
+		 */
+		function idOf(alt: Alt): string | null {
+			const isKnown = alt?.every(
+				(part) => part.type === 'text' || (part.type === 'unknown' && part.id)
+			);
+			return alt != null && alt.length > 0 && isKnown ? JSON.stringify(alt) : null;
+		}
+
 		/** The forms that may own the control. `undefined` means none, or one that is not known. */
 		function formOwners(element: AST.SvelteElement): (AST.SvelteElement | undefined)[] {
 			const attribute = getAttribute(element, 'form');
 			if (!attribute) return [parentForm(element)];
-			return attributeValue(attribute).map((alt) => {
-				if (alt == null) return parentForm(element);
-				const id = textOf(alt);
-				return id ? getFormsById().get(id) : undefined;
+			return attributeValue(attribute).flatMap((alt) => {
+				if (alt == null) return [parentForm(element)];
+				const id = idOf(alt);
+				const forms = id === null ? [] : rendered(getFormsById().get(id) ?? [], element);
+				return forms.length > 0 ? forms : [undefined];
 			});
 		}
 
-		let formsById: Map<string, AST.SvelteElement> | null = null;
+		let formsById: Map<string, AST.SvelteElement[]> | null = null;
 		/** The forms whose action is used by a control, even if the form has `method="dialog"`. */
 		let formsWithUsedAction: Set<AST.SvelteElement | undefined> | null = null;
 
-		/** The first form for each `id`. Used only when all elements are known. */
-		function getFormsById(): Map<string, AST.SvelteElement> {
+		/** The forms for each `id`. Used only when all elements are known. */
+		function getFormsById(): Map<string, AST.SvelteElement[]> {
 			if (formsById === null) {
 				formsById = new Map();
 				for (const element of elements) {
@@ -3852,11 +3993,54 @@ export default createRule('no-navigation-without-resolve', {
 						element.name.name !== 'form'
 					)
 						continue;
-					const id = literalAttribute(element, 'id');
-					if (id !== undefined && !formsById.has(id)) formsById.set(id, element);
+					const attribute = getAttribute(element, 'id');
+					const value = attribute ? attributeValue(attribute) : [];
+					const id = value.length === 1 ? idOf(value[0]) : null;
+					if (id === null) continue;
+					const forms = formsById.get(id);
+					if (forms) forms.push(element);
+					else formsById.set(id, [element]);
 				}
 			}
 			return formsById;
+		}
+
+		/**
+		 * The blocks that decide whether the element is rendered. The `{:else}` branch is its own
+		 * block, and does not include the `{#if}`.
+		 */
+		function blocksOf(element: AST.SvelteElement): Set<AST.SvelteNode> {
+			const blocks = new Set<AST.SvelteNode>();
+			let node: AST.SvelteNode = element;
+			while (node.parent) {
+				const { parent } = node as { parent: AST.SvelteNode };
+				const isElse = parent.type === 'SvelteIfBlock' && parent.else === node;
+				if (parent.type.endsWith('Block') && !isElse) blocks.add(parent);
+				node = parent;
+			}
+			return blocks;
+		}
+
+		/**
+		 * The forms with the same `id` that can be the first one in the document when the control is
+		 * rendered.
+		 */
+		function rendered(forms: AST.SvelteElement[], control: AST.SvelteElement): AST.SvelteElement[] {
+			if (forms.length < 2) return forms;
+			const around = blocksOf(control);
+			const result: AST.SvelteElement[] = [];
+			for (const form of forms) {
+				const blocks = [...blocksOf(form)];
+				const isExcluded = blocks.some(
+					(block) =>
+						(block.type === 'SvelteIfBlock' && block.else !== null && around.has(block.else)) ||
+						(block.type === 'SvelteElseBlock' && around.has(block.parent))
+				);
+				if (isExcluded) continue;
+				result.push(form);
+				if (blocks.every((block) => around.has(block))) break;
+			}
+			return result;
 		}
 
 		function parentForm(element: AST.SvelteElement): AST.SvelteElement | undefined {
@@ -3881,12 +4065,15 @@ export default createRule('no-navigation-without-resolve', {
 					attr.key.name.toLowerCase() === 'rel'
 			);
 			if (rel === undefined) return false;
-			const value = attributeValue(rel);
+			return isExternalRel(attributeValue(rel), strict);
+		}
+
+		function isExternalRel(value: Value, isStrict: boolean): boolean {
 			// In strict mode, every possible value must contain the complete `external` token.
 			// Otherwise, a value that may contain it (e.g. `rel={rel}`) is enough.
-			return value[strict ? 'every' : 'some']((alt) => {
+			return value[isStrict ? 'every' : 'some']((alt) => {
 				if (alt == null) return false;
-				if (!strict && alt.some((part) => part.type !== 'text')) return true;
+				if (!isStrict && alt.some((part) => part.type !== 'text')) return true;
 				return alt.some(
 					(part, index) =>
 						part.type === 'text' &&
@@ -3905,12 +4092,48 @@ export default createRule('no-navigation-without-resolve', {
 			});
 		}
 
+		/**
+		 * The values of the URL that `rel="external"` does not exempt. In `{#each links as link}`, the
+		 * `rel` and the URL are those of the same item.
+		 */
+		function internalValue(
+			element: AST.SvelteElement,
+			attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute
+		): Value {
+			const rel = getAttribute(element, 'rel');
+			const each = eachBlockForRel(element);
+			if (!rel || each === null) return attributeValue(attribute);
+			const outer = evaluator;
+			try {
+				return union(
+					...outer.forEachItem(each).map((itemEvaluator) => {
+						evaluator = itemEvaluator;
+						return isExternalRel(attributeValue(rel), strict) ? [] : attributeValue(attribute);
+					})
+				);
+			} finally {
+				evaluator = outer;
+			}
+		}
+
+		/** The block whose items have different `rel` values. */
+		function eachBlockForRel(element: AST.SvelteElement): AST.SvelteEachBlock | null {
+			const tag = element.name.type === 'SvelteName' ? element.name.name.toLowerCase() : '';
+			const rel = tag === 'button' || tag === 'input' ? undefined : getAttribute(element, 'rel');
+			if (!rel) return null;
+			const value = attributeValue(rel);
+			if (!isExternalRel(value, false) || isExternalRel(value, true)) return null;
+			let node: AST.SvelteNode | null = element.parent;
+			while (node && node.type !== 'SvelteEachBlock') node = node.parent;
+			return node;
+		}
+
 		function checkAttribute(
 			element: AST.SvelteElement,
 			attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute,
 			sink: SinkKind
 		) {
-			const value = attributeValue(attribute);
+			const value = internalValue(element, attribute);
 			const segments = attribute.type === 'SvelteAttribute' ? segmentsOfAttribute(attribute) : null;
 			const report = check(value, sink, '');
 			if (report === null) return;
@@ -4021,7 +4244,12 @@ export default createRule('no-navigation-without-resolve', {
 			if (config === undefined) return;
 			if (config.kind === 'link' && ignoreLinks) return;
 			const tag = element.name.name.toLowerCase();
-			if ((config.kind === 'link' || tag === 'form') && hasRelExternal(element.startTag)) return;
+			if (
+				(config.kind === 'link' || tag === 'form') &&
+				hasRelExternal(element.startTag) &&
+				eachBlockForRel(element) === null
+			)
+				return;
 			if (
 				tag === 'form' &&
 				attributeTexts(element, 'method').every((method) => method === 'dialog') &&

@@ -1,0 +1,12 @@
+- message: "'/docs' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 72
+  column: 5
+  suggestions: null
+- message: "'/docs?a=1' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 73
+  column: 5
+  suggestions: null

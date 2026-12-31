@@ -1,0 +1,10 @@
+- message: Do not add a path after `resolve()` ('resolve(…)&page=2'). Pass the
+    whole path to `resolve()` instead.
+  line: 9
+  column: 4
+  suggestions: null
+- message: Do not add a path after `resolve()` ('resolve(…)&page=2'). Pass the
+    whole path to `resolve()` instead.
+  line: 10
+  column: 4
+  suggestions: null
