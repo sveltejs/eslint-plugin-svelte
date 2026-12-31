@@ -15,18 +15,18 @@
   column: 20
   suggestions: null
 - message: "`on:touchstart` is deprecated. Use the event attribute `ontouchstart`
-    instead. The attribute adds a passive listener, in which `preventDefault()`
-    does nothing. The attribute does not receive events from child elements
-    while the element is disabled. If this is a problem, use `on` from
-    `svelte/events` with `{ passive: false }` instead. Svelte does not allow
-    mixing both syntaxes, so change all `on:` directives on elements in this
-    file together."
+    instead. The attribute can add a passive listener, in which
+    `preventDefault()` does nothing. The attribute does not receive events from
+    child elements while the element is disabled. If this is a problem, use `on`
+    from `svelte/events` with `{ passive: false }` instead. Svelte does not
+    allow mixing both syntaxes, so change all `on:` directives on elements in
+    this file together."
   line: 10
   column: 20
   suggestions: null
 - message: "Forwarding events with `on:touchstart` is deprecated. Accept a
     callback prop such as `ontouchstart` and pass it on instead. The attribute
-    adds a passive listener, in which `preventDefault()` does nothing. The
+    can add a passive listener, in which `preventDefault()` does nothing. The
     attribute does not receive events from child elements while the element is
     disabled. If this is a problem, use `on` from `svelte/events` with `{
     passive: false }` instead. Svelte does not allow mixing both syntaxes, so
@@ -35,7 +35,7 @@
   column: 20
   suggestions: null
 - message: "`on:touchstart|capture` is deprecated. Use the event attribute
-    `ontouchstartcapture` instead. The attribute adds a passive listener, in
+    `ontouchstartcapture` instead. The attribute can add a passive listener, in
     which `preventDefault()` does nothing. If this is a problem, use `on` from
     `svelte/events` with `{ passive: false, capture: true }` instead. Svelte
     does not allow mixing both syntaxes, so change all `on:` directives on
@@ -77,7 +77,7 @@
   column: 26
   suggestions: null
 - message: "Forwarding events with `on:touchmove` is deprecated. Accept a callback
-    prop such as `ontouchmove` and pass it on instead. The attribute adds a
+    prop such as `ontouchmove` and pass it on instead. The attribute can add a
     passive listener, in which `preventDefault()` does nothing. The attribute
     does not receive events that do not bubble, which are common on custom
     elements. If this is a problem, use `on` from `svelte/events` with `{
@@ -134,25 +134,25 @@
   column: 28
   suggestions: null
 - message: Forwarding events with `on:input` is deprecated. Accept a callback prop
-    such as `oninput` and pass it on instead. The attribute can run in a
-    different order than the binding that uses the same event. Svelte does not
-    allow mixing both syntaxes, so change all `on:` directives on elements in
-    this file together.
+    such as `oninput` and pass it on instead. A binding of this element can use
+    the same event, and the attribute can run in a different order. Svelte does
+    not allow mixing both syntaxes, so change all `on:` directives on elements
+    in this file together.
   line: 23
   column: 26
   suggestions: null
-- message: "`on:input` is deprecated. Use the event attribute `oninput` instead.
-    The attribute can run in a different order than the binding that uses the
-    same event. Svelte does not allow mixing both syntaxes, so change all `on:`
-    directives on elements in this file together."
+- message: "`on:input` is deprecated. Use the event attribute `oninput` instead. A
+    binding of this element can use the same event, and the attribute can run in
+    a different order. Svelte does not allow mixing both syntaxes, so change all
+    `on:` directives on elements in this file together."
   line: 24
   column: 26
   suggestions: null
 - message: "`on:toggle|once` is deprecated. Use the event attribute `ontoggle`
-    instead. The attribute can run in a different order than the binding that
-    uses the same event. The handler has to do what these modifiers do: `once`.
-    Svelte does not allow mixing both syntaxes, so change all `on:` directives
-    on elements in this file together."
+    instead. A binding of this element can use the same event, and the attribute
+    can run in a different order. The handler has to do what these modifiers do:
+    `once`. Svelte does not allow mixing both syntaxes, so change all `on:`
+    directives on elements in this file together."
   line: 25
   column: 20
   suggestions: null

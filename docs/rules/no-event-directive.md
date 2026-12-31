@@ -49,12 +49,12 @@ There is no suggestion for the elements of a file if one of them has one of thes
 - A custom event such as `on:ready`. An action or your own types may declare `on:ready` but not `onready`.
 - A delegated event on an element with a `disabled` attribute, such as `<button {disabled} on:pointerover={handler}>`. While the element is disabled, Svelte does not call the event attribute for events from its child elements.
 - A delegated event on `<form>`, such as `<form on:input={handler}>`. If a control of the form has the name or ID `disabled`, Svelte treats the form as disabled.
-- `touchstart` or `touchmove`, because their event attributes add passive listeners.
+- `touchstart` or `touchmove`, because their event attributes can add passive listeners.
 - An event name that has no equivalent event attribute, such as `on:mycapture` or `on:htmx:afterSwap`. Use [`on`](https://svelte.dev/docs/svelte/svelte-events#on) from `svelte/events` for these and for the `passive` and `nonpassive` modifiers.
 - More than one handler for the same event, because an attribute can only be set once. Combine the handlers in one function.
 - A spread attribute. It may contain the same event attribute, and Svelte reads the handler when the element renders, not when the event fires.
 - A handler that Svelte does not accept or warns about in an attribute, such as `on:click={a, b}`, or `on:click={onclick}` if `onclick` is not declared.
-- A binding that uses the same event, such as `<input on:input={handler} bind:value>`, because the handler could run on the other side of the binding.
+- A binding that can use the same event, such as `<input on:input={handler} bind:value>`, because the handler could run on the other side of the binding.
 - A custom element, such as `<color-picker on:change={handler}>`. Its types may not declare the event attribute, and its events often do not bubble, so a delegated handler does not receive them.
 - `<svelte:element>`, unless `this` is a known HTML tag and the handler is a function in the same file. It reads an event attribute when it renders, not when the event fires.
 

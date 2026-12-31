@@ -1,0 +1,19 @@
+- message: "`on:touchmove|capture` is deprecated. Use the event attribute
+    `ontouchmovecapture` instead. The attribute can add a passive listener, in
+    which `preventDefault()` does nothing. If this is a problem, use `on` from
+    `svelte/events` with `{ passive: false, capture: true }` instead. The spread
+    attribute may also have `ontouchmovecapture`, and only the last one is used.
+    Combine the handlers in one function. Svelte does not allow mixing both
+    syntaxes, so change all `on:` directives on elements in this file together."
+  line: 6
+  column: 17
+  suggestions: null
+- message: "`on:touchmove|capture` is deprecated. Use the event attribute
+    `ontouchmovecapture` instead. The attribute can add a passive listener, in
+    which `preventDefault()` does nothing. If this is a problem, use `on` from
+    `svelte/events` with `{ passive: false, capture: true }` instead. Svelte
+    does not allow mixing both syntaxes, so change all `on:` directives on
+    elements in this file together."
+  line: 7
+  column: 30
+  suggestions: null

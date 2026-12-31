@@ -42,17 +42,13 @@ const DELEGATED_EVENTS = [
 	'touchstart'
 ];
 
-/** The events that `bind:` listens to. Other bindings do not use events. */
+/** The events that `bind:` can listen to. Other bindings do not use events, except on media. */
 const BINDING_EVENTS: Record<string, string[]> = {
 	activeElement: ['focusin', 'focusout'],
-	buffered: ['loadedmetadata', 'progress', 'timeupdate', 'seeking'],
 	checked: ['change'],
-	currentTime: ['timeupdate'],
 	devicePixelRatio: ['resize'],
-	duration: ['durationchange'],
-	ended: ['timeupdate', 'ended'],
 	files: ['change'],
-	focused: ['focus', 'blur'],
+	focused: ['focus', 'blur', 'focusout'],
 	fullscreenElement: ['fullscreenchange'],
 	group: ['change'],
 	indeterminate: ['change'],
@@ -60,36 +56,45 @@ const BINDING_EVENTS: Record<string, string[]> = {
 	innerHTML: ['input'],
 	innerText: ['input'],
 	innerWidth: ['resize'],
-	muted: ['volumechange'],
 	naturalHeight: ['load'],
 	naturalWidth: ['load'],
 	online: ['online', 'offline'],
 	open: ['toggle'],
 	outerHeight: ['resize'],
 	outerWidth: ['resize'],
-	paused: ['play', 'pause', 'canplay'],
-	playbackRate: ['ratechange'],
-	played: ['timeupdate'],
 	pointerLockElement: ['pointerlockchange'],
-	readyState: [
-		'loadedmetadata',
-		'loadeddata',
-		'canplay',
-		'canplaythrough',
-		'playing',
-		'waiting',
-		'emptied'
-	],
 	scrollX: ['scroll'],
 	scrollY: ['scroll'],
-	seekable: ['loadedmetadata'],
-	seeking: ['seeking', 'seeked'],
 	textContent: ['input'],
-	videoHeight: ['resize'],
-	videoWidth: ['resize'],
-	visibilityState: ['visibilitychange'],
-	volume: ['volumechange']
+	visibilityState: ['visibilitychange']
 };
+
+/** The events of media elements. Which of them a binding listens to depends on the Svelte version. */
+const MEDIA_EVENTS = [
+	'abort',
+	'canplay',
+	'canplaythrough',
+	'durationchange',
+	'emptied',
+	'ended',
+	'error',
+	'loadeddata',
+	'loadedmetadata',
+	'loadstart',
+	'pause',
+	'play',
+	'playing',
+	'progress',
+	'ratechange',
+	'resize',
+	'seeked',
+	'seeking',
+	'stalled',
+	'suspend',
+	'timeupdate',
+	'volumechange',
+	'waiting'
+];
 
 /** The elements that have a `disabled` property and can have child elements. */
 const DISABLEABLE_ELEMENTS = ['button', 'fieldset', 'optgroup', 'option', 'select'];
@@ -268,7 +273,7 @@ function getAttributeWarnings(
 	const warnings: string[] = [];
 	if (PASSIVE_EVENTS.includes(name)) {
 		warnings.push(
-			'The attribute adds a passive listener, in which `preventDefault()` does nothing.'
+			'The attribute can add a passive listener, in which `preventDefault()` does nothing.'
 		);
 	}
 	if (isDelegated(node) && (mayBeCustomElement(node.parent) || hasIsAttribute(node.parent))) {
@@ -292,7 +297,7 @@ function getAttributeWarnings(
 	}
 	if (isBindingEvent(node)) {
 		warnings.push(
-			'The attribute can run in a different order than the binding that uses the same event.'
+			'A binding of this element can use the same event, and the attribute can run in a different order.'
 		);
 	}
 	if (hasSpread) {
@@ -538,13 +543,20 @@ function isDelegated(node: AST.SvelteEventHandlerDirective): boolean {
 }
 
 /**
- * Checks whether a binding of the element listens to the same event.
+ * Checks whether a binding of the element can listen to the same event.
  * An event attribute can run before or after the binding in a different order than the directive.
  */
 function isBindingEvent(node: AST.SvelteEventHandlerDirective): boolean {
 	return node.parent.attributes.some((attr) => {
 		if (attr.type !== 'SvelteDirective' || attr.kind !== 'Binding') return false;
 		const name = attr.key.name.name;
+		if (
+			name !== 'this' &&
+			getTagNames(node.parent).some((tag) => tag === 'audio' || tag === 'video') &&
+			MEDIA_EVENTS.includes(node.key.name.name)
+		) {
+			return true;
+		}
 		const events =
 			name === 'value'
 				? [getTagNames(node.parent).includes('select') ? 'change' : 'input']

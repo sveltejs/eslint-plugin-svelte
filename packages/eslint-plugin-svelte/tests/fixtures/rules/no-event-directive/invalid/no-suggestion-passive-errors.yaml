@@ -9,7 +9,7 @@
   column: 6
   suggestions: null
 - message: "`on:touchmove|preventDefault` is deprecated. Use the event attribute
-    `ontouchmove` instead. The attribute adds a passive listener, in which
+    `ontouchmove` instead. The attribute can add a passive listener, in which
     `preventDefault()` does nothing. If this is a problem, use `on` from
     `svelte/events` with `{ passive: false }` instead. The handler has to do
     what these modifiers do: `preventDefault`. Svelte does not allow mixing both

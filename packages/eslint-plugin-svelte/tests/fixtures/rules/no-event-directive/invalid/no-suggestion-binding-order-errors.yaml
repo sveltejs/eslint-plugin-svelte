@@ -1,6 +1,6 @@
-- message: "`on:input` is deprecated. Use the event attribute `oninput` instead.
-    The attribute can run in a different order than the binding that uses the
-    same event."
+- message: "`on:input` is deprecated. Use the event attribute `oninput` instead. A
+    binding of this element can use the same event, and the attribute can run in
+    a different order."
   line: 7
   column: 8
   suggestions: null

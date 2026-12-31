@@ -24,7 +24,9 @@
         <select bind:value={selected}
         on:input={handler}><option>a</option></select>
 
-        <video bind:paused on:ended={handler}></video>
+        <video bind:paused on:click={handler}></video>
+
+        <audio bind:this={paused} on:ended={handler}></audio>
 
         <div bind:contentRect={width} on:click={handler}></div>
 - message: "`on:change` is deprecated. Use the event attribute `onchange` instead."
@@ -53,7 +55,9 @@
         <select bind:value={selected}
         oninput={handler}><option>a</option></select>
 
-        <video bind:paused onended={handler}></video>
+        <video bind:paused onclick={handler}></video>
+
+        <audio bind:this={paused} onended={handler}></audio>
 
         <div bind:contentRect={width} onclick={handler}></div>
 - message: "`on:change` is deprecated. Use the event attribute `onchange` instead."
@@ -82,7 +86,9 @@
         <select bind:value={selected}
         oninput={handler}><option>a</option></select>
 
-        <video bind:paused onended={handler}></video>
+        <video bind:paused onclick={handler}></video>
+
+        <audio bind:this={paused} onended={handler}></audio>
 
         <div bind:contentRect={width} onclick={handler}></div>
 - message: "`on:input` is deprecated. Use the event attribute `oninput` instead."
@@ -111,10 +117,12 @@
         <select bind:value={selected}
         oninput={handler}><option>a</option></select>
 
-        <video bind:paused onended={handler}></video>
+        <video bind:paused onclick={handler}></video>
+
+        <audio bind:this={paused} onended={handler}></audio>
 
         <div bind:contentRect={width} onclick={handler}></div>
-- message: "`on:ended` is deprecated. Use the event attribute `onended` instead."
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 13
   column: 20
   suggestions:
@@ -140,11 +148,44 @@
         <select bind:value={selected}
         oninput={handler}><option>a</option></select>
 
-        <video bind:paused onended={handler}></video>
+        <video bind:paused onclick={handler}></video>
+
+        <audio bind:this={paused} onended={handler}></audio>
+
+        <div bind:contentRect={width} onclick={handler}></div>
+- message: "`on:ended` is deprecated. Use the event attribute `onended` instead."
+  line: 14
+  column: 27
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let value;
+        	let selected;
+        	let paused;
+        	const handler = () => {};
+        </script>
+
+
+        <svelte:window bind:innerWidth={width} on:keydown={handler} />
+
+        <input bind:value onchange={handler} />
+
+        <textarea bind:value onchange={handler}></textarea>
+
+        <select bind:value={selected}
+        oninput={handler}><option>a</option></select>
+
+        <video bind:paused onclick={handler}></video>
+
+        <audio bind:this={paused} onended={handler}></audio>
 
         <div bind:contentRect={width} onclick={handler}></div>
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
-  line: 14
+  line: 15
   column: 31
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
@@ -169,6 +210,8 @@
         <select bind:value={selected}
         oninput={handler}><option>a</option></select>
 
-        <video bind:paused onended={handler}></video>
+        <video bind:paused onclick={handler}></video>
+
+        <audio bind:this={paused} onended={handler}></audio>
 
         <div bind:contentRect={width} onclick={handler}></div>

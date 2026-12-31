@@ -1,12 +1,12 @@
 - message: "`on:resize` is deprecated. Use the event attribute `onresize` instead.
-    The attribute can run in a different order than the binding that uses the
-    same event."
+    A binding of this element can use the same event, and the attribute can run
+    in a different order."
   line: 7
   column: 57
   suggestions: null
 - message: "`on:scroll` is deprecated. Use the event attribute `onscroll` instead.
-    The attribute can run in a different order than the binding that uses the
-    same event."
+    A binding of this element can use the same event, and the attribute can run
+    in a different order."
   line: 7
   column: 77
   suggestions: null
