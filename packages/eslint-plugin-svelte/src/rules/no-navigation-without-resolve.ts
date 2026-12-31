@@ -28,8 +28,6 @@ const FALSY = '\uE004';
 const FALSY_TEXT = '\uE004\uE004';
 /** An array item can be missing, but the type does not show that. Only `??`, `||` and `&&` use this. */
 const MISSING = '\uE005';
-/** An unknown value that is not null or undefined. */
-const NOT_NULLISH = [UNKNOWN_TEXT, FALSY_TEXT];
 
 const PATHS_EXPORTS = new Map([
 	['resolve', RESOLVED],
@@ -155,7 +153,10 @@ const RUNES = /^\$(?:state(?:\.raw)?|derived)$/u;
 
 /** Nodes that only read the value of their expression. */
 const READERS =
-	/^(?:(?:DoWhile|Expression|For|ForIn|If|Switch|While)Statement|SwitchCase|(?:Binary|Unary)Expression|TemplateLiteral|ExportSpecifier|TSQualifiedName|TSTypeQuery|Svelte(?:DebugTag|EachBlock|IfBlock|KeyBlock))$/u;
+	/^(?:(?:DoWhile|Expression|For|ForIn|If|Switch|While)Statement|SwitchCase|(?:Binary|Unary)Expression|TemplateLiteral|ExportSpecifier|TSQualifiedName|TSTypeQuery|Svelte(?:DebugTag|EachBlock|IfBlock|KeyBlock|MemberExpressionName))$/u;
+
+/** Functions that only read or copy their arguments. */
+const READING_FUNCTIONS = /^(?:\$inspect|\$state\.snapshot|JSON\.stringify|console\.[a-z]+)$/u;
 
 /** The key for all items of an array. */
 const ITEMS = Symbol('items');
@@ -276,6 +277,9 @@ class UrlEvaluator {
 					return [isNullLiteral(node) ? null : UNKNOWN];
 				}
 				return [node.value];
+			case 'ObjectExpression':
+			case 'ArrayExpression':
+				return [UNKNOWN_TEXT];
 			case 'TemplateLiteral':
 				return concat(
 					node.quasis.flatMap((quasi, index) => [
@@ -296,7 +300,7 @@ class UrlEvaluator {
 				const [left, right] = [node.left, node.right].map((it) => this.evaluate(it));
 				return combine(node.operator, left, right, isTruthyUrl, (operator) => {
 					if (operator === '&&') return [FALSY];
-					return operator === '||' ? [UNKNOWN_TEXT] : NOT_NULLISH;
+					return operator === '||' ? [UNKNOWN_TEXT] : [UNKNOWN_TEXT, FALSY_TEXT];
 				});
 			}
 			case 'CallExpression': {
@@ -506,8 +510,10 @@ class UrlEvaluator {
 			return [isMoved ? null : itemOf(items[Number(key)])];
 		}
 		if (key === null && purpose === 'objects') {
-			const values = object.properties.map((it) => 'value' in it && it.kind === 'init' && it.value);
-			return [undefined, ...values.map((it) => (it || null) as Source)];
+			const values = object.properties.map((it) =>
+				'value' in it && it.kind === 'init' ? it.value : null
+			);
+			return [undefined, ...(values as Source[])];
 		}
 		if (typeof key !== 'string') return [null];
 		const names = object.properties.map((it) => (it.type === 'Property' ? this.keyOf(it) : null));
@@ -538,6 +544,7 @@ class UrlEvaluator {
 		const isReading =
 			callee?.type === 'MemberExpression' && READING_METHODS.has(this.keyOf(callee) ?? '');
 		if (callee && (parent as TSESTree.CallExpression).callee === node) return isReading;
+		if (callee && READING_FUNCTIONS.test(this.context.sourceCode.getText(callee))) return true;
 		// A text can be used in any way.
 		const values = this.valuesOf(node, 'objects');
 		if (!values.some((it) => it === null || isLiteralObject(it))) return true;
@@ -608,35 +615,33 @@ class UrlEvaluator {
 					checker.getSymbolAtLocation(tsNode))
 				: this.propertyOf(isMember ? this.tsNodeOf(node.object)! : tsNode, name);
 		if (key !== null && !symbol) return urls;
-		const type =
-			key === null ? checker.getTypeAtLocation(tsNode) : checker.getTypeOfSymbol(symbol!);
+		const ownType = checker.getTypeAtLocation(tsNode);
+		const type = key === null ? ownType : checker.getTypeOfSymbol(symbol!);
 		// `{...attrs}` sets nothing if `attrs` is undefined.
-		const isNullable = [type, checker.getTypeAtLocation(tsNode)].some((it) => this.isNullable(it));
+		const isNullable = this.isNullable(type) || this.isNullable(ownType);
 		// `path` in `path ? resolve(path) : path`
-		const isNever = checker.getNonNullableType(type).flags & this.tsTools!.ts.TypeFlags.Never;
-		if (isNullable && isNever) return [null];
+		const { Never } = this.tsTools!.ts.TypeFlags;
+		if (isNullable && checker.getNonNullableType(type).flags & Never) return [null];
 		// A constant has a narrower type where it is used.
 		const isWritten =
 			this.hasWrittenType(node, symbol) &&
 			this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
+		const falsy = this.falsyOf(type);
+		const isUnchecked = isMember && this.isUnchecked(node, symbol);
+		const missing = isNullable ? [null] : isUnchecked ? [MISSING] : [];
 		return urls.flatMap((url): Url[] => {
 			switch (url) {
 				case null:
-					if (isNullable) return [null];
-					// `links[0]` has no symbol.
-					if (isMember && !symbol) return [null, MISSING];
-					return isMember && this.isMissing(node) ? [MISSING] : [];
+					return isUnchecked && !symbol ? [null, ...missing] : missing;
 				case UNKNOWN:
-					if (isNullable) return isResolved ? [RESOLVED, null] : [UNKNOWN];
-					return [
-						...(isResolved ? [RESOLVED] : [UNKNOWN_TEXT, this.falsyOf(type)[0] ?? FALSY_TEXT]),
-						...(isMember && this.isUncheckedItem(node) ? [MISSING] : [])
-					];
+					if (isResolved) return [RESOLVED, ...missing];
+					if (isNullable) return [UNKNOWN];
+					return [UNKNOWN_TEXT, falsy[0] ?? FALSY_TEXT, ...missing];
 				case FALSY:
-					return isNullable ? [...this.falsyOf(type), null] : this.falsyOf(type);
+					return [...falsy, ...missing];
 				case FALSY_TEXT:
-					return isNullable || this.falsyOf(type).length > 0 ? [FALSY_TEXT] : [];
+					return isNullable || falsy.length > 0 ? [FALSY_TEXT] : [];
 				default:
 					return [isWritten && isTruthyUrl(url) && !String(url).startsWith(OPEN) ? RESOLVED : url];
 			}
@@ -652,61 +657,38 @@ class UrlEvaluator {
 		let declaration = symbol?.valueDeclaration;
 		// `nav.home` can be a destructured export of another file.
 		if (declaration && ts.isBindingElement(declaration) && node.type === 'Identifier') {
-			const { parent } = this.definitionsOf(node)[0].name as TSESTree.Node;
-			const property = parent!.type === 'AssignmentPattern' ? parent!.parent : parent!;
+			const parent = (this.definitionsOf(node)[0].name as TSESTree.Node).parent!;
+			const property = parent.type === 'AssignmentPattern' ? parent.parent : parent;
 			const source = property.type === 'Property' ? this.keyOf(property) : '';
 			// The items of an array and of a record have no declaration.
-			if (source !== null) {
+			if (source !== null)
 				declaration = this.propertyOf(declaration.parent, source)?.valueDeclaration;
-			}
 		}
-		if (declaration) {
-			return (
-				ts.isParameter(declaration) ||
-				Boolean((declaration as TS.VariableDeclaration).type) ||
-				declaration.parent?.parent?.kind === ts.SyntaxKind.ForOfStatement
-			);
+		if (!declaration) {
+			const isAssertion = /^(?:TSAsExpression|TSTypeAssertion|MemberExpression)$/u.test(node.type);
+			return isAssertion || Boolean(symbol ?? (node as TSESTree.CallExpression).typeArguments);
 		}
-		return (
-			symbol !== undefined ||
-			/^(?:TSAsExpression|TSTypeAssertion|MemberExpression)$/u.test(node.type) ||
-			('typeArguments' in node && Boolean(node.typeArguments))
-		);
+		const { type, parent } = declaration as TS.VariableDeclaration;
+		const isItem = parent?.parent?.kind === ts.SyntaxKind.ForOfStatement;
+		return isItem || Boolean(type) || ts.isParameter(declaration);
+	}
+
+	private objectTypeOf(node: TS.Node): TS.Type {
+		return this.checker!.getNonNullableType(this.checker!.getTypeAtLocation(node));
 	}
 
 	private propertyOf(object: TS.Node, name: string): TS.Symbol | undefined {
-		const checker = this.checker!;
-		const type = checker.getNonNullableType(checker.getTypeAtLocation(object));
-		return checker.getPropertyOfType(type, name);
+		return this.checker!.getPropertyOfType(this.objectTypeOf(object), name);
 	}
 
-	/** Whether it is like `links[0]` or `links[0]?.href`, and only the index type of `links` is known. */
-	private isUncheckedItem(node: TSESTree.MemberExpression): boolean {
-		const checker = this.checker!;
-		const object = this.tsNodeOf(node.object)!;
-		const name = this.keyOf(node);
-		if (name === null || !this.propertyOf(object, name)) {
-			const type = checker.getNonNullableType(checker.getTypeAtLocation(object));
-			const { Number, String } = this.tsTools!.ts.IndexKind;
-			return [Number, String].some((kind) => checker.getIndexTypeOfType(type, kind));
+	/** Whether it is like `links[0]` or `links[0]?.href`: the type does not show that it can be missing. */
+	private isUnchecked(node: TSESTree.MemberExpression, symbol: TS.Symbol | undefined): boolean {
+		if (symbol) {
+			const isOptional = this.context.sourceCode.getText(node).includes('?.');
+			return isOptional && this.evaluate(node.object).includes(MISSING);
 		}
-		const isOptional = this.context.sourceCode.getText(node).includes('?.');
-		const isKnown = this.valuesOf(node.object, 'urls').every((it) => isTruthySource(it) !== null);
-		return (
-			isOptional &&
-			!isKnown &&
-			node.object.type === 'MemberExpression' &&
-			this.isUncheckedItem(node.object)
-		);
-	}
-
-	/** Whether it is like `links[0]?.href`, and the type does not show that the object can be missing. */
-	private isMissing(node: TSESTree.MemberExpression): boolean {
-		const { object } = node;
-		const isOptional = this.context.sourceCode.getText(node).includes('?.');
-		if (!isOptional || !this.valuesOf(object, 'urls').includes(undefined)) return false;
-		const symbol = this.checker!.getSymbolAtLocation(this.tsNodeOf(object)!);
-		return !symbol || !this.isNullable(this.checker!.getTypeOfSymbol(symbol));
+		const type = this.objectTypeOf(this.tsNodeOf(node.object)!);
+		return [type.getNumberIndexType(), type.getStringIndexType()].some(Boolean);
 	}
 
 	/** The falsy values of a type, without null and undefined. */
@@ -717,7 +699,7 @@ class UrlEvaluator {
 			return it.value ? undefined : typeof it.value;
 		});
 		const others = ['number', 'bigint', 'false', 'any', 'unknown'];
-		if (others.some((name) => names.includes(name))) return [FALSY_TEXT];
+		if (names.some((name) => others.includes(name ?? ''))) return [FALSY_TEXT];
 		return names.includes('string') ? [''] : [];
 	}
 

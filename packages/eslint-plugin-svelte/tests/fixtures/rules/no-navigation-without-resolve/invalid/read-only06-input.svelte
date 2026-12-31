@@ -1,7 +1,6 @@
 <script>
 	const links = [{ id: 'home', href: '/home', tags: ['Svelte', 'Kit'] }];
 	let favorites = $state({ home: true });
-
 </script>
 
 {#each links as link (link.id)}
