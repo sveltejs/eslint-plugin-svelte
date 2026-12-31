@@ -21,10 +21,28 @@
 	function remove(i) {
 		rows = rows.slice(0, i).concat(rows.slice(i + 1));
 	}
+	function update(i) {
+		rows = rows.with(i, { ...rows[i], done: true });
+		rows = rows.toSpliced(i, 1, { ...rows[i], done: true });
+	}
+	let id = $state();
+	data.load().then((next) => (rows = next));
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (rows = data.rows)} />
 <input bind:value={() => rows, (value) => (rows = value.trim())} />
 {#each rows as row}{row.name}{/each}
-<Child {mode} {total} keys={Object.keys(rows)} name={rows[0]?.name ?? ''} {remove} />
+<Child
+	{mode}
+	{total}
+	keys={Object.keys(rows)}
+	name={rows[0]?.name ?? ''}
+	{remove}
+	{update}
+	title={rows && rows[0].name}
+/>
+<select bind:value={id}>
+	{#each rows as row}<option value={row.id}>{row.name}</option>{/each}
+</select>
+{id}
 {labels.join()}{sorted.length}

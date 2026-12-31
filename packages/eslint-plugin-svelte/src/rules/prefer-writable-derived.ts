@@ -125,14 +125,6 @@ function isNativeElement(
 	);
 }
 
-/** Checks whether `value` is given to a variable by `bind:value` of `<select>` or `bind:group`. */
-function isGivenToBinding(element: AST.SvelteNode): boolean {
-	return (
-		isNativeElement(element) &&
-		(element.name.name === 'option' || findBindDirective(element.startTag, 'group') != null)
-	);
-}
-
 /** Checks whether the expression always makes a primitive. */
 function isPrimitive(context: RuleContext, node: TSESTree.Node): boolean {
 	switch (node.type) {
@@ -188,7 +180,11 @@ function hasOnlyPrimitives(context: RuleContext, variable: Variable): boolean {
 /** Checks whether the value may be a whole variable, and not only a property, e.g. `v.a ?? ''`. */
 function isWholeValue(context: RuleContext, node: TSESTree.Node): boolean {
 	if (node.type === 'LogicalExpression') {
-		return isWholeValue(context, node.left) || isWholeValue(context, node.right);
+		// `a && b` is `a` only when `a` is falsy.
+		return (
+			(node.operator !== '&&' && isWholeValue(context, node.left)) ||
+			isWholeValue(context, node.right)
+		);
 	}
 	if (node.type === 'ConditionalExpression') {
 		return isWholeValue(context, node.consequent) || isWholeValue(context, node.alternate);
@@ -285,7 +281,9 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				if (getGlobalName(context, callback) == null) return true;
 			} else {
 				// The first parameter of `reduce()` is the result.
-				const skip = name.startsWith('reduce') && call.arguments.length > 1 ? 1 : 0;
+				const initial = name.startsWith('reduce') ? call.arguments[1] : null;
+				// With `null`, the callback may return an element as the first result.
+				const skip = initial && !(initial.type === 'Literal' && initial.value === null) ? 1 : 0;
 				if (callback.params.slice(skip).some((param) => isTargetChanged(param, false))) return true;
 			}
 		}
@@ -293,6 +291,27 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			(ELEMENT_METHODS.has(name) && isChanged(call, false)) ||
 			(COPY_METHODS.has(name) && isChanged(call, true))
 		);
+	}
+
+	/** Checks the variable that gets `value` by `bind:value` of `<select>` or `bind:group`. */
+	function isBindingChanged(element: AST.SvelteNode, isWhole: boolean): boolean {
+		if (!isNativeElement(element)) return false;
+		let owner: AnyNode | null = element;
+		if (element.name.name === 'option') {
+			while (
+				owner &&
+				!(owner.type === 'SvelteElement' && owner.kind === 'html' && owner.name.name === 'select')
+			) {
+				owner = owner.parent as AnyNode | null;
+			}
+		}
+		if (owner?.type !== 'SvelteElement') return false;
+		const binding = findBindDirective(owner.startTag, owner === element ? 'group' : 'value');
+		const target = binding?.expression;
+		// The rule doesn't follow e.g. `bind:value={form.user}`.
+		return target?.type === 'Identifier'
+			? isTargetChanged(target, false)
+			: Boolean(target) && isWhole;
 	}
 
 	/** Checks `fn(v)` and `new Fn(v)`. */
@@ -307,16 +326,25 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			const method =
 				call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : undefined;
 			// e.g. `a.concat(v)`
-			if (method === 'concat') return isChanged(call, true);
+			if (/^(?:concat|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
 			return isWhole && !SEARCH_METHODS.has(method ?? '');
 		}
-		// e.g. `window.save(v)`
-		if (/^(?:globalThis|self|window)\./u.test(name)) return isWhole;
+		// Unknown globals may change the object, but built-in ones don't.
+		if (
+			!/^(?:[$A-Z]|console\.|(?:local|session)Storage\.|encode|is|parse|structured)/u.test(name)
+		) {
+			return isWhole;
+		}
 		if (
 			/^(?:Object\.(?:assign|define\w+)|Reflect\.(?:define|delete|set)\w*)$/u.test(name) &&
 			call.arguments[0] === argument &&
 			!isCopy
 		) {
+			return true;
+		}
+		// e.g. `Object.assign(a, v)`
+		const [target] = call.arguments;
+		if (name === 'Object.assign' && target.type === 'Identifier' && isTargetChanged(target, true)) {
 			return true;
 		}
 		// The result shares nothing with the object.
@@ -382,7 +410,14 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				if (user.type === 'CallExpression' && user.callee === parent) {
 					return isMethodChanging(user, parent, isCopy);
 				}
-				if (getPropertyName(parent) === 'length' && !isWriteTarget(parent)) return false;
+				// The number of items, but not e.g. `v.length.unit`
+				if (
+					getPropertyName(parent) === 'length' &&
+					user.type !== 'MemberExpression' &&
+					!isWriteTarget(parent)
+				) {
+					return false;
+				}
 				// Writing a property of a copy is fine, but its value is a part of the original object.
 				return !(isCopy && isWriteTarget(parent)) && isChanged(parent, false);
 			}
@@ -407,7 +442,7 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				// e.g. `a = v = {}`. A handler such as `() => (v = {})` doesn't give the value to others.
 				return (
 					isPart ||
-					(parent.parent.type !== 'ArrowFunctionExpression' &&
+					((parent.operator !== '=' || parent.parent.type !== 'ArrowFunctionExpression') &&
 						!isPrimitive(context, parent.right) &&
 						isChanged(parent, isCopy))
 				);
@@ -437,34 +472,30 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			case 'SvelteShorthandAttribute':
 			case 'SvelteSpreadAttribute':
 				return (
-					isWhole &&
-					(!isNativeElement(parent.parent.parent) ||
-						(parent.type === 'SvelteSpreadAttribute'
-							? isGivenToBinding(parent.parent.parent)
-							: parent.key.name === 'value' && isGivenToBinding(parent.parent.parent)))
+					(isWhole && !isNativeElement(parent.parent.parent)) ||
+					((parent.type === 'SvelteSpreadAttribute' || parent.key.name === 'value') &&
+						isBindingChanged(parent.parent.parent, isWhole))
 				);
 			case 'SvelteMustacheTag': {
 				const attribute = parent.parent;
 				if (attribute.type === 'SvelteElement') {
 					// The value of `<option>{v}</option>` is `v`.
 					return (
-						isWhole &&
 						attribute.children.length === 1 &&
 						isNativeElement(attribute) &&
 						attribute.name.name === 'option' &&
 						!findAttribute(attribute, 'value') &&
-						!findShorthandAttribute(attribute, 'value')
+						!findShorthandAttribute(attribute, 'value') &&
+						isBindingChanged(attribute, isWhole)
 					);
 				}
 				// e.g. `label="User: {v}"` is a string.
 				if (attribute.type !== 'SvelteAttribute' || attribute.value.length > 1) return false;
 				const element = attribute.parent.parent;
 				return (
-					isWhole &&
 					// e.g. `--color={v}` sets a CSS property.
-					!attribute.key.name.startsWith('--') &&
-					(!isNativeElement(element) ||
-						(attribute.key.name === 'value' && isGivenToBinding(element)))
+					(isWhole && !attribute.key.name.startsWith('--') && !isNativeElement(element)) ||
+					(attribute.key.name === 'value' && isBindingChanged(element, isWhole))
 				);
 			}
 			default:
