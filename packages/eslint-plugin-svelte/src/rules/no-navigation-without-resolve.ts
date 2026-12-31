@@ -1,5 +1,5 @@
 import type { TSESTree } from '@typescript-eslint/types';
-import type { Variable } from '@typescript-eslint/scope-manager';
+import type { Reference, Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import type * as TS from 'typescript';
 import { getPropertyName, ReferenceTracker } from '@eslint-community/eslint-utils';
@@ -11,7 +11,7 @@ import type { RuleContext } from '../types.js';
 
 /**
  * What an expression can be, as far as the code shows it. A string can contain the marks below.
- * `null` is null or undefined, and `false` is the left side of `&&`.
+ * `null` is null or undefined, and `false` is another falsy value from the left side of `&&`.
  */
 type Url = string | null | false;
 
@@ -36,8 +36,9 @@ const MAX_COMBINATIONS = 100;
 type Problem = 'missing' | 'appended' | 'unverified';
 
 function problemOf(url: Url, isLink: boolean): Problem | null {
-	// Svelte omits the attribute. The functions make a URL from the text `null`.
-	if (url === null || url === false) return isLink ? null : 'unverified';
+	// Svelte omits the attribute only for null. Otherwise, the URL is the text `null` or `false`.
+	if (url === null && isLink) return null;
+	if (url === null || url === false) return 'unverified';
 	// Browsers ignore these characters.
 	// eslint-disable-next-line no-control-regex -- U+0000 to U+0020 is intended
 	const text = url.replace(/^[\u0000-\u0020]+|[\t\n\r]/gu, '');
@@ -73,7 +74,7 @@ function unique<T>(values: T[]): T[] {
 
 /** `nullish` is the text that null and undefined give. */
 function concat(parts: Url[][], nullish: string): Url[] {
-	return parts.reduce<string[]>(
+	const texts = parts.reduce<string[]>(
 		(left, right) => {
 			const isTooMany = left.length > 1 && left.length * right.length > MAX_COMBINATIONS;
 			const followers = isTooMany
@@ -87,24 +88,33 @@ function concat(parts: Url[][], nullish: string): Url[] {
 		},
 		['']
 	);
+	// `link.origin + link.path` has no parts from different items, so a combination may not exist.
+	const isCertain =
+		parts.filter((urls) => urls.length > 1).length <= 1 ||
+		unique(texts.map((text) => problemOf(text, true))).length === 1;
+	return isCertain ? texts : [UNKNOWN];
 }
 
-/** Where the value of a variable is written: `init`, each item of it if `each`, then the `path`. */
-type Binding = { init: TSESTree.Expression; each: boolean; path: string[] };
+/**
+ * Where the value of a variable is written: `init`, each item of it if `each`, then the `path`. A
+ * key is null if it is not known. If not `isConstant`, the variable can also have another value.
+ */
+type Binding = {
+	init: TSESTree.Expression;
+	each: boolean;
+	path: (string | null)[];
+	isConstant: boolean;
+};
 
 /** An expression that a value can come from, null if not known, or undefined if there is none. */
 type Source = TSESTree.Expression | null | undefined;
 
 type LiteralObject = TSESTree.ObjectExpression | TSESTree.ArrayExpression;
 
-/** In these, the code can choose what to do with each item of a list, or use the value later. */
-const GUARDS = new Set([
-	'ConditionalExpression',
-	'LogicalExpression',
-	'SvelteIfBlock',
-	'BlockStatement',
-	'VariableDeclarator'
-]);
+type Properties = { values: Map<string, Source>; missing: Source };
+
+/** Methods of arrays that only compare or read the items. */
+const READING_METHODS = new Set(['includes', 'indexOf', 'lastIndexOf', 'join']);
 
 /**
  * Reads the values of expressions. It follows only what cannot change: variables without a
@@ -133,10 +143,12 @@ class UrlEvaluator {
 
 	private readonly withChangedParts = new Set<LiteralObject>();
 
-	private readonly properties = new Map<
-		TSESTree.ObjectExpression,
-		{ values: Map<string, Source>; missing: Source }
-	>();
+	private readonly parts = new Map<LiteralObject, TSESTree.Node[]>();
+
+	private readonly properties = new Map<TSESTree.ObjectExpression, Properties>();
+
+	/** While looking for changes, a value that is not known can be any part of the object. */
+	private readonly isFindingChanges: boolean = true;
 
 	private resolvedPathname: TS.Type | null | undefined;
 
@@ -148,15 +160,39 @@ class UrlEvaluator {
 		for (const { identifier, resolved } of references) {
 			this.variables.set(identifier, resolved);
 		}
-		for (const { identifier, init } of references) {
-			if (init !== true) this.findChange(identifier);
+		for (const reference of references) {
+			if (reference.init !== true) this.findChange(reference);
 		}
 		// These were read without knowing all of the changes.
-		this.sources.clear();
-		this.literals.clear();
+		this.isFindingChanges = false;
+		for (const cache of [this.sources, this.literals]) cache.clear();
 	}
 
-	public evaluateAttribute(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): Url[] {
+	/** The last value of an attribute, in the order of the attributes and the spreads. */
+	public evaluateLast(startTag: AST.SvelteStartTag, name: string): Url[] {
+		let urls: Url[] = [null];
+		for (const attribute of startTag.attributes) {
+			if (attribute.type === 'SvelteSpreadAttribute') {
+				const previous = urls;
+				urls = this.propertiesOf(attribute.argument, name).flatMap((source) =>
+					source === undefined ? previous : this.evaluateSource(source)
+				);
+			} else if (
+				(attribute.type === 'SvelteAttribute' || attribute.type === 'SvelteShorthandAttribute') &&
+				attribute.key.name === name
+			) {
+				urls = this.evaluateAttribute(attribute);
+			}
+		}
+		return urls;
+	}
+
+	private evaluateSource(source: Source): Url[] {
+		if (source === undefined) return [null];
+		return source === null ? [UNKNOWN] : this.evaluate(source);
+	}
+
+	private evaluateAttribute(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): Url[] {
 		if (attribute.type === 'SvelteShorthandAttribute') return this.evaluate(attribute.value);
 		const parts = attribute.value.map((part) =>
 			part.type === 'SvelteLiteral' ? [part.value] : this.evaluate(part.expression)
@@ -169,24 +205,10 @@ class UrlEvaluator {
 		if (urls === undefined) {
 			// For a value that depends on itself.
 			this.urls.set(node, [UNKNOWN]);
-			// The author can say it, as in `'/handled-in-hook' as ResolvedPathname`.
-			urls = this.hasWrittenType(node) ? this.evaluateType(node) : [UNKNOWN];
-			if (urls.includes(UNKNOWN)) urls = this.evaluateNode(node);
-			if (urls.includes(UNKNOWN)) {
-				const typed = this.evaluateType(node);
-				urls = urls.flatMap((url) => (url === UNKNOWN ? typed : [url]));
-			}
-			urls = unique(urls);
+			urls = this.applyType(node, this.evaluateNode(node));
 			this.urls.set(node, urls);
 		}
 		return urls;
-	}
-
-	private hasWrittenType(node: TSESTree.Node): boolean {
-		if (node.type === 'TSAsExpression' || node.type === 'TSTypeAssertion') return true;
-		const variable = node.type === 'Identifier' ? this.variableOf(node) : null;
-		const name = variable && (valueOf(variable)?.name as TSESTree.Node);
-		return name?.type === 'Identifier' && name.typeAnnotation !== undefined;
 	}
 
 	private evaluateNode(original: TSESTree.Node): Url[] {
@@ -207,13 +229,19 @@ class UrlEvaluator {
 				);
 			case 'BinaryExpression':
 				if (node.operator !== '+') return [UNKNOWN];
-				return concat([this.evaluate(node.left), this.evaluate(node.right)], UNKNOWN);
+				return concat(
+					addends(node).map((addend) => this.evaluate(addend)),
+					UNKNOWN
+				);
 			case 'ConditionalExpression':
 				return [...this.evaluate(node.consequent), ...this.evaluate(node.alternate)];
 			case 'LogicalExpression': {
 				const right = this.evaluate(node.right);
-				if (node.operator === '&&') return [false, ...right];
 				const left = this.evaluate(node.left);
+				if (node.operator === '&&') {
+					const falsy = left.map((url) => (url === UNKNOWN ? false : url)).filter((url) => !url);
+					return [...falsy, ...right];
+				}
 				const kept = left.filter((url) => (node.operator === '||' ? url : url !== null));
 				const usesRight =
 					kept.length < left.length || kept.some((url) => url === false || url === UNKNOWN);
@@ -233,13 +261,8 @@ class UrlEvaluator {
 				if (node.type === 'Identifier' && node.name === 'undefined') return [null];
 				const name = this.pathsExportOf(node);
 				if (name === 'base' || name === 'assets') return [OPEN];
-				const sources = this.sourcesOf(node);
-				const urls = sources.flatMap((source) => {
-					if (source === undefined) return [null];
-					return source === null ? [UNKNOWN] : this.evaluate(source);
-				});
-				const isClear = sources.length === 1 || areAlike(urls) || !this.isGuarded(node);
-				return isClear ? urls : [UNKNOWN];
+				const urls = this.sourcesOf(node).flatMap((source) => this.evaluateSource(source));
+				return areAlike(urls) || !this.isGuarded(node) ? urls : [UNKNOWN];
 			}
 			default:
 				return [UNKNOWN];
@@ -253,7 +276,22 @@ class UrlEvaluator {
 		const variable = object.type === 'Identifier' ? this.variableOf(object) : null;
 		let parent = node.parent as TSESTree.Node | undefined;
 		while (parent && parent !== variable?.scope.block) {
-			if (GUARDS.has(parent.type)) return true;
+			switch ((parent as TSESTree.Node | AST.SvelteIfBlock).type) {
+				case 'ConditionalExpression':
+				case 'LogicalExpression':
+				case 'IfStatement':
+				case 'SwitchStatement':
+				case 'SvelteIfBlock':
+					return true;
+				default:
+			}
+			// `if (link.external) return;`
+			if (
+				parent.type === 'BlockStatement' &&
+				parent.body.some(({ type }) => type === 'IfStatement' || type === 'SwitchStatement')
+			) {
+				return true;
+			}
 			parent = parent.parent;
 		}
 		return false;
@@ -320,7 +358,7 @@ class UrlEvaluator {
 			return node.imported.type === 'Identifier' ? node.imported.name : node.imported.value;
 		}
 		const binding = bindingOf(variable);
-		if (binding === null || binding.each) return null;
+		if (!binding?.isConstant || binding.each) return null;
 		const name = this.pathsExportOf(binding.init);
 		if (binding.path.length === 0) return name;
 		return name === '*' && binding.path.length === 1 ? binding.path[0] : null;
@@ -333,8 +371,7 @@ class UrlEvaluator {
 	/** The expressions that the value of a variable or a property comes from. */
 	private sourcesOf(node: TSESTree.Identifier | TSESTree.MemberExpression): Source[] {
 		if (node.type === 'MemberExpression') {
-			const key = this.keyOf(node);
-			return key === null ? [null] : this.propertiesOf(node.object, key);
+			return this.propertiesOf(node.object, this.keyOf(node));
 		}
 		const variable = this.variableOf(node);
 		if (variable === null) return [null];
@@ -342,7 +379,7 @@ class UrlEvaluator {
 		if (sources === undefined) {
 			this.sources.set(variable, [null]);
 			const binding = bindingOf(variable);
-			if (binding === null) return [null];
+			if (!binding || !(binding.isConstant || this.isFindingChanges)) return [null];
 			sources = binding.each ? this.itemsOf(binding.init) : [binding.init];
 			for (const key of binding.path) {
 				sources = sources.flatMap((source) => (source ? this.propertiesOf(source, key) : [source]));
@@ -367,13 +404,23 @@ class UrlEvaluator {
 		switch (node.type) {
 			case 'ObjectExpression':
 			case 'ArrayExpression':
-				return [this.changed.has(node) ? null : node];
+				return [!this.isFindingChanges && this.changed.has(node) ? null : node];
 			case 'ConditionalExpression':
 				return [...this.literalsOf(node.consequent), ...this.literalsOf(node.alternate)];
-			case 'LogicalExpression':
-				return [...this.literalsOf(node.left), ...this.literalsOf(node.right)];
+			case 'LogicalExpression': {
+				const right = this.literalsOf(node.right);
+				// An object is truthy.
+				if (node.operator === '&&') return [undefined, ...right];
+				const left = this.literalsOf(node.left);
+				return left.every(Boolean)
+					? left
+					: [...left.filter((literal) => literal !== undefined), ...right];
+			}
+			case 'Literal':
+				return [node.raw === 'null' ? undefined : null];
 			case 'Identifier':
 			case 'MemberExpression':
+				if (node.type === 'Identifier' && node.name === 'undefined') return [undefined];
 				return this.sourcesOf(node).flatMap((source) =>
 					source ? this.literalsOf(source) : [source]
 				);
@@ -384,33 +431,34 @@ class UrlEvaluator {
 
 	private itemsOf(expression: TSESTree.Expression): Source[] {
 		return this.literalsOf(expression).flatMap((literal) =>
-			literal?.type === 'ArrayExpression'
-				? literal.elements.map((item) => (item?.type === 'SpreadElement' ? null : item))
-				: [null]
+			literal?.type === 'ArrayExpression' ? elementsOf(literal) : [null]
 		);
 	}
 
-	private propertiesOf(expression: TSESTree.Expression, key: string): Source[] {
-		return this.literalsOf(expression).map((literal) => {
-			if (!literal) return literal;
-			if (literal.type === 'ObjectExpression') {
-				const { values, missing } = this.valuesOf(literal);
-				return values.has(key) ? values.get(key) : missing;
-			}
-			const items = literal.elements.slice(0, Number(key) + 1);
-			const item = items[Number(key)];
-			// A spread moves the items after it.
-			return !item || items.some((other) => other?.type === 'SpreadElement')
-				? null
-				: (item as TSESTree.Expression);
+	private propertiesOf(expression: TSESTree.Expression, key: string | null): Source[] {
+		return this.literalsOf(expression).flatMap((literal) => {
+			if (!literal) return [literal];
+			const value = key === null ? null : this.propertyOf(literal, key);
+			return value === null && this.isFindingChanges
+				? (this.partsOf(literal) as TSESTree.Expression[])
+				: [value];
 		});
 	}
 
+	private propertyOf(literal: LiteralObject, key: string): Source {
+		if (literal.type === 'ObjectExpression') {
+			const { values, missing } = this.valuesOf(literal);
+			return values.has(key) ? values.get(key) : missing;
+		}
+		const items = elementsOf(literal);
+		// A spread moves the items after it.
+		return !/^\d+$/u.test(key) || items.slice(0, Number(key) + 1).includes(null)
+			? null
+			: items[Number(key)];
+	}
+
 	/** The last value of each property. Anything before a spread or an unknown key is not known. */
-	private valuesOf(object: TSESTree.ObjectExpression): {
-		values: Map<string, Source>;
-		missing: Source;
-	} {
+	private valuesOf(object: TSESTree.ObjectExpression): Properties {
 		let result = this.properties.get(object);
 		if (result === undefined) {
 			result = { values: new Map(), missing: undefined };
@@ -420,8 +468,7 @@ class UrlEvaluator {
 						? getPropertyName(property, getScope(this.context, property))
 						: null;
 				if (key === null) {
-					result.values.clear();
-					result.missing = null;
+					result = { values: new Map(), missing: null };
 				} else {
 					const { kind, value } = property as TSESTree.Property;
 					result.values.set(key, kind === 'init' ? (value as TSESTree.Expression) : null);
@@ -432,64 +479,88 @@ class UrlEvaluator {
 		return result;
 	}
 
+	/** The expressions in a literal. A spread shares the objects of the original. */
+	private partsOf(literal: LiteralObject): TSESTree.Node[] {
+		let parts = this.parts.get(literal);
+		if (parts === undefined) {
+			this.parts.set(literal, []);
+			const entries = literal.type === 'ArrayExpression' ? literal.elements : literal.properties;
+			parts = unique(
+				entries.flatMap((entry): TSESTree.Node[] => {
+					if (entry === null) return [];
+					if (entry.type === 'Property') return [entry.value];
+					if (entry.type !== 'SpreadElement') return [entry];
+					return this.literalsOf(entry.argument).flatMap((other) =>
+						other ? this.partsOf(other) : []
+					);
+				})
+			);
+			this.parts.set(literal, parts);
+		}
+		return parts;
+	}
+
 	/** Marks the literals that a use of a variable may change. */
-	private findChange(identifier: TSESTree.Node): void {
-		let node = identifier;
+	private findChange(reference: Reference): void {
+		let node: TSESTree.Node = reference.identifier;
+		const variable = this.variableOf(reference.identifier as TSESTree.Identifier);
+		const binding = reference.isWrite() && variable ? bindingOf(variable) : null;
+		// A write to the item of `{#each}` changes the list.
+		if (binding?.each) this.markChanged(binding.init);
 		while (this.literalsOf(node as TSESTree.Expression).some(Boolean)) {
-			const parent = node.parent as TSESTree.Node | AST.SvelteEachBlock;
-			if (parent.type === 'SvelteEachBlock') {
-				if (parent.expression === node) this.findChangeByPattern(parent.context, node, true);
+			const parent = node.parent as TSESTree.Node | AST.SvelteEachBlock | AST.SvelteSpreadAttribute;
+			if (isOnlyRead(node, parent)) return;
+			if (parent.type === 'SvelteEachBlock' || parent.type === 'VariableDeclarator') {
+				const pattern = parent.type === 'SvelteEachBlock' ? parent.context : parent.id;
+				// The uses of the new variables are checked on their own.
+				const isFollowed = [...(pattern ? iterateIdentifiers(pattern) : [])].every((name) => {
+					const declared = findVariable(this.context, name);
+					return declared !== null && valueOf(declared) !== null;
+				});
+				if (!isFollowed) this.markChanged(node);
 				return;
 			}
-			if (parent.type === 'VariableDeclarator') {
-				this.findChangeByPattern(parent.id, node, false);
-				return;
-			}
-			const givesValue =
+			if (parent.type === 'SpreadElement' || parent.type === 'SvelteSpreadAttribute') {
+				// It copies the object, but not the objects in it.
+				if (
+					parent.parent?.type !== 'ArrayExpression' &&
+					parent.parent?.type !== 'ObjectExpression'
+				) {
+					this.markPartsChanged(node);
+					return;
+				}
+				node = parent.parent;
+			} else if (parent.type === 'Property') {
+				node = parent.parent;
+			} else if (
 				// `$state(node)`, `node as T` and so on.
 				this.unwrap(parent) !== parent ||
-				['ArrayExpression', 'ConditionalExpression', 'LogicalExpression', 'Property'].includes(
-					parent.type
-				) ||
-				(parent.type === 'MemberExpression' && parent.object === node && !this.isWritten(parent));
-			if (isOnlyRead(node, parent)) return;
-			if (!givesValue) {
+				parent.type === 'ArrayExpression' ||
+				parent.type === 'ConditionalExpression' ||
+				parent.type === 'LogicalExpression' ||
+				(parent.type === 'MemberExpression' && parent.object === node && !this.isWritten(parent))
+			) {
+				node = parent;
+			} else {
 				this.markChanged(node);
 				return;
 			}
-			node = parent.type === 'Property' ? parent.parent : parent;
-		}
-	}
-
-	/** The uses of a new variable are checked on their own, if the rule can follow it. */
-	private findChangeByPattern(
-		pattern: TSESTree.DestructuringPattern | null,
-		node: TSESTree.Node,
-		each: boolean
-	): void {
-		for (const name of pattern ? iterateIdentifiers(pattern) : []) {
-			const variable = findVariable(this.context, name);
-			if (variable !== null && bindingOf(variable) !== null) continue;
-			// `const { a = b } = node` only gives the parts. A write to an item changes the list.
-			const isPart = name !== pattern && !(each && variable && !isNeverReassigned(variable));
-			this.markChanged(node, isPart);
 		}
 	}
 
 	/** Marks the literals in the value, and the literals in them. */
-	private markChanged(node: TSESTree.Node, onlyParts = false): void {
+	private markChanged(node: TSESTree.Node): void {
 		for (const literal of this.literalsOf(node as TSESTree.Expression)) {
-			if (!literal) continue;
-			if (!onlyParts) this.changed.add(literal);
-			if (this.withChangedParts.has(literal)) continue;
+			if (literal) this.changed.add(literal);
+		}
+		this.markPartsChanged(node);
+	}
+
+	private markPartsChanged(node: TSESTree.Node): void {
+		for (const literal of this.literalsOf(node as TSESTree.Expression)) {
+			if (!literal || this.withChangedParts.has(literal)) continue;
 			this.withChangedParts.add(literal);
-			for (const part of literal.type === 'ArrayExpression'
-				? literal.elements
-				: literal.properties) {
-				if (part && part.type !== 'SpreadElement') {
-					this.markChanged(part.type === 'Property' ? part.value : part);
-				}
-			}
+			for (const part of this.partsOf(literal)) this.markChanged(part);
 		}
 	}
 
@@ -503,7 +574,13 @@ class UrlEvaluator {
 			case 'ForOfStatement':
 				return parent.left === node;
 			case 'CallExpression':
-				return parent.callee === node;
+				return (
+					parent.callee === node &&
+					!(
+						READING_METHODS.has(this.keyOf(member) ?? '') &&
+						this.literalsOf(member.object).every((literal) => literal?.type === 'ArrayExpression')
+					)
+				);
 			case 'UnaryExpression':
 				return parent.operator === 'delete';
 			case 'Property':
@@ -517,10 +594,56 @@ class UrlEvaluator {
 		}
 	}
 
-	/** With type information, a value of the type `ResolvedPathname` from `$app/types` is resolved. */
-	private evaluateType(node: TSESTree.Node): Url[] {
-		if (this.tsTools === null) return [UNKNOWN];
+	/** Uses the type information for what the code does not show. */
+	private applyType(node: TSESTree.Node, urls: Url[]): Url[] {
+		const tsNode = this.tsTools?.service.esTreeNodeToTSNodeMap.get(node as never);
+		if (!this.tsTools || !tsNode) return unique(urls);
 		const { service, ts } = this.tsTools;
+		const checker = service.program.getTypeChecker();
+		const type = checker.getTypeAtLocation(tsNode);
+
+		// The author can say it, as in `'/handled-in-hook' as ResolvedPathname`.
+		let writtenType =
+			node.type === 'TSAsExpression' || node.type === 'TSTypeAssertion' ? type : null;
+		if (node.type === 'MemberExpression') {
+			const declaration = checker.getSymbolAtLocation(tsNode)?.valueDeclaration;
+			if (declaration && 'type' in declaration && declaration.type) {
+				writtenType = checker.getTypeAtLocation(declaration);
+			}
+		} else if (node.type === 'Identifier') {
+			const variable = this.variableOf(node);
+			const name = variable && (valueOf(variable)!.name as TSESTree.Node);
+			// A type of a constant is narrowed where it is used.
+			if (name && (name.parent!.type === 'Property' || 'typeAnnotation' in name)) {
+				const declared = service.esTreeNodeToTSNodeMap.get(name as never);
+				if (declared) writtenType = checker.getTypeAtLocation(declared);
+			}
+		}
+		const isWritten = writtenType !== null && this.isResolvedPathname(writtenType);
+		const isResolved = isWritten || (urls.includes(UNKNOWN) && this.isResolvedPathname(type));
+
+		const { strict, strictNullChecks = strict } = service.program.getCompilerOptions();
+		const members = type.isUnion() ? type.types : [type];
+		const anything = ts.TypeFlags.Any | ts.TypeFlags.Unknown;
+		const nullish = ts.TypeFlags.Null | ts.TypeFlags.Undefined | anything;
+		const isNullable = !strictNullChecks || members.some(({ flags }) => flags & nullish);
+		const isBoolean =
+			!strictNullChecks ||
+			members.some(({ flags }) => flags & (ts.TypeFlags.BooleanLike | anything));
+		const typed = unique(
+			urls.flatMap((url): Url[] => {
+				if (url === null) return isNullable ? [null] : [];
+				if (url === false) return isBoolean ? [false] : isNullable ? [null] : [];
+				if (!isResolved || url.startsWith(OPEN) || !(isWritten || url === UNKNOWN)) return [url];
+				return isNullable && strictNullChecks ? [RESOLVED, null] : [RESOLVED];
+			})
+		);
+		return typed.length === 0 ? urls : typed;
+	}
+
+	/** Whether the type is `ResolvedPathname` from `$app/types`, without null and undefined. */
+	private isResolvedPathname(nullable: TS.Type): boolean {
+		const { service, ts } = this.tsTools!;
 		const checker = service.program.getTypeChecker();
 		if (this.resolvedPathname === undefined) {
 			const types = checker.getAmbientModules().find(({ name }) => name === '"$app/types"');
@@ -531,18 +654,33 @@ class UrlEvaluator {
 			this.resolvedPathname =
 				type && !checker.isTypeAssignableTo(checker.getStringType(), type) ? type : null;
 		}
-		const tsNode = service.esTreeNodeToTSNodeMap.get(node as never);
-		if (this.resolvedPathname === null || tsNode === undefined) return [UNKNOWN];
-		const nullable = checker.getTypeAtLocation(tsNode);
 		const type = checker.getNonNullableType(nullable);
 		// `Pathname` is assignable to `ResolvedPathname`, but not the other way around.
-		const isResolved =
+		return (
+			this.resolvedPathname !== null &&
 			(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Never)) === 0 &&
 			checker.isTypeAssignableTo(type, this.resolvedPathname) &&
-			checker.isTypeAssignableTo(this.resolvedPathname, type);
-		if (!isResolved) return [UNKNOWN];
-		return type === nullable ? [RESOLVED] : [RESOLVED, null];
+			checker.isTypeAssignableTo(this.resolvedPathname, type)
+		);
 	}
+}
+
+/** The items of an array, with null for a spread. */
+function elementsOf(array: TSESTree.ArrayExpression): Source[] {
+	return array.elements.map((item) =>
+		item?.type === 'SpreadElement' ? null : (item ?? undefined)
+	);
+}
+
+/** The operands of `a + b + c`. */
+function addends(node: TSESTree.BinaryExpression): TSESTree.Node[] {
+	const result: TSESTree.Node[] = [];
+	let left: TSESTree.Node = node;
+	while (left.type === 'BinaryExpression' && left.operator === '+') {
+		result.unshift(left.right);
+		left = left.left;
+	}
+	return [left, ...result];
 }
 
 /** Whether the parent only reads the object. */
@@ -551,6 +689,7 @@ function isOnlyRead(node: TSESTree.Node, parent: TSESTree.Node | AST.SvelteNode)
 		case 'SvelteMustacheTag':
 			return parent.parent.type !== 'SvelteAttribute' || isOfHtmlElement(parent.parent);
 		case 'SvelteShorthandAttribute':
+		case 'SvelteSpreadAttribute':
 			return isOfHtmlElement(parent);
 		case 'SvelteDirective':
 			return parent.kind === 'Class';
@@ -561,6 +700,8 @@ function isOnlyRead(node: TSESTree.Node, parent: TSESTree.Node | AST.SvelteNode)
 			return parent.operator === '&&' && parent.left === node;
 		case 'MemberExpression':
 			return parent.property === node;
+		case 'SvelteEachBlock':
+			return parent.expression !== node;
 		case 'SvelteIfBlock':
 		case 'UnaryExpression':
 		case 'TemplateLiteral':
@@ -572,7 +713,9 @@ function isOnlyRead(node: TSESTree.Node, parent: TSESTree.Node | AST.SvelteNode)
 	}
 }
 
-function isOfHtmlElement(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): boolean {
+function isOfHtmlElement(
+	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute | AST.SvelteSpreadAttribute
+): boolean {
 	const element = attribute.parent.parent;
 	return element.type === 'SvelteElement' && element.kind === 'html';
 }
@@ -583,33 +726,36 @@ function valueOf(variable: Variable): Variable['defs'][number] | null {
 	return values.length === 1 ? values[0] : null;
 }
 
-/** Finds where the value of a variable is written, or null if it can have another value. */
+/** Finds where the value of a variable is written. */
 function bindingOf(variable: Variable): Binding | null {
-	const path: string[] = [];
+	const path: Binding['path'] = [];
+	let isConstant = isNeverReassigned(variable);
 	let pattern = valueOf(variable)?.name as TSESTree.Node | undefined;
 	while (pattern?.parent) {
 		const parent = pattern.parent as TSESTree.Node | AST.SvelteEachBlock;
 		if (parent.type === 'SvelteEachBlock') {
-			return parent.context === pattern && isNeverReassigned(variable)
-				? { init: parent.expression, each: true, path }
+			return parent.context === pattern
+				? { init: parent.expression, each: true, path, isConstant }
 				: null;
 		}
 		if (parent.type === 'VariableDeclarator') {
-			const isConstant = parent.parent.kind === 'const' || isNeverReassigned(variable);
-			return parent.init !== null && isConstant ? { init: parent.init, each: false, path } : null;
+			return parent.init && { init: parent.init, each: false, path, isConstant };
 		}
 		if (parent.type === 'ArrayPattern') {
 			path.unshift(String(parent.elements.indexOf(pattern as TSESTree.DestructuringPattern)));
-			pattern = parent;
-		} else if (parent.type === 'Property' && parent.parent.type === 'ObjectPattern') {
-			const key = getPropertyName(parent);
-			if (key === null) return null;
-			path.unshift(key);
-			pattern = parent.parent;
-		} else {
-			// A default value, a rest element or a parameter.
+		} else if (parent.type === 'Property') {
+			path.unshift(getPropertyName(parent));
+		} else if (parent.type === 'AssignmentPattern' || parent.type === 'RestElement') {
+			isConstant = false;
+			// The items or properties that are left.
+			if (parent.type === 'RestElement') {
+				pattern = parent.parent;
+				continue;
+			}
+		} else if (parent.type !== 'ObjectPattern') {
 			return null;
 		}
+		pattern = parent;
 	}
 	return null;
 }
@@ -723,31 +869,16 @@ export default createRule('no-navigation-without-resolve', {
 			) {
 				return;
 			}
-			const external = isExternal(attribute.parent);
+			// Whether the link has `rel="external"`, or null if that is not known.
+			const values = unique(evaluator.evaluateLast(attribute.parent, 'rel').map(hasExternalToken));
+			const external = values.length === 1 ? values[0] : null;
 			if (external === true || (external === null && !strict)) return;
-			const problem = findProblem(evaluator.evaluateAttribute(attribute), true);
+			const problem = findProblem(evaluator.evaluateLast(attribute.parent, 'href'), true);
 			report(
 				attribute,
 				problem && external === null ? 'unverified' : problem,
 				'linkWithoutResolve'
 			);
-		}
-
-		/** Whether the element has `rel="external"`, or null if that is not known. The last one wins. */
-		function isExternal(startTag: AST.SvelteStartTag): boolean | null {
-			let result: boolean | null = false;
-			for (const attribute of startTag.attributes) {
-				if (attribute.type === 'SvelteSpreadAttribute') {
-					result = null;
-				} else if (
-					(attribute.type === 'SvelteAttribute' || attribute.type === 'SvelteShorthandAttribute') &&
-					attribute.key.name === 'rel'
-				) {
-					const values = new Set(evaluator.evaluateAttribute(attribute).map(hasExternalToken));
-					result = values.size === 1 ? [...values][0] : null;
-				}
-			}
-			return result;
 		}
 
 		return {
