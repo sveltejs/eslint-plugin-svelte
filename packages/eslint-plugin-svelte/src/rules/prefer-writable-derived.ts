@@ -63,37 +63,24 @@ function isValidAssignment(statement: TSESTree.Statement): statement is ValidExp
 type AnyNode = TSESTree.Node | AST.SvelteNode;
 
 /** Methods that change the array, map or set. */
-const MUTATING_METHODS = new Set(
-	'add clear copyWithin delete fill pop push reverse set shift sort splice unshift'.split(' ')
-);
-
-/** Methods that give elements to the callback. */
-const CALLBACK_METHODS = new Set(
-	(
-		'every filter find findIndex findLast findLastIndex flatMap forEach map reduce reduceRight some ' +
-		'sort toSorted'
-	).split(' ')
-);
-
-/** Methods that return an element. */
-const ELEMENT_METHODS = new Set('at find findLast get pop shift'.split(' '));
+const MUTATING_METHODS =
+	/^(?:add|clear|copyWithin|delete|fill|pop|push|reverse|set\w*|shift|sort|splice|unshift)$/u;
 
 /** Methods that return a new array or an iterator with the same elements. */
-const COPY_METHODS = new Set(
-	(
-		'add concat copyWithin difference drop entries fill filter flat intersection keys next reverse ' +
-		'set slice sort splice symmetricDifference take toArray toReversed toSorted toSpliced union ' +
-		'values with'
-	).split(' ')
-);
+const COPY_METHODS =
+	/^(?:concat|difference|drop|entries|filter|flat|intersection|keys|reverse|slice|sort|splice|symmetricDifference|take|toArray|toReversed|toSorted|toSpliced|union|values|with)$/u;
 
-/** Methods whose result has what the callback returns. */
-const MAP_METHODS = new Set('flatMap map reduce reduceRight'.split(' '));
+/** Methods that give elements to the callback. */
+const CALLBACK_METHODS =
+	/^(?:every|filter|find(?:Last)?(?:Index)?|flatMap|forEach|map|reduce(?:Right)?|some|sort|toSorted)$/u;
 
-/** Methods that only read their arguments. */
-const SEARCH_METHODS = new Set(
-	'endsWith get has includes indexOf lastIndexOf localeCompare startsWith'.split(' ')
-);
+/** Methods that return a primitive. */
+const PRIMITIVE_METHODS =
+	/^(?:endsWith|every|find(?:Last)?Index|get(?:Date|Day|FullYear|Hours|Minutes|Month|Seconds|Time)|has|includes|indexOf|join|lastIndexOf|localeCompare|replace(?:All)?|some|startsWith|substring|to(?:Fixed|\w*String|\w+Case)|trim(?:End|Start)?)$/u;
+
+/** Parents that only read the value. */
+const READING_PARENTS =
+	/^(?:BinaryExpression|DoWhileStatement|ExpressionStatement|ForStatement|IfStatement|Switch(?:Case|Statement)|TemplateLiteral|TSType(?:Predicate|Query)|TSQualifiedName|WhileStatement|Svelte(?:DebugTag|DirectiveKey|Element|IfBlock|KeyBlock|MemberExpressionName|SpecialDirective|StyleDirective))$/u;
 
 function isCallOf(node: TSESTree.Node | null | undefined, name: string): boolean {
 	return (
@@ -181,26 +168,6 @@ function hasOnlyPrimitives(context: RuleContext, variable: Variable): boolean {
 	});
 }
 
-/** Checks whether the function is given to the DOM, which doesn't give the returned value to others. */
-function isNativeHandler(fn: AnyNode): boolean {
-	let node = fn.parent as AnyNode;
-	while (/^Svelte(?:FunctionBindingsExpression|MustacheTag)$/u.test(node.type)) {
-		node = node.parent as AnyNode;
-	}
-	return (
-		(node.type === 'SvelteAttribute' ||
-			(node.type === 'SvelteDirective' && /^(?:Binding|EventHandler)$/u.test(node.kind))) &&
-		isNativeElement(node.parent.parent)
-	);
-}
-
-/** Removes type wrappers, e.g. `a as T`. */
-function unwrapTS(node: TSESTree.Node | null | undefined): TSESTree.Node | null | undefined {
-	return node?.type.startsWith('TS') && 'expression' in node
-		? unwrapTS(node.expression as TSESTree.Node)
-		: node;
-}
-
 /** Returns the targets in the pattern, e.g. `a` and `b.c` in `{ a, x: [b.c] }`. */
 function getTargets(node: TSESTree.Node | null): TSESTree.Node[] {
 	if (!node) return [];
@@ -215,48 +182,50 @@ function getTargets(node: TSESTree.Node | null): TSESTree.Node[] {
 			return getTargets(node.left);
 		case 'RestElement':
 			return getTargets(node.argument);
+		case 'TSAsExpression':
+		case 'TSNonNullExpression':
+			return getTargets(node.expression);
 		default:
 			return [node];
 	}
 }
 
 /**
- * Checks whether the object of the variable may be changed. `$state` is deeply reactive but `$derived` is
- * not, so the rewrite would break e.g. `v.a = 1`, `v.push(1)` or `bind:value={v.a}`.
+ * Checks whether the code only reads the object of the variable. `$state` is deeply reactive but `$derived`
+ * is not, so the rewrite would break e.g. `v.a = 1`, `v.push(1)` or `bind:value={v.a}`.
  *
- * It follows the values that share the object. If other code gets a whole variable, e.g. `save(v)` or
- * `<Child {v} />`, it may change the object. A property, e.g. `save(v.id)`, is assumed to be only read.
+ * It follows the values that share the object, and returns `false` for any use that it doesn't know.
+ * `isCopy` means that the value is a new object that has parts of the original one, e.g. `[...v]`.
  */
-function isObjectChanged(context: RuleContext, root: Variable): boolean {
+function isOnlyRead(context: RuleContext, root: Variable): boolean {
 	const seen = new Set<Variable>();
 	const seenCopies = new Set<Variable>();
 
-	/** `isCopy` means that the value is a new object that has parts of the original one, e.g. `[...v]`. */
-	function isVariableChanged(variable: Variable, isCopy: boolean): boolean {
-		if (seen.has(variable) || (isCopy && seenCopies.has(variable))) return false;
+	function isVariableRead(variable: Variable, isCopy: boolean): boolean {
+		if (seen.has(variable) || (isCopy && seenCopies.has(variable))) return true;
 		(isCopy ? seenCopies : seen).add(variable);
 		const [def] = variable.defs;
 		return (
 			// Others can get exported variables and props.
-			def?.parent?.parent?.type === 'ExportNamedDeclaration' ||
-			(def?.type === 'Variable' && isCallOf(def.node.init, '$props')) ||
-			variable.references.some(
-				(reference) =>
-					!reference.init && isChanged(reference.identifier as TSESTree.Identifier, isCopy)
-			)
+			def?.parent?.parent?.type !== 'ExportNamedDeclaration' &&
+			!(def?.type === 'Variable' && isCallOf(def.node.init, '$props')) &&
+			variable.references.every((reference) => {
+				const node = reference.identifier as TSESTree.Identifier;
+				const isAssigned = node.parent.type === 'AssignmentExpression';
+				return reference.init || (reference.isWriteOnly() && !isAssigned) || isRead(node, isCopy);
+			})
 		);
 	}
 
-	function isTargetChanged(pattern: TSESTree.Node | null, isCopy: boolean): boolean {
-		return getTargets(pattern).some((target) => {
+	function isTargetRead(pattern: TSESTree.Node | null, isCopy: boolean): boolean {
+		return getTargets(pattern).every((target) => {
 			// e.g. `a[0] = v`
-			if (target.type === 'MemberExpression') return isContainerChanged(target.object) ?? true;
-			if (target.type !== 'Identifier') return true;
-			const variable = findVariable(context, target);
+			if (target.type === 'MemberExpression') return isContainerRead(target.object);
+			const variable = target.type === 'Identifier' ? findVariable(context, target) : null;
 			// The name is different for a store, e.g. `$a = v`.
 			return (
-				variable?.name !== target.name ||
-				isVariableChanged(
+				variable?.name === (target as TSESTree.Identifier).name &&
+				isVariableRead(
 					variable,
 					target.parent?.type === 'RestElement' || (isCopy && target === pattern)
 				)
@@ -264,288 +233,283 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		});
 	}
 
-	/** Checks a new local object or array that gets the value. Returns `null` when others may have it. */
-	function isContainerChanged(node: TSESTree.Node, isMethod = false): boolean | null {
+	/** Checks a local array, map, set or object that gets the value. */
+	function isContainerRead(node: TSESTree.Node, isMethod = false): boolean {
 		const variable = node.type === 'Identifier' ? findVariable(context, node) : null;
-		if (!variable) return null;
+		if (!variable) return false;
 		// It is already followed, e.g. `const a = v.slice()`.
-		if (seenCopies.has(variable)) return false;
+		if (seenCopies.has(variable)) return true;
 		const [def] = variable.defs;
-		if (def?.type !== 'Variable' || def.node.id.type !== 'Identifier') return null;
-		let init = unwrapTS(def.node.init);
-		if (init?.type === 'CallExpression' && isCallOf(init, '$state')) {
-			init = unwrapTS(init.arguments[0]);
-		}
-		const isNew =
-			init?.type === 'ArrayExpression' ||
-			// Your own methods may change the value.
-			(init?.type === 'ObjectExpression' && !isMethod) ||
-			(init?.type === 'NewExpression' &&
-				/^(?:Array|(?:Svelte|Weak)?(?:Map|Set))$/u.test(context.sourceCode.getText(init.callee)));
-		return isNew ? isVariableChanged(variable, true) : null;
-	}
-
-	function isMethodChanging(
-		call: TSESTree.CallExpression,
-		member: TSESTree.MemberExpression,
-		isCopy: boolean
-	): boolean {
-		const name = getPropertyName(member);
-		if (name == null || (MUTATING_METHODS.has(name) && !isCopy)) return true;
-		const [callback] = call.arguments;
-		if (CALLBACK_METHODS.has(name) && callback) {
-			if (!('params' in callback)) {
-				// e.g. `v.filter(Boolean)`
-				if (getGlobalName(context, callback) == null) return true;
-			} else {
-				const [initial] = name.startsWith('reduce') ? call.arguments.slice(1) : [];
-				const seed = initial ? context.sourceCode.getText(initial) : '';
-				const isChangedByCallback = callback.params.some((param, i) => {
-					if (i > 0 || !seed) return isTargetChanged(param, false);
-					// The result of `reduce()`. It is a number, or a new object that may get elements.
-					return (
-						!/^(?:[\d"'\-`]|false|true)/u.test(seed) &&
-						isTargetChanged(param, /^(?:[[{]|new )/u.test(seed))
-					);
-				});
-				if (isChangedByCallback) return true;
-			}
-		}
 		return (
-			// `reduce()` without an initial value may return an element.
-			((ELEMENT_METHODS.has(name) || (name.startsWith('reduce') && call.arguments.length === 1)) &&
-				isChanged(call, false)) ||
-			(COPY_METHODS.has(name) && isChanged(call, true))
+			def?.type === 'Variable' &&
+			isNewContainer(def.node.init) &&
+			// Your own methods may change the value.
+			!(
+				isMethod && /^(?:\$state(?:<.*?>)?\()?\{/u.test(context.sourceCode.getText(def.node.init!))
+			) &&
+			isVariableRead(variable, true)
 		);
 	}
 
-	/** Checks the variable that gets `value` by `bind:value` of `<select>` or `bind:group`. */
-	function isBindingChanged(element: AST.SvelteNode, isWhole: boolean): boolean {
-		if (!isNativeElement(element)) return false;
-		let owner: AnyNode | null = element;
-		if (element.name.name === 'option') {
-			while (
-				owner &&
-				!(owner.type === 'SvelteElement' && owner.kind === 'html' && owner.name.name === 'select')
+	function isNewContainer(node: TSESTree.Node | null): boolean {
+		return /^(?:\$state(?:<.*?>)?\()?(?:[[{]|new (?:FormData|Headers|(?:Svelte)?(?:Map|Set|URLSearchParams))\b)/u.test(
+			node ? context.sourceCode.getText(node) : ''
+		);
+	}
+
+	/** Checks `v.method()`. */
+	function isMethodRead(
+		call: TSESTree.CallExpression,
+		name: string | null,
+		isCopy: boolean
+	): boolean {
+		if (name == null || (!isCopy && MUTATING_METHODS.test(name))) return false;
+		const [callback, seed] = call.arguments;
+		const isReduce = name.startsWith('reduce');
+		if (CALLBACK_METHODS.test(name) && callback) {
+			if (!('params' in callback)) {
+				// e.g. `v.filter(Boolean)`
+				if (getGlobalName(context, callback) == null) return false;
+			} else if (
+				!callback.params.every((param, i) => {
+					if (isReduce && i === 0 && seed) {
+						return (
+							(seed.type === 'Literal' && seed.value != null) ||
+							isTargetRead(param, isNewContainer(seed))
+						);
+					}
+					// The second one is an index, except for these methods.
+					return (
+						(i === 1 && !/^(?:forEach|reduce|sort|toSorted)/u.test(name)) ||
+						// The last one is the array itself.
+						isTargetRead(param, isCopy && i === (isReduce ? 3 : 2))
+					);
+				})
 			) {
-				owner = owner.parent as AnyNode | null;
+				return false;
 			}
+			// The result has only what the callback returns.
+			if (/^(?:flatMap|map)$/u.test(name) || (isReduce && seed)) return true;
 		}
-		if (owner?.type !== 'SvelteElement') return false;
-		const binding = findBindDirective(owner.startTag, owner === element ? 'group' : 'value');
-		const target = unwrapTS(binding?.expression as TSESTree.Node | null | undefined);
-		// The rule doesn't follow e.g. `bind:value={form.user}`.
-		return target?.type === 'Identifier'
-			? isTargetChanged(target, false)
-			: Boolean(target) && isWhole;
+		return PRIMITIVE_METHODS.test(name) || isRead(call, COPY_METHODS.test(name));
 	}
 
 	/** Checks `fn(v)` and `new Fn(v)`. */
-	function isArgumentChanged(
+	function isArgumentRead(
 		call: TSESTree.CallExpression | TSESTree.NewExpression,
-		argument: TSESTree.Node,
 		isCopy: boolean,
 		isWhole: boolean
 	): boolean {
 		const name = getGlobalName(context, call.callee);
 		if (name == null) {
 			const method =
-				call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : undefined;
+				(call.callee.type === 'MemberExpression' && getPropertyName(call.callee)) || '';
 			// e.g. `a.concat(v)`
-			if (/^(?:concat|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
+			if (/^(?:concat|toSpliced|with)$/u.test(method)) return isRead(call, true);
 			// e.g. `a.push(v)`
-			if (/^(?:add|fill|push|set|splice|unshift)$/u.test(method ?? '')) {
-				const { object } = call.callee as TSESTree.MemberExpression;
-				// The rule doesn't follow e.g. `form.items.push(v)`.
-				return (
-					(isContainerChanged(object, true) ?? (isWhole || object.type === 'MemberExpression')) ||
-					(method === 'fill' && isChanged(call, true))
-				);
+			if (/^(?:add|fill|push|set|splice|unshift)$/u.test(method)) {
+				return isContainerRead((call.callee as TSESTree.MemberExpression).object, true);
 			}
-			// `get(v, 'a')` of a library returns a part of `v`.
-			const isSearch =
-				SEARCH_METHODS.has(method ?? '') && (method !== 'get' || call.arguments.length === 1);
-			return isWhole && !isSearch;
+			return !isWhole || PRIMITIVE_METHODS.test(method);
 		}
-		const [target] = call.arguments;
-		// These give the object to others.
-		if (isWhole && /^(?:Object\.define|Promise\.|Reflect\.(?:define|set))/u.test(name)) return true;
-		// Unknown globals may change the object, but built-in ones don't.
-		if (
-			!/^(?:[$A-Z]|console\.|(?:local|session)Storage\.|encode|is|parse|structured)/u.test(name)
-		) {
-			return isWhole;
+		if (/^(?:\$derived|\$state|Promise\.resolve)$/u.test(name)) {
+			return isRead(call, isCopy, isWhole);
 		}
 		if (
-			/^(?:Object\.(?:assign|define\w+)|Reflect\.(?:define|delete|set)\w*)$/u.test(name) &&
-			target === argument &&
-			!isCopy
+			/^(?:Array\.(?:from|of)|(?:Map|Object)\.groupBy|Object\.(?:entries|fromEntries|values)|Promise\.all|(?:Svelte)?(?:Map|Set))$/u.test(
+				name
+			) ||
+			(name === 'Object.assign' && call.arguments[0].type === 'ObjectExpression')
 		) {
-			return true;
+			return (
+				call.arguments.every(
+					(fn) => !('params' in fn) || fn.params.slice(0, 1).every((p) => isTargetRead(p, false))
+				) && isRead(call, true)
+			);
 		}
-		// e.g. `Object.assign(a, v)`
-		const isStored = name === 'Object.assign' && target.type !== 'ObjectExpression';
-		if (isStored && (isContainerChanged(target) ?? true)) return true;
-		// The result shares nothing with the object.
-		if (
-			/^(?:\$state\.snapshot|Object\.keys|structuredClone)$/u.test(name) ||
-			isPrimitive(context, call)
-		) {
-			return false;
-		}
-		if (name === 'Reflect.get') return isChanged(call, false);
-		// e.g. `Object.values(v)` has parts of `v`.
-		return isChanged(call, isCopy || !/^(?:\$derived|\$state)/u.test(name));
+		return (
+			isPrimitive(context, call) ||
+			/^(?:\$state\.snapshot|\$inspect|Object\.keys|structuredClone|Date|URL(?:SearchParams)?|encodeURI(?:Component)?|(?:console|localStorage|sessionStorage)\.\w+)$/u.test(
+				name
+			) ||
+			(!isWhole && !/^(?:Object|Reflect)\./u.test(name))
+		);
 	}
 
 	/** Checks a value that is returned by a function. */
-	function isReturnChanged(node: AnyNode, isCopy: boolean, isWhole: boolean): boolean {
+	function isReturnRead(node: AnyNode, isCopy: boolean, isWhole: boolean): boolean {
 		let fn = node;
-		while (!fn.type.includes('Function')) {
-			if (!fn.parent) return false;
-			fn = fn.parent;
-		}
-		if (isNativeHandler(fn)) return false;
+		while (!fn.type.includes('Function')) fn = fn.parent as AnyNode;
 		const call = fn.parent as AnyNode;
-		if (call.type !== 'CallExpression' || call.arguments[0] !== fn) return isWhole;
-		if (getGlobalName(context, call.callee) === '$derived.by') return isChanged(call, isCopy);
-		const method = (call.callee.type === 'MemberExpression' && getPropertyName(call.callee)) || '';
-		// `reduce()` returns the result itself.
-		if (MAP_METHODS.has(method)) return isChanged(call, isCopy || !method.startsWith('reduce'));
-		return isWhole && !CALLBACK_METHODS.has(method);
+		// e.g. `<input bind:value={() => v, set} />`
+		if (call.type === 'SvelteFunctionBindingsExpression') {
+			return isNativeElement((call.parent as AST.SvelteDirective).parent.parent);
+		}
+		if (call.type === 'CallExpression') {
+			if (getGlobalName(context, call.callee) === '$derived.by') return isRead(call, isCopy);
+			const method =
+				(call.callee.type === 'MemberExpression' && getPropertyName(call.callee)) || '';
+			if (method.startsWith('reduce')) return isRead(call, isCopy);
+			if (/^(?:flatMap|from|map)$/u.test(method)) return isRead(call, true);
+			if (CALLBACK_METHODS.test(method)) return true;
+		}
+		return !isWhole;
+	}
+
+	/** Checks the variable that gets the value of `<option>` or `bind:group`. */
+	function isBindingRead(element: AST.SvelteNode): boolean {
+		const isOption = element.type === 'SvelteElement' && getName(element) === 'option';
+		let owner: AnyNode | null = element;
+		if (isOption) {
+			while (owner && !(owner.type === 'SvelteElement' && getName(owner) === 'select')) {
+				owner = owner.parent as AnyNode | null;
+			}
+		}
+		if (owner?.type !== 'SvelteElement') return true;
+		const binding = findBindDirective(owner.startTag, isOption ? 'value' : 'group');
+		return !binding || isTargetRead(binding.expression as TSESTree.Node | null, false);
 	}
 
 	/** `isWhole` means that the value is a whole variable, and not only a property, e.g. `v.a ?? ''`. */
-	function isChanged(
+	function isRead(
 		node: TSESTree.Node,
 		isCopy: boolean,
 		isWhole = node.type !== 'MemberExpression'
 	): boolean {
 		const parent = node.parent as AnyNode;
-		// e.g. `v.a` in `v.a = 1`. A property of a copy is not a part of the original object.
-		const isPart = !isWhole && !isCopy;
+		if (READING_PARENTS.test(parent.type)) return true;
 		switch (parent.type) {
 			case 'TSAsExpression':
 			case 'TSNonNullExpression':
 			case 'TSSatisfiesExpression':
-			case 'TSTypeAssertion':
 			case 'AwaitExpression':
 			case 'ChainExpression':
-				return isChanged(parent, isCopy, isWhole);
-			case 'SequenceExpression':
-				return parent.expressions.at(-1) === node && isChanged(parent, isCopy, isWhole);
+				return isRead(parent, isCopy, isWhole);
 			case 'ConditionalExpression':
-				return parent.test !== node && isChanged(parent, isCopy, isWhole);
+				return parent.test === node || isRead(parent, isCopy, isWhole);
 			case 'LogicalExpression':
 				return (
-					(parent.operator !== '&&' || parent.right === node) && isChanged(parent, isCopy, isWhole)
+					(parent.operator === '&&' && parent.left === node) || isRead(parent, isCopy, isWhole)
 				);
+			case 'UnaryExpression':
+				return parent.operator !== 'delete';
+			case 'UpdateExpression':
+				return isWhole;
 			case 'ArrayExpression':
-				return isChanged(parent, true);
+				return isRead(parent, true);
 			case 'SpreadElement':
 				return parent.parent.type === 'CallExpression' || parent.parent.type === 'NewExpression'
-					? isArgumentChanged(parent.parent, parent, true, isWhole)
-					: isChanged(parent.parent, true);
-			case 'PropertyDefinition':
-				return parent.value === node && isWhole;
+					? isArgumentRead(parent.parent, true, isWhole)
+					: isRead(parent.parent, true);
 			case 'Property':
-				if (parent.parent.type === 'ObjectPattern') return parent.value === node && isPart;
-				return parent.value === node && isChanged(parent.parent, true);
-
+				if (parent.value !== node) return true;
+				return parent.parent.type === 'ObjectExpression' && isRead(parent.parent, true);
 			case 'MemberExpression': {
-				if (parent.object !== node) return false;
+				if (parent.object !== node) return true;
 				const user = parent.parent as AnyNode;
 				if (user.type === 'CallExpression' && user.callee === parent) {
-					return isMethodChanging(user, parent, isCopy);
+					return isMethodRead(user, getPropertyName(parent), isCopy);
 				}
+				const isWritten =
+					(user.type === 'AssignmentExpression' && user.left === parent) ||
+					user.type === 'UpdateExpression' ||
+					(user.type === 'SvelteDirective' &&
+						user.kind === 'Binding' &&
+						isNativeElement(user.parent.parent)) ||
+					(user.type === 'UnaryExpression' && user.operator === 'delete');
+				// A property of a copy is not a part of the original object.
+				if (isWritten) return isCopy;
 				// The number of items, but not e.g. `v.length.unit`
 				if (
 					getPropertyName(parent) === 'length' &&
-					user.type !== 'MemberExpression' &&
-					!isWriteTarget(parent)
+					(isWhole || isCopy) &&
+					user.type !== 'MemberExpression'
 				) {
-					return false;
+					return true;
 				}
-				// Writing a property of a copy is fine, but its value is a part of the original object.
-				return !(isCopy && isWriteTarget(parent)) && isChanged(parent, false);
+				return isRead(parent, false);
 			}
 			case 'CallExpression':
 			case 'NewExpression':
-				return parent.callee !== node && isArgumentChanged(parent, node, isCopy, isWhole);
-			case 'YieldExpression':
-				return isWhole;
+				return parent.callee !== node && isArgumentRead(parent, isCopy, isWhole);
 			case 'ArrowFunctionExpression':
 			case 'ReturnStatement':
-				return isReturnChanged(parent, isCopy, isWhole);
-
-			// Writes and aliases
-			case 'ExportSpecifier':
-				return parent.exportKind !== 'type' && parent.parent.exportKind !== 'type';
-			case 'UpdateExpression':
-			case 'ArrayPattern':
-			case 'RestElement':
-				return isPart;
-			case 'UnaryExpression':
-				return parent.operator === 'delete';
-			case 'AssignmentExpression':
-				if (isPart && parent.left === node) return true;
-				if (isPrimitive(context, parent)) return false;
-				if (parent.left !== node && isTargetChanged(parent.left, isCopy)) return true;
-				// e.g. `a = v = {}`. A handler such as `() => (v = {})` doesn't give the value to others.
+				return isReturnRead(parent, isCopy, isWhole);
+			case 'AssignmentExpression': {
+				if (parent.left === node && !isWhole) return false;
+				if (isPrimitive(context, parent)) return true;
+				if (parent.right === node && !isTargetRead(parent.left, isCopy)) return false;
+				let user = parent.parent as AnyNode;
+				while (/^(?:Conditional|Logical)Expression$/u.test(user.type)) {
+					user = user.parent as AnyNode;
+				}
+				// A handler such as `() => (v = {})` doesn't give the value to others.
 				return (
-					(parent.operator !== '=' || parent.parent.type !== 'ArrowFunctionExpression') &&
-					isChanged(parent, isCopy, isWhole)
+					(parent.operator === '=' && user.type === 'ArrowFunctionExpression') ||
+					isRead(parent, isCopy, isWhole)
 				);
+			}
 			case 'AssignmentPattern':
-				if (parent.right !== node) return isPart;
-				// `constructor(private a = v)` also makes a property.
-				return parent.parent.type === 'TSParameterProperty' || isTargetChanged(parent.left, isCopy);
+				return (
+					parent.right === node &&
+					parent.parent.type !== 'TSParameterProperty' &&
+					isTargetRead(parent.left, isCopy)
+				);
 			case 'VariableDeclarator':
-				return isTargetChanged(parent.id, isCopy);
+				return isTargetRead(parent.id, isCopy);
 			case 'ForInStatement':
-				return parent.left === node && isPart;
+				return parent.right === node;
 			case 'ForOfStatement':
-				if (parent.left === node) return isPart;
-				return isTargetChanged(
-					parent.left.type === 'VariableDeclaration' ? parent.left.declarations[0].id : parent.left,
-					false
+				return (
+					parent.right === node &&
+					isTargetRead(
+						parent.left.type === 'VariableDeclaration'
+							? parent.left.declarations[0].id
+							: parent.left,
+						false
+					)
 				);
 
 			// The template
-			case 'SvelteEachBlock':
-				return parent.expression === node && isTargetChanged(parent.context, false);
+			case 'SvelteEachBlock': {
+				if (parent.expression !== node) return true;
+				// The key of `Object.entries(v)` is a string.
+				const isEntries =
+					node.type === 'CallExpression' &&
+					parent.context?.type === 'ArrayPattern' &&
+					getGlobalName(context, node.callee) === 'Object.entries';
+				return isTargetRead(
+					isEntries ? (parent.context as TSESTree.ArrayPattern).elements[1] : parent.context,
+					false
+				);
+			}
 			case 'SvelteAwaitBlock':
-				return isTargetChanged(parent.then?.value ?? null, isCopy);
+				return isTargetRead(parent.then?.value ?? null, isCopy);
 			case 'SvelteDirective':
-				if (parent.kind === 'Binding') return isPart || !isNativeElement(parent.parent.parent);
-				return isWhole && /^(?:Action|Animation|Transition)$/u.test(parent.kind);
+				if (parent.kind === 'Binding') {
+					return isWhole && isNativeElement(parent.parent.parent);
+				}
+				return !isWhole || !/^(?:Action|Animation|Transition)$/u.test(parent.kind);
 			case 'SvelteShorthandAttribute':
 			case 'SvelteSpreadAttribute':
-				return (
-					(isWhole && !isNativeElement(parent.parent.parent)) ||
-					((parent.type === 'SvelteSpreadAttribute' || parent.key.name === 'value') &&
-						isBindingChanged(parent.parent.parent, isWhole))
-				);
+				return isNativeElement(parent.parent.parent)
+					? isBindingRead(parent.parent.parent)
+					: !isWhole;
 			case 'SvelteMustacheTag': {
-				const attribute = parent.parent;
-				if (attribute.type === 'SvelteElement') {
-					// The value of `<option>{v}</option>` is `v`.
-					return (
-						attribute.children.length === 1 &&
-						isNativeElement(attribute) &&
-						attribute.name.name === 'option' &&
-						!findAttribute(attribute, 'value') &&
-						!findShorthandAttribute(attribute, 'value') &&
-						isBindingChanged(attribute, isWhole)
-					);
+				const owner = parent.parent;
+				if (owner.type === 'SvelteAttribute') {
+					// e.g. `label="User: {v}"` is a string, and `--color={v}` sets a CSS property.
+					if (owner.value.length > 1 || owner.key.name.startsWith('--')) return true;
+					if (!isNativeElement(owner.parent.parent)) return !isWhole;
+					return owner.key.name !== 'value' || isBindingRead(owner.parent.parent);
 				}
-				// e.g. `label="User: {v}"` is a string.
-				if (attribute.type !== 'SvelteAttribute' || attribute.value.length > 1) return false;
-				const element = attribute.parent.parent;
+				// The value of `<option>{v}</option>` is `v`.
 				return (
-					// e.g. `--color={v}` sets a CSS property.
-					(isWhole && !attribute.key.name.startsWith('--') && !isNativeElement(element)) ||
-					(attribute.key.name === 'value' && isBindingChanged(element, isWhole))
+					owner.type !== 'SvelteElement' ||
+					getName(owner) !== 'option' ||
+					owner.children.length > 1 ||
+					Boolean(findAttribute(owner, 'value') ?? findShorthandAttribute(owner, 'value')) ||
+					isBindingRead(owner)
 				);
 			}
 			default:
@@ -553,18 +517,11 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		}
 	}
 
-	return isVariableChanged(root, false);
+	return isVariableRead(root, false);
 }
 
-/** Checks whether the expression is written, e.g. `v.a` in `v.a = 1`, `[v.a] = x` or `bind:value={v.a}`. */
-function isWriteTarget(node: TSESTree.Node): boolean {
-	const parent = node.parent as AnyNode;
-	return (
-		('left' in parent && parent.left === node && !/^(?:Binary|Logical)/u.test(parent.type)) ||
-		/^(?:ArrayPattern|RestElement|UpdateExpression)$/u.test(parent.type) ||
-		(parent.type === 'UnaryExpression' && parent.operator === 'delete') ||
-		(parent.type === 'SvelteDirective' && parent.kind === 'Binding')
-	);
+function getName(element: AST.SvelteElement): string | null {
+	return element.name.type === 'SvelteName' ? element.name.name : null;
 }
 
 export default createRule('prefer-writable-derived', {
@@ -624,7 +581,7 @@ export default createRule('prefer-writable-derived', {
 					def.node.id.type !== 'Identifier' ||
 					!def.node.init ||
 					!isCallOf(def.node.init, '$state') ||
-					(!hasOnlyPrimitives(context, variable!) && isObjectChanged(context, variable!))
+					(!hasOnlyPrimitives(context, variable!) && !isOnlyRead(context, variable!))
 				) {
 					return;
 				}

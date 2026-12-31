@@ -69,6 +69,7 @@ If the rule can tell that a variable only gets primitives, such as `count * 2`, 
 
 ### Limitations
 
+- The rule only reports a variable when it knows that every use only reads the object. So it does not report some rare read-only code.
 - The rule can't know what other code does with an object. So it does not report `value` for `save(value)`, even if `save` only reads it.
 - The rule assumes that other code only reads a property, for example `save(value.user)` or `<Child user={value.user} />`. If that code changes the property, ignore the report.
 - The rule doesn't follow a property that your own function returns, for example `getFirst().name = 'foo'` for `const getFirst = () => value[0]`.
