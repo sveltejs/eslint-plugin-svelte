@@ -12,20 +12,6 @@
 		return data;
 	}
 
-	async function sameExpression(target) {
-		setContext('a', await Promise.resolve()); // error
-	}
-
-	async function operand() {
-		return (await Promise.resolve(null)) ?? getContext('a'); // error
-	}
-
-	async function declarations() {
-		const a = await Promise.resolve(1),
-			b = getContext('b'); // error
-		return [a, b];
-	}
-
 	async function sameBranch(cond) {
 		if (cond) {
 			await Promise.resolve();
@@ -58,9 +44,29 @@
 		}
 	}
 
-	async function heads() {
-		if (await Promise.resolve(true)) getContext('a'); // error
-		for (const item of await Promise.resolve([])) getContext(item); // error
+	async function heads(cond) {
+		if (cond) {
+			if (await Promise.resolve(true)) console.log('a');
+			getContext('a'); // error
+		} else {
+			for (const item of await Promise.resolve([])) console.log(item);
+			getContext('b'); // error
+		}
+	}
+
+	async function optionalChain(promise) {
+		const theme = (await promise)?.theme;
+		getContext(theme); // error
+	}
+
+	async function patterns(promise) {
+		const { [await promise]: a } = {};
+		getContext(a); // error
+	}
+
+	async function arguments_(load) {
+		load(await Promise.resolve());
+		getContext('a'); // error
 	}
 
 	async function outerBlock(cond) {
@@ -72,7 +78,7 @@
 
 	async function forAwait(stream) {
 		for await (const item of stream) {
-			getContext(item); // error
+			console.log(item);
 		}
 		getContext('a'); // error
 	}

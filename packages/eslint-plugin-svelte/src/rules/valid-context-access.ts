@@ -66,27 +66,21 @@ const IMMEDIATE_CALLBACKS = new Map([
 /** The known functions that are methods of a global object. */
 const GLOBAL_METHODS = new Set(['$effect.pre', 'Array.from']);
 
-/**
- * The nodes that do not always evaluate all of their children, and the child that is always evaluated first.
- * Nodes without such a child can be left early, or are patterns, which are evaluated after their value.
- */
-const FIRST_CHILDREN = new Map<string, string | null>([
-	['AssignmentExpression', 'right'],
-	['AssignmentPattern', null],
-	['ChainExpression', null],
+/** The nodes that do not always evaluate all of their children, and the child that is always evaluated. */
+const EVALUATED_CHILDREN = new Map([
+	['AssignmentPattern', 'left'],
 	['ConditionalExpression', 'test'],
-	['DoWhileStatement', null],
+	['DoWhileStatement', 'body'],
 	['ForInStatement', 'right'],
 	['ForOfStatement', 'right'],
 	['ForStatement', 'init'],
 	['IfStatement', 'test'],
-	['LabeledStatement', null],
 	['LogicalExpression', 'left'],
-	['SwitchStatement', 'discriminant'],
-	['TryStatement', null],
-	['VariableDeclarator', 'init'],
 	['WhileStatement', 'test']
 ]);
+
+/** The nodes that contain a list of statements. */
+const STATEMENT_LISTS = new Set(['BlockStatement', 'SvelteScriptElement', 'SwitchCase']);
 
 const TYPE_WRAPPERS = new Set([
 	'TSAsExpression',
@@ -127,15 +121,13 @@ export default createRule('valid-context-access', {
 			return {};
 		}
 
-		/** The expressions that are evaluated right before the code continues asynchronously. */
-		const awaits: TSESTree.Expression[] = [];
+		/** The statements that always execute an `await`. */
+		const asyncStatements = new Set<AnyNode>();
 
 		return {
-			AwaitExpression(node: TSESTree.AwaitExpression) {
-				awaits.push(node);
-			},
-			'ForOfStatement[await=true]'(node: TSESTree.ForOfStatement) {
-				awaits.push(node.right);
+			'AwaitExpression, ForOfStatement[await=true]'(node: TSESTree.Node) {
+				const statement = getAsyncStatement(node);
+				if (statement) asyncStatements.add(statement);
 			},
 			'Program:exit'() {
 				const svelteCalls = new Map([
@@ -221,7 +213,8 @@ export default createRule('valid-context-access', {
 			function isInvalidCall(call: Call): boolean {
 				if (!visit(call)) return false;
 
-				const ancestors = new Set<AnyNode>([call]);
+				/** The parents of the call in the same function. */
+				const ancestors = new Set<AnyNode>();
 				let child: AnyNode = call;
 				let node = call.parent as AnyNode | null;
 				for (; node; child = node, node = node.parent as AnyNode | null) {
@@ -242,10 +235,6 @@ export default createRule('valid-context-access', {
 							// Svelte restores the component for the next statement, but it is too late for `setContext`.
 							if (isWrite) ancestors.add(node);
 							return isModuleScript(node) || isAfterAwait(call, ancestors);
-						case 'VariableDeclaration':
-						case 'ExportNamedDeclaration':
-							// Svelte handles top-level declarations like separate statements.
-							continue;
 						default:
 							break;
 					}
@@ -255,20 +244,12 @@ export default createRule('valid-context-access', {
 				return false;
 			}
 
-			/**
-			 * Checks whether an `await` is always executed before the call.
-			 * @param ancestors the parents of the call in the same function, and the call
-			 */
+			/** Checks whether a statement with an `await` is before the call, or before one of its parents. */
 			function isAfterAwait(call: Call, ancestors: Set<AnyNode>): boolean {
-				return awaits.some((node) => {
-					if (node.range[1] >= call.range[1]) return false;
-					let child: TSESTree.Node = node;
-					while (child.parent && !isFunction(child.parent) && isAlwaysEvaluated(child)) {
-						child = child.parent;
-						if (ancestors.has(child)) return true;
-					}
-					return false;
-				});
+				return [...asyncStatements].some(
+					(statement) =>
+						ancestors.has(statement.parent as AnyNode) && statement.range[1] <= call.range[0]
+				);
 			}
 
 			/**
@@ -374,6 +355,31 @@ export default createRule('valid-context-access', {
 			}
 		}
 
+		/** Gets the statement that contains the `await`, if it always executes the `await`. */
+		function getAsyncStatement(node: TSESTree.Node): TSESTree.Node | null {
+			let child = node;
+			while (child.parent && !isFunction(child.parent)) {
+				const { parent } = child;
+				if (STATEMENT_LISTS.has(parent.type)) return child;
+				const key = EVALUATED_CHILDREN.get(parent.type);
+				if (key && parent[key as keyof typeof parent] !== child) return null;
+				if (
+					parent.type === 'AssignmentExpression' &&
+					/^(?:&&|\|\||\?\?)=$/u.test(parent.operator)
+				) {
+					return null;
+				}
+				if (
+					parent.type === 'ChainExpression' &&
+					context.sourceCode.text.slice(parent.range[0], node.range[0]).includes('?.')
+				) {
+					return null;
+				}
+				child = parent;
+			}
+			return null;
+		}
+
 		/** Checks whether the object has methods of this file or of a package, e.g. another `then`. */
 		function isOwnObject(node: TSESTree.Expression): boolean {
 			const def = node.type === 'Identifier' ? findVariable(context, node)?.defs[0] : null;
@@ -451,16 +457,6 @@ function hasEvents({ parent }: AST.SvelteStartTag): boolean {
 		((parent.kind === 'html' && parent.name.name !== 'slot') ||
 			(parent.kind === 'special' && ELEMENTS_WITH_EVENTS.has(parent.name.name)))
 	);
-}
-
-/** Checks whether the node is always evaluated, and before the other children of its parent. */
-function isAlwaysEvaluated(node: TSESTree.Node): boolean {
-	const parent = node.parent!;
-	if (parent.type === 'AssignmentExpression' && /^(?:&&|\|\||\?\?)=$/u.test(parent.operator)) {
-		return false;
-	}
-	const key = FIRST_CHILDREN.get(parent.type);
-	return key === undefined || (key != null && parent[key as keyof typeof parent] === node);
 }
 
 /** Gets the function that contains the given statement. */
