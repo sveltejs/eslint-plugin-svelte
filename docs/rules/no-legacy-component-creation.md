@@ -10,7 +10,6 @@ description: 'disallow creating components with `new` in favor of `mount` or `hy
 > disallow creating components with `new` in favor of `mount` or `hydrate`
 
 - :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
-- :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
 
@@ -34,9 +33,7 @@ Only default imports from `.svelte` files that are called with a `target` option
 </script>
 ```
 
-The rule gives a suggestion that uses `mount`, but only if the created instance is not used in the file (`export default` is allowed). It also gives no suggestion for options that `mount` does not support, such as `hydrate`.
-
-`mount` is not the same as `new`, so check these before you apply the suggestion:
+`mount` is not the same as `new`, so check these when you migrate:
 
 - `mount` returns the exports of the component, without `$set`, `$on` and `$destroy`. Use [`unmount`](https://svelte.dev/docs/svelte/svelte#unmount) instead of `$destroy`, also in files that import the instance.
 - `mount` does not run `onMount` and effects right away. Call [`flushSync()`](https://svelte.dev/docs/svelte/svelte#flushSync) after it if the next code needs them.

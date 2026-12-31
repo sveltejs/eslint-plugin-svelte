@@ -32,21 +32,4 @@
     from `svelte` instead.
   line: 11
   column: 2
-  suggestions:
-    - desc: Use `mount`. Unlike `new`, it does not run `onMount` right away, and the
-        result has no `$destroy`, `$set` or `$on`.
-      messageId: useMount
-      output: |
-        import App from './App.svelte';
-        import type { Component, ComponentConstructorOptions } from './types';
-        import { mount } from 'svelte';
-
-        export function start(target: HTMLElement) {
-        	new (App as unknown as Component)({ target });
-        	new (<any>App)({ target });
-        	new App!({ target });
-        	new (App<string>)({ target });
-        	new App({ target } as const);
-        	new App({ target } satisfies ComponentConstructorOptions);
-        	mount(App, { target });
-        }
+  suggestions: null
