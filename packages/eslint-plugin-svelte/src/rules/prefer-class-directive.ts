@@ -217,6 +217,112 @@ export default createRule('prefer-class-directive', {
 			return true;
 		}
 
+		/** Checks if the expression always gives a string, so that `+` joins it. */
+		function isString(expr: TSESTree.Expression): boolean {
+			return (
+				expr.type === 'TemplateLiteral' ||
+				(expr.type === 'Literal' && typeof expr.value === 'string') ||
+				(expr.type === 'BinaryExpression' &&
+					expr.operator === '+' &&
+					(isString(expr.left) || isString(expr.right)))
+			);
+		}
+
+		/**
+		 * Checks if the parts of the attribute other than the given node can give one of the class names.
+		 * Returns true if a part is unknown, because it can give any class.
+		 */
+		function canOthersGiveClassNames(
+			attr: AST.SvelteAttribute,
+			node: AST.SvelteMustacheTagText,
+			classNames: Set<string>
+		): boolean {
+			let result = false;
+			// The last names so far. The next part may continue them.
+			// Only the names that can become one of the class names are kept. Otherwise their number
+			// grows exponentially with adjacent parts, e.g. `{a && ' x'}{b && ' y'}{c && ' z'}`.
+			let lastNames = new Set(['']);
+			for (const valueNode of attr.value) {
+				if (valueNode === node) {
+					lastNames = addString(' ', lastNames);
+				} else if (valueNode.type === 'SvelteLiteral') {
+					lastNames = addString(valueNode.value, lastNames);
+				} else {
+					lastNames = addExpression(valueNode.expression, lastNames);
+				}
+			}
+			addString(' ', lastNames);
+			return result;
+
+			/** Adds a string after the given names, and returns the new last names. */
+			function addString(str: string, names: Set<string>): Set<string> {
+				const [first, ...rest] = str.split(/\s+/u);
+				const continued = [...names].map((name) => name + first);
+				if (!rest.length) {
+					return keepPrefixes(continued);
+				}
+				if ([...continued, ...rest.slice(0, -1)].some((name) => classNames.has(name))) {
+					result = true;
+				}
+				return keepPrefixes([rest[rest.length - 1]]);
+			}
+
+			/** Keeps the names that are the start of one of the class names. */
+			function keepPrefixes(names: string[]): Set<string> {
+				return new Set(
+					names.filter((name) => [...classNames].some((className) => className.startsWith(name)))
+				);
+			}
+
+			/** Adds one of the strings after the given names, and returns the new last names. */
+			function addStrings(strings: string[], names: Set<string>): Set<string> {
+				return new Set(strings.flatMap((str) => [...addString(str, names)]));
+			}
+
+			/** Adds the strings that the expression can give after the given names, and returns the new last names. */
+			function addExpression(expr: TSESTree.Expression, names: Set<string>): Set<string> {
+				if (expr.type === 'Literal') {
+					// Svelte 5 writes `null` as an empty string.
+					return addStrings(expr.value === null ? ['null', ''] : [String(expr.value)], names);
+				}
+				if (expr.type === 'ConditionalExpression') {
+					return new Set([
+						...addExpression(expr.consequent, names),
+						...addExpression(expr.alternate, names)
+					]);
+				}
+				if (expr.type === 'LogicalExpression' && expr.operator === '&&') {
+					// The left side is written only when it is falsy.
+					return new Set([
+						...addStrings(['', 'false', '0', 'NaN', 'null', 'undefined'], names),
+						...addExpression(expr.right, names)
+					]);
+				}
+				if (expr.type === 'LogicalExpression') {
+					return new Set([...addExpression(expr.left, names), ...addExpression(expr.right, names)]);
+				}
+				if (expr.type === 'TemplateLiteral') {
+					let last = names;
+					for (const [index, quasi] of expr.quasis.entries()) {
+						last = addString(quasi.value.cooked, last);
+						if (expr.expressions[index]) {
+							last = addExpression(expr.expressions[index], last);
+						}
+					}
+					return last;
+				}
+				if (
+					expr.type === 'BinaryExpression' &&
+					expr.operator === '+' &&
+					(isString(expr.left) || isString(expr.right))
+				) {
+					return addExpression(expr.right, addExpression(expr.left, names));
+				}
+				result = true;
+				return names;
+			}
+		}
+
 		/** Report */
 		function report(
 			node: AST.SvelteMustacheTagText,
@@ -228,14 +334,39 @@ export default createRule('prefer-class-directive', {
 				messageId: 'unexpected',
 				*fix(fixer) {
 					const classDirectives: string[] = [];
+					const classNames = new Set<string>();
 					let space = ' ';
 					for (const [expr, className] of map) {
 						const trimmedClassName = className.trim();
 						if (trimmedClassName) {
+							if (classNames.has(trimmedClassName)) {
+								// The fix would add the same directive twice.
+								return;
+							}
+							classNames.add(trimmedClassName);
 							classDirectives.push(`class:${trimmedClassName}={${exprToString(expr)}}`);
 						} else {
 							space = className;
 						}
+					}
+					if (
+						attr.parent.attributes.some(
+							(a) =>
+								a.type === 'SvelteDirective' &&
+								a.kind === 'Class' &&
+								classNames.has(a.key.name.name)
+						)
+					) {
+						// The element already has a class directive with the same name.
+						return;
+					}
+					if (attr.parent.attributes.some((a) => a.type === 'SvelteSpreadAttribute')) {
+						// The spread may have its own `class`, which replaces the attribute but not the directives.
+						return;
+					}
+					if (canOthersGiveClassNames(attr, node, classNames)) {
+						// Svelte removes the class when the directive is falsy, even if another part gives it.
+						return;
 					}
 
 					const fixesBuffer: Rule.Fix[] = [];
