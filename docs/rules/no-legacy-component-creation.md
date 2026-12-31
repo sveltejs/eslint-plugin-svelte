@@ -17,6 +17,8 @@ This rule reports creating a component with `new`. In Svelte 5 components are fu
 
 Only default imports from `.svelte` files that are called with a `target` option are reported.
 
+The `target` option must be written directly in the call. The rule does not report `new App(options)` or `new App({ ...options })`, so search for these by hand when you migrate.
+
 <!--eslint-skip-->
 
 ```svelte
