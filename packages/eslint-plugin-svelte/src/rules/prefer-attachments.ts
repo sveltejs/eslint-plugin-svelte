@@ -53,17 +53,12 @@ export default createRule('prefer-attachments', {
 			return `, () => ${needsParens ? `(${text})` : text}`;
 		}
 
+		/** Checks for comments that the suggestion would remove. */
 		function hasComment(node: AST.SvelteActionDirective): boolean {
 			// The parser does not collect the comments next to the parentheses, e.g. `{/* c */ (a)}`.
 			const before = sourceCode.text.slice(node.key.range[1], node.expression!.range[0]);
 			const after = sourceCode.text.slice(node.expression!.range[1], node.range[1]);
-			return (
-				!/^[\s"'(={]*$/u.test(before) ||
-				!/^[\s"')}]*$/u.test(after) ||
-				sourceCode.ast.comments.some(
-					(comment) => comment.range[0] >= node.range[0] && comment.range[1] <= node.range[1]
-				)
-			);
+			return !/^[\s"'(={]*$/u.test(before) || !/^[\s"')}]*$/u.test(after);
 		}
 
 		/** The argument is moved into a function that is not async. */

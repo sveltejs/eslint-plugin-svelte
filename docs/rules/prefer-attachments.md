@@ -41,11 +41,12 @@ The rule gives a suggestion that wraps the action with `fromAction` and adds the
 - `update` can run more often. It runs each time something that the argument reads changes, even if the argument is the same primitive value as before.
 - Before Svelte 5.63.1, `update` can miss a change of a property inside the argument.
 - `update` and `destroy` are called without `this`.
+- `use:` skips an action that is `undefined`, but `fromAction` throws an error. The rule can't check this for an imported action, such as one that only exists in development.
 - In TypeScript, an action typed as `Action<Element>` may need a second argument (`fromAction(action, () => undefined)`), and the attributes that an action adds to the element are not known anymore.
 
 The rule only reports, without a suggestion, if:
 
-- the action may be missing, may change, or may need `this`. Imported actions, functions declared in the component, and members of a namespace import (`import * as actions`) are fine.
+- the action may be missing, may change, or may need `this`. The rule trusts imported actions, functions declared in the component, and members of a namespace import (`import * as actions`).
 - the element has a binding other than `bind:this`.
 - the action has an argument and the component is not in runes mode. In legacy mode, the attachment would be destroyed and created again each time the argument changes, instead of calling `update`.
 
