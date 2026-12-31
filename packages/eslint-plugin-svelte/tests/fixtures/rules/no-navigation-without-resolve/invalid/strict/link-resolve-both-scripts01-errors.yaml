@@ -1,0 +1,36 @@
+- message: Cannot verify that this URL uses resolve().
+  line: 12
+  column: 8
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 13
+  column: 8
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 26
+  column: 26
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 29
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 30
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 31
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 32
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 33
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 34
+  column: 4
+  suggestions: null

@@ -1,0 +1,13 @@
+{
+	"options": [
+		{
+			"strict": true
+		}
+	],
+	"languageOptions": {
+		"parserOptions": {
+			"parser": "@typescript-eslint/parser",
+			"project": false
+		}
+	}
+}
