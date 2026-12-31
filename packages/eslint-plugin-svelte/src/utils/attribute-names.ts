@@ -3,6 +3,7 @@ import type { Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import type { RuleContext } from '../types.js';
 import { FindVariableContext } from './ast-utils.js';
+import { getSvelteVersion } from './svelte-context.js';
 
 export interface AttributeNames {
 	/** Names that the element always has. */
@@ -20,8 +21,8 @@ interface Text {
 	text: string;
 	// Whether the text is written directly in the attribute, not in an expression.
 	inAttribute: boolean;
-	// Set if the value is not a string yet, but `null` or another falsy value.
-	falsy?: 'nullish' | 'other';
+	// Set if the value is not a string (yet), or if it is one of the values in FALSY.
+	kind?: 'nullish' | 'falsy' | 'truthy';
 }
 interface Unknown {
 	type: 'unknown';
@@ -36,16 +37,10 @@ type Part = Text | Unknown | Choice;
 type Value = (Text | Unknown)[];
 
 const UNKNOWN: Unknown = { type: 'unknown' };
-const NULLISH: Text[] = ['null', 'undefined'].map((text) => ({
-	...toText(text),
-	falsy: 'nullish'
-}));
+/** Every falsy value. */
 const FALSY: Choice = {
 	type: 'choice',
-	values: [
-		...NULLISH.map((text) => [text]),
-		...['', 'false', '0', 'NaN'].map((text): Text[] => [{ ...toText(text), falsy: 'other' }])
-	]
+	values: [null, undefined, false, 0, NaN, ''].map((value) => [toPrimitive(value)])
 };
 /** The most combinations of choices to check in a name. */
 const MAX_COMBINATIONS = 256;
@@ -72,10 +67,11 @@ class PartsExtractor {
 				if (typeof expression.value === 'string') {
 					return [toText(expression.value)];
 				}
-				if (expression.raw === 'null') {
-					return [NULLISH[0]];
-				}
-				return expression.value === false ? [{ ...toText('false'), falsy: 'other' }] : [UNKNOWN];
+				return expression.raw === 'null' ||
+					typeof expression.value === 'boolean' ||
+					typeof expression.value === 'number'
+					? [toPrimitive(expression.value as null | boolean | number)]
+					: [UNKNOWN];
 			case 'TemplateLiteral':
 				return expression.quasis.flatMap((quasi, index) => [
 					toText(quasi.value.cooked),
@@ -120,13 +116,15 @@ class PartsExtractor {
 	 * Lists the values that the logical expression may result in.
 	 */
 	private extractLogical({ operator, left, right }: TSESTree.LogicalExpression): Part[][] {
-		if (operator === '&&') {
-			return [[FALSY], this.extract(right)];
-		}
-		const leftParts = this.extract(left);
-		const leftValues = combine(leftParts);
+		const leftValues = combine(this.extract(left));
 		if (leftValues === null) {
-			return [leftParts, this.extract(right)];
+			return [[UNKNOWN], this.extract(right)];
+		}
+		if (operator === '&&') {
+			return [
+				...leftValues.filter(mayBeFalsy).map((value) => (isKnown(value) ? value : [FALSY])),
+				...(leftValues.some(mayBeTruthy) ? [this.extract(right)] : [])
+			];
 		}
 		const mayBeSkipped = operator === '??' ? mayBeNullish : mayBeFalsy;
 		const mayBeUsed = operator === '??' ? mayBeNonNullish : mayBeTruthy;
@@ -151,7 +149,7 @@ class PartsExtractor {
 		}
 		const variable = this.variables.findVariable(node);
 		if (node.name === 'undefined' && !variable?.identifiers.length) {
-			return [NULLISH[1]];
+			return [toPrimitive(undefined)];
 		}
 		const init = variable === null ? null : findConstantInit(variable);
 		const parts: Part[] = init === null ? [UNKNOWN] : this.extract(init);
@@ -171,6 +169,9 @@ export function extractAttributeNames(
 	// An ID is always a single name.
 	const isId = attribute.key.name === 'id';
 	const result: AttributeNames = { exact: [], conditional: [], partial: [], hasUnknown: false };
+	const isMixed = attribute.value.length > 1;
+	// Svelte 3 and 4 write `null` and `undefined` as they are next to other text.
+	const nullishText = isMixed && getSvelteVersion() === '3/4' ? undefined : '';
 	const parts: Part[] = [];
 	for (const value of attribute.value) {
 		if (value.type === 'SvelteLiteral') {
@@ -182,8 +183,7 @@ export function extractAttributeNames(
 		if (!isId && (extractor.mayBeAnyList || mayBeUnknown(expressionParts))) {
 			result.hasUnknown = true;
 		}
-		// Svelte writes `null` and `undefined` as an empty text.
-		parts.push(...toStringParts(expressionParts, ''));
+		parts.push(...toStringParts(expressionParts, nullishText));
 	}
 
 	for (const section of isId ? [parts] : splitByWhitespace(parts)) {
@@ -197,26 +197,31 @@ export function extractAttributeNames(
 				.filter((name) => name.some((part) => part.type === 'unknown' || part.text !== ''))
 				.map(toName)
 		);
-		for (const [index, names] of namesByCombination.entries()) {
-			for (const { name, prefix, suffix } of names) {
-				if (name === null) {
-					if (prefix === '' && suffix === '') {
-						result.hasUnknown = true;
-					} else {
-						result.partial.push({ prefix, suffix });
-					}
-				} else if (
-					!namesByCombination.every((others) => others.some((other) => other.name === name))
-				) {
-					result.conditional.push(name);
-				} else if (index === 0) {
-					result.exact.push({
-						name,
-						inAttribute: namesByCombination.some((others) =>
-							others.some((other) => other.name === name && other.inAttribute)
-						)
-					});
+		const knownNames = new Map<string, { count: number; inAttribute: boolean }>();
+		for (const names of namesByCombination) {
+			const counted = new Set<string>();
+			for (const { name, prefix, suffix, inAttribute } of names) {
+				if (name !== null) {
+					const known = knownNames.get(name) ?? { count: 0, inAttribute: false };
+					known.count += counted.has(name) ? 0 : 1;
+					known.inAttribute ||= inAttribute;
+					knownNames.set(name, known);
+					counted.add(name);
+				} else if (prefix === '' && suffix === '') {
+					result.hasUnknown = true;
+				} else if (!isId && isMixed && prefix !== '' && suffix !== '') {
+					// The unknown part may have whitespace, so the start and the end may be in different names.
+					result.partial.push({ prefix, suffix: '' }, { prefix: '', suffix });
+				} else {
+					result.partial.push({ prefix, suffix });
 				}
+			}
+		}
+		for (const [name, { count, inAttribute }] of knownNames) {
+			if (count === namesByCombination.length) {
+				result.exact.push({ name, inAttribute });
+			} else {
+				result.conditional.push(name);
 			}
 		}
 	}
@@ -225,6 +230,13 @@ export function extractAttributeNames(
 
 function toText(text: string, inAttribute = false): Text {
 	return { type: 'text', text, inAttribute };
+}
+
+function toPrimitive(value: null | undefined | boolean | number | string): Text {
+	return {
+		...toText(String(value)),
+		kind: value === null || value === undefined ? 'nullish' : value ? 'truthy' : 'falsy'
+	};
 }
 
 function toName(parts: Value): {
@@ -251,28 +263,39 @@ function isString(parts: Part[]): boolean {
 	return (
 		// Only strings have several parts.
 		parts.length > 1 ||
-		(parts[0].type === 'text' && parts[0].falsy === undefined) ||
+		(parts[0].type === 'text' && parts[0].kind === undefined) ||
 		(parts[0].type === 'choice' && parts[0].values.every(isString))
 	);
 }
 
+function isKnown(value: Value): boolean {
+	return value.every((part) => part.type === 'text');
+}
+
 function mayBeNullish([first]: Value): boolean {
-	return first?.type === 'unknown' || first?.falsy === 'nullish';
+	return first.type === 'unknown' || first.kind === 'nullish';
 }
 
 function mayBeNonNullish([first]: Value): boolean {
-	return first?.type !== 'text' || first.falsy !== 'nullish';
+	return first.type === 'unknown' || first.kind !== 'nullish';
 }
 
 function mayBeFalsy(value: Value): boolean {
 	return value.every(
-		(part) => part.type === 'unknown' || part.falsy !== undefined || part.text === ''
+		(part) =>
+			part.type === 'unknown' ||
+			part.kind === 'nullish' ||
+			part.kind === 'falsy' ||
+			part.text === ''
 	);
 }
 
 function mayBeTruthy(value: Value): boolean {
 	return value.some(
-		(part) => part.type === 'unknown' || (part.falsy === undefined && part.text !== '')
+		(part) =>
+			part.type === 'unknown' ||
+			part.kind === 'truthy' ||
+			(part.kind === undefined && part.text !== '')
 	);
 }
 
@@ -288,7 +311,7 @@ function toStringParts(parts: Part[], nullishText?: string): Part[] {
 			return part;
 		}
 		return toText(
-			part.falsy === 'nullish' ? (nullishText ?? part.text) : part.text,
+			part.kind === 'nullish' ? (nullishText ?? part.text) : part.text,
 			part.inAttribute
 		);
 	});

@@ -2,8 +2,8 @@
 	let { active } = $props();
 </script>
 
-<button class="btn{active ? ' active' : null}">1</button>
-<button class="btn{active ? ' active' : undefined}">2</button>
+<button class="btn{active ? ' btn' : ''}">1</button>
+<button class="btn{!active ? '' : ' btn'}">2</button>
 <button class="btn{active ? '-active btn' : ''}">3</button>
 <button class="btn{!active ? '' : '-active btn'}">4</button>
 <button class="btn{(active && ' active') || ''}">5</button>
