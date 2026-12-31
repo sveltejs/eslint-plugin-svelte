@@ -192,6 +192,13 @@ function isNativeHandler(fn: AnyNode): boolean {
 	);
 }
 
+/** Removes type wrappers, e.g. `a as T`. */
+function unwrapTS(node: TSESTree.Node | null | undefined): TSESTree.Node | null | undefined {
+	return node?.type.startsWith('TS') && 'expression' in node
+		? unwrapTS(node.expression as TSESTree.Node)
+		: node;
+}
+
 /** Returns the targets in the pattern, e.g. `a` and `b.c` in `{ a, x: [b.c] }`. */
 function getTargets(node: TSESTree.Node | null): TSESTree.Node[] {
 	if (!node) return [];
@@ -258,14 +265,21 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 	/** Checks a new local object or array that gets the value. Returns `null` when others may have it. */
 	function isContainerChanged(node: TSESTree.Node): boolean | null {
 		const variable = node.type === 'Identifier' ? findVariable(context, node) : null;
-		const def = variable?.defs[0];
+		if (!variable) return null;
+		// It is already followed, e.g. `const a = v.slice()`.
+		if (seenCopies.has(variable)) return false;
+		const [def] = variable.defs;
 		if (def?.type !== 'Variable' || def.node.id.type !== 'Identifier') return null;
-		let { init } = def.node;
-		if (isCallOf(init, '$state'))
-			init = (init as TSESTree.CallExpression).arguments[0] as typeof init;
-		return /^(?:Array|New|Object)Expression$/u.test(init?.type ?? '')
-			? isVariableChanged(variable!, true)
-			: null;
+		let init = unwrapTS(def.node.init);
+		if (init?.type === 'CallExpression' && isCallOf(init, '$state')) {
+			init = unwrapTS(init.arguments[0]);
+		}
+		const isNew =
+			init?.type === 'ArrayExpression' ||
+			init?.type === 'ObjectExpression' ||
+			// Methods of your own classes may change the value.
+			(init?.type === 'NewExpression' && getGlobalName(context, init.callee) != null);
+		return isNew ? isVariableChanged(variable, true) : null;
 	}
 
 	function isMethodChanging(
@@ -316,7 +330,7 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		}
 		if (owner?.type !== 'SvelteElement') return false;
 		const binding = findBindDirective(owner.startTag, owner === element ? 'group' : 'value');
-		const target = binding?.expression;
+		const target = unwrapTS(binding?.expression as TSESTree.Node | null | undefined);
 		// The rule doesn't follow e.g. `bind:value={form.user}`.
 		return target?.type === 'Identifier'
 			? isTargetChanged(target, false)
@@ -335,10 +349,12 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			const method =
 				call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : undefined;
 			// e.g. `a.concat(v)`
-			if (/^(?:concat|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
+			if (/^(?:concat|fill|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
 			// e.g. `a.push(v)`
 			if (/^(?:add|push|set|splice|unshift)$/u.test(method ?? '')) {
-				return isContainerChanged((call.callee as TSESTree.MemberExpression).object) ?? isWhole;
+				const { object } = call.callee as TSESTree.MemberExpression;
+				// The rule doesn't follow e.g. `form.items.push(v)`.
+				return isContainerChanged(object) ?? (isWhole || object.type === 'MemberExpression');
 			}
 			// `get(v, 'a')` of a library returns a part of `v`.
 			const isSearch =
@@ -471,13 +487,13 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			case 'UnaryExpression':
 				return parent.operator === 'delete';
 			case 'AssignmentExpression':
-				if (parent.left !== node) return isTargetChanged(parent.left, isCopy);
+				if (isPart && parent.left === node) return true;
+				if (parent.left !== node && isTargetChanged(parent.left, isCopy)) return true;
 				// e.g. `a = v = {}`. A handler such as `() => (v = {})` doesn't give the value to others.
 				return (
-					isPart ||
-					((parent.operator !== '=' || parent.parent.type !== 'ArrowFunctionExpression') &&
-						!isPrimitive(context, parent.right) &&
-						isChanged(parent, isCopy))
+					(parent.operator !== '=' || parent.parent.type !== 'ArrowFunctionExpression') &&
+					!isPrimitive(context, parent.right) &&
+					isChanged(parent, isCopy, isWhole)
 				);
 			case 'AssignmentPattern':
 				if (parent.right !== node) return isPart;

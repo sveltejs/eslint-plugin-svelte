@@ -3,21 +3,6 @@
 
 	const { data } = $props();
 
-	let mode = $state('idle');
-	$effect(() => {
-		mode = data.loading ? ('busy' as const) : ('idle' as const);
-	});
-
-	let isList = $state(Array.isArray(data.list));
-	$effect(() => {
-		isList = Array.isArray(data.list);
-	});
-
-	let count = $state(Number.parseInt(data.count, 10));
-	$effect(() => {
-		count = Number.parseInt(data.count, 10);
-	});
-
 	let rows = $state(data.rows);
 	$effect(() => {
 		rows = data.rows;
@@ -46,6 +31,17 @@
 		names[row.id] = row.name;
 		ids.push(row.id);
 	}
+	const byKey = $derived(
+		rows.reduce((all, row) => {
+			all[row.key] = row;
+			return all;
+		}, {})
+	);
+	function rename() {
+		const next = rows.slice();
+		next[0] = { ...next[0], name: 'foo' };
+		rows = next;
+	}
 	function remove(i) {
 		rows = rows.slice(0, i).concat(rows.slice(i + 1));
 	}
@@ -61,7 +57,6 @@
 <input bind:value={() => rows, (value) => (rows = value.trim())} />
 {#each rows as row}{row.name}{/each}
 <Child
-	{mode}
 	{total}
 	keys={Object.keys(rows)}
 	name={rows[0]?.name ?? ''}
@@ -75,9 +70,10 @@
 {id}
 {labels.join()}{sorted.length}
 <button onclick={rows.onclick ?? (() => {})}>Click</button>
-<Child {isList} />
-<Child {count} label={rows[0].name ?? data.fallback} />
+<Child label={rows[0].name ?? data.fallback} />
 <Child {active} />
 {byId[1]}
 {names[1]}{ids.length}
 <button onclick={() => complete(0)}>Complete</button>
+{byKey.a.name}
+<button onclick={rename}>Rename</button>
