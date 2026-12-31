@@ -128,111 +128,31 @@ const referencedVariables = new WeakMap<
 	Map<Reference['identifier'], Variable | null>
 >();
 
-/**
- * Results for each name that declares a constant. They are kept, because a file can have many links that use the same function.
- */
-const resolveFunctionBindings = new WeakMap<TSESTree.Identifier, boolean>();
-const pathsNamespaceBindings = new WeakMap<TSESTree.Identifier, boolean>();
-const constantDefinitions = new WeakMap<Variable['defs'][number], boolean>();
+type Definition = Variable['defs'][number];
 
 /**
- * Checks whether an expression is always `resolve` or `asset` from `$app/paths`, possibly through constants, e.g. `resolve`, `paths.asset`, or `r` after `const { resolve: r } = paths`. An expression that can also be something else (e.g. a reassigned variable, a ternary or a parameter with a default value) is not accepted.
+ * What a constant always is: `resolve` or `asset` from `$app/paths` (`'resolver'`), the namespace object of `$app/paths` (`'namespace'`), or anything else (null).
  */
-function isResolveFunction(context: RuleContext, node: TSESTree.Expression): boolean {
+type PathsKind = 'resolver' | 'namespace' | null;
+
+/**
+ * The kind of each definition. It is kept, because a file can have many links that use the same function.
+ */
+const definitionKinds = new WeakMap<Definition, PathsKind>();
+
+/**
+ * Finds the kind of an expression, possibly through constants, e.g. `resolve`, `paths.asset`, or `r` after `const { resolve: r } = paths`. An expression that can also be something else (e.g. a reassigned variable, a ternary or a parameter with a default value) has no kind.
+ */
+function classifyExpression(context: RuleContext, node: TSESTree.Expression): PathsKind {
 	if (isTypeWrapper(node) || node.type === 'TSInstantiationExpression') {
-		return isResolveFunction(context, node.expression);
+		return classifyExpression(context, node.expression);
 	}
 	if (node.type === 'MemberExpression') {
-		return (
-			isResolveFunctionName(getPropertyName(node, getScope(context, node))) &&
-			isPathsNamespace(context, node.object)
-		);
+		return isResolveFunctionName(getPropertyName(node, getScope(context, node))) &&
+			classifyExpression(context, node.object) === 'namespace'
+			? 'resolver'
+			: null;
 	}
-	const binding = findConstant(context, node);
-	return (
-		binding !== null &&
-		cachedCheck(resolveFunctionBindings, binding, () => isResolveFunctionBinding(context, binding))
-	);
-}
-
-function isResolveFunctionBinding(context: RuleContext, binding: TSESTree.Identifier): boolean {
-	const { parent } = binding;
-	if (parent.type === 'ImportSpecifier') {
-		return (
-			isPathsImport(parent) &&
-			isResolveFunctionName(
-				parent.imported.type === 'Identifier' ? parent.imported.name : parent.imported.value
-			)
-		);
-	}
-	// `const { resolve: r } = paths`
-	if (
-		parent.type === 'Property' &&
-		parent.value === binding &&
-		parent.parent.type === 'ObjectPattern' &&
-		parent.parent.parent.type === 'VariableDeclarator'
-	) {
-		const { init } = parent.parent.parent;
-		return (
-			init !== null &&
-			isResolveFunctionName(getPropertyName(parent, getScope(context, parent))) &&
-			isPathsNamespace(context, init)
-		);
-	}
-	return (
-		parent.type === 'VariableDeclarator' &&
-		parent.init !== null &&
-		isResolveFunction(context, parent.init)
-	);
-}
-
-/**
- * Checks whether an expression is always the namespace object of `$app/paths`.
- */
-function isPathsNamespace(context: RuleContext, node: TSESTree.Expression): boolean {
-	if (isTypeWrapper(node)) {
-		return isPathsNamespace(context, node.expression);
-	}
-	const binding = findConstant(context, node);
-	return (
-		binding !== null &&
-		cachedCheck(pathsNamespaceBindings, binding, () => isPathsNamespaceBinding(context, binding))
-	);
-}
-
-function isPathsNamespaceBinding(context: RuleContext, binding: TSESTree.Identifier): boolean {
-	const { parent } = binding;
-	if (parent.type === 'ImportNamespaceSpecifier') {
-		return isPathsImport(parent);
-	}
-	return (
-		parent.type === 'VariableDeclarator' &&
-		parent.init !== null &&
-		isPathsNamespace(context, parent.init)
-	);
-}
-
-/**
- * Runs `check` once for each key. The result is false while `check` runs, so that cyclic definitions terminate.
- */
-function cachedCheck<K extends object>(
-	cache: WeakMap<K, boolean>,
-	key: K,
-	check: () => boolean
-): boolean {
-	let result = cache.get(key);
-	if (result === undefined) {
-		cache.set(key, false);
-		result = check();
-		cache.set(key, result);
-	}
-	return result;
-}
-
-/**
- * Finds the name that declares the value of an identifier. Returns null if the variable can hold more than one value.
- */
-function findConstant(context: RuleContext, node: TSESTree.Expression): TSESTree.Identifier | null {
 	if (node.type !== 'Identifier') {
 		return null;
 	}
@@ -249,16 +169,55 @@ function findConstant(context: RuleContext, node: TSESTree.Expression): TSESTree
 		return null;
 	}
 	const [definition] = definitions;
-	return definition.name.type === 'Identifier' &&
-		cachedCheck(constantDefinitions, definition, () => isConstant(variable, definition))
-		? definition.name
-		: null;
+	let kind = definitionKinds.get(definition);
+	if (kind === undefined) {
+		// A definition that leads back to itself has no kind.
+		definitionKinds.set(definition, null);
+		kind = isConstant(variable, definition) ? classifyDefinition(context, definition) : null;
+		definitionKinds.set(definition, kind);
+	}
+	return kind;
+}
+
+function classifyDefinition(context: RuleContext, { name }: Definition): PathsKind {
+	const { parent } = name;
+	if (parent === undefined) {
+		return null;
+	}
+	if (parent.type === 'ImportNamespaceSpecifier') {
+		return isPathsImport(parent) ? 'namespace' : null;
+	}
+	if (parent.type === 'ImportSpecifier') {
+		const { imported } = parent;
+		return isPathsImport(parent) &&
+			isResolveFunctionName(imported.type === 'Identifier' ? imported.name : imported.value)
+			? 'resolver'
+			: null;
+	}
+	if (parent.type === 'VariableDeclarator') {
+		return parent.init === null ? null : classifyExpression(context, parent.init);
+	}
+	// `const { resolve: r } = paths`
+	if (
+		parent.type === 'Property' &&
+		parent.value === name &&
+		parent.parent.type === 'ObjectPattern' &&
+		parent.parent.parent.type === 'VariableDeclarator'
+	) {
+		const { init } = parent.parent.parent;
+		return init !== null &&
+			isResolveFunctionName(getPropertyName(parent, getScope(context, parent))) &&
+			classifyExpression(context, init) === 'namespace'
+			? 'resolver'
+			: null;
+	}
+	return null;
 }
 
 /**
  * Checks that nothing changes the value of a definition: no write in the code, and no parent component.
  */
-function isConstant(variable: Variable, definition: Variable['defs'][number]): boolean {
+function isConstant(variable: Variable, definition: Definition): boolean {
 	const references = variable.references.filter(({ identifier }) =>
 		findVisibleDefinitions(variable, identifier).includes(definition)
 	);
@@ -274,7 +233,7 @@ function isConstant(variable: Variable, definition: Variable['defs'][number]): b
 /**
  * Finds the value definitions of a variable that a node can see. With the TypeScript parser, a name declared in both `<script module>` and the instance script is a single variable. The module script sees only its own definitions, and those of the instance script hide them everywhere else.
  */
-function findVisibleDefinitions(variable: Variable, node: TSESTree.Node): Variable['defs'] {
+function findVisibleDefinitions(variable: Variable, node: TSESTree.Node): Definition[] {
 	const definitions = variable.defs.filter((definition) => !isTypeDefinition(definition));
 	if (definitions.length < 2) {
 		return definitions;
@@ -313,7 +272,7 @@ function isExportReference(reference: Reference): boolean {
 /**
  * Checks for `type Foo = ...`, `import type { Foo }` and `import { type Foo }`, which can share the name of a value.
  */
-function isTypeDefinition(definition: Variable['defs'][number]): boolean {
+function isTypeDefinition(definition: Definition): boolean {
 	return (
 		definition.type === 'Type' ||
 		(definition.type === 'ImportBinding' &&
@@ -326,7 +285,7 @@ function isTypeDefinition(definition: Variable['defs'][number]): boolean {
 /**
  * Checks for `export let foo` and `let foo; export { foo }` in the instance script, whose value can be set by the parent component. The same exports in `<script module>` or in a JS/TS module cannot be set from outside.
  */
-function isLegacyProp(references: Reference[], definition: Variable['defs'][number]): boolean {
+function isLegacyProp(references: Reference[], definition: Definition): boolean {
 	const declaration = definition.parent;
 	return (
 		declaration?.type === 'VariableDeclaration' &&
@@ -1076,7 +1035,7 @@ function partIsResolved(
 	allowNullish: boolean,
 	tsTools: TSTools | null
 ): boolean {
-	if (part.type === 'CallExpression' && isResolveFunction(context, part.callee)) {
+	if (part.type === 'CallExpression' && classifyExpression(context, part.callee) === 'resolver') {
 		return true;
 	}
 	if (part.type === 'TemplateElement') {
