@@ -580,6 +580,8 @@ class UrlEvaluator {
 			case 'SvelteMustacheTag':
 				return (
 					parent.parent.type !== 'SvelteAttribute' ||
+					// `title="Tags: {link.tags}"` is always a text.
+					parent.parent.value.length > 1 ||
 					(parent.parent.key.name === 'class' && isHtmlElement(parent.parent.parent.parent))
 				);
 			case 'SvelteDirective':
@@ -626,8 +628,11 @@ class UrlEvaluator {
 					if (isMember && !symbol) return [null, MISSING];
 					return isMember && this.isMissing(node) ? [MISSING] : [];
 				case UNKNOWN:
-					if (isResolved) return isNullable ? [RESOLVED, null] : [RESOLVED];
-					return isNullable ? [UNKNOWN] : [UNKNOWN_TEXT, this.falsyOf(type)[0] ?? FALSY_TEXT];
+					if (isNullable) return isResolved ? [RESOLVED, null] : [UNKNOWN];
+					return [
+						...(isResolved ? [RESOLVED] : [UNKNOWN_TEXT, this.falsyOf(type)[0] ?? FALSY_TEXT]),
+						...(isMember && this.isUncheckedItem(node) ? [MISSING] : [])
+					];
 				case FALSY:
 					return isNullable ? [...this.falsyOf(type), null] : this.falsyOf(type);
 				case FALSY_TEXT:
@@ -673,6 +678,26 @@ class UrlEvaluator {
 		const checker = this.checker!;
 		const type = checker.getNonNullableType(checker.getTypeAtLocation(object));
 		return checker.getPropertyOfType(type, name);
+	}
+
+	/** Whether it is like `links[0]` or `links[0]?.href`, and only the index type of `links` is known. */
+	private isUncheckedItem(node: TSESTree.MemberExpression): boolean {
+		const checker = this.checker!;
+		const object = this.tsNodeOf(node.object)!;
+		const name = this.keyOf(node);
+		if (name === null || !this.propertyOf(object, name)) {
+			const type = checker.getNonNullableType(checker.getTypeAtLocation(object));
+			const { Number, String } = this.tsTools!.ts.IndexKind;
+			return [Number, String].some((kind) => checker.getIndexTypeOfType(type, kind));
+		}
+		const isOptional = this.context.sourceCode.getText(node).includes('?.');
+		const isKnown = this.valuesOf(node.object, 'urls').every((it) => isTruthySource(it) !== null);
+		return (
+			isOptional &&
+			!isKnown &&
+			node.object.type === 'MemberExpression' &&
+			this.isUncheckedItem(node.object)
+		);
 	}
 
 	/** Whether it is like `links[0]?.href`, and the type does not show that the object can be missing. */
@@ -785,7 +810,9 @@ function isWritten(node: TSESTree.Node, parent: TSESTree.Node | AST.SvelteNode):
 			parent.left === node) ||
 		/^(?:UpdateExpression|ArrayPattern|RestElement)$/u.test(parent.type) ||
 		(parent.type === 'UnaryExpression' && parent.operator === 'delete') ||
-		(parent.type === 'Property' && parent.parent.type === 'ObjectPattern') ||
+		(parent.type === 'Property' &&
+			parent.parent.type === 'ObjectPattern' &&
+			!(parent.computed && parent.key === node)) ||
 		(parent.type === 'SvelteDirective' && parent.kind === 'Binding')
 	);
 }
