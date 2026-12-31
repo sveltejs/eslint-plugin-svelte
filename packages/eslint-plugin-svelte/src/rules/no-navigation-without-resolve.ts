@@ -18,6 +18,8 @@ const UNKNOWN = '\uE000';
 const UNKNOWN_TEXT = '\uE000\uE000';
 /** The result of `resolve()`. Only a query or a hash can follow it. */
 const RESOLVED = '\uE001';
+/** The same, but it is not known if it has a query or a hash. */
+const RESOLVED_PATH_OR_QUERY = '\uE006';
 /** Another base path or URL from `$app/paths`. Any text can follow it. */
 const OPEN = '\uE002';
 /** The result of a function that is `resolve()` or `asset()` only in some cases. */
@@ -51,10 +53,13 @@ function problemOf(url: Url, isLink: boolean): (typeof PROBLEMS)[number] | null 
 	const text = String(url).replace(/^[\u0000-\u0020]+|[\t\n\r]/gu, '');
 	if (/^(?:$|[#?])/u.test(text) || text.startsWith(OPEN)) return null;
 	if (text.startsWith(SOMETIMES_RESOLVED)) return 'missing';
-	if (text.startsWith(RESOLVED)) {
+	if (text.startsWith(RESOLVED) || text.startsWith(RESOLVED_PATH_OR_QUERY)) {
 		const suffix = text.slice(1);
 		if (suffix.trim() === '' || /^[#?]/u.test(suffix)) return null;
-		return suffix.trim().startsWith(UNKNOWN) ? 'unverified' : 'pathAfterResolve';
+		const isPath = text.startsWith(RESOLVED)
+			? !suffix.trim().startsWith(UNKNOWN)
+			: suffix.startsWith('/');
+		return isPath ? 'pathAfterResolve' : 'unverified';
 	}
 	if (/^(?:[a-z][\d+\-.a-z]*:|[/\\]{2})/iu.test(text)) return isLink ? null : 'unverified';
 	return /^[/\\]/u.test(text) ? 'missing' : 'unverified';
@@ -225,7 +230,8 @@ class UrlEvaluator {
 				const node = (!isKnown && candidates[0]?.node) || attribute;
 				const isOptional = known.length < sources.length;
 				// Something unknown may not set it, so the value before it is also an alternative.
-				const canBeMissing = !isKnown && urls.some((url) => url === null || url === UNKNOWN);
+				const canBeMissing =
+					!isKnown && urls.some((url) => [null, UNKNOWN, MISSING].includes(url as never));
 				if (!isOptional && !canBeMissing) candidates = [];
 				else if (candidates.length === 0) candidates = [{ url: null, node }];
 				const others = isOptional ? [null] : candidates.map(({ url }) => url);
@@ -299,7 +305,7 @@ class UrlEvaluator {
 			case 'LogicalExpression': {
 				const [left, right] = [node.left, node.right].map((it) => this.evaluate(it));
 				return combine(node.operator, left, right, isTruthyUrl, (operator) => {
-					if (operator === '&&') return [FALSY];
+					if (operator === '&&') return [FALSY, FALSY_TEXT];
 					return operator === '||' ? [UNKNOWN_TEXT] : [UNKNOWN_TEXT, FALSY_TEXT];
 				});
 			}
@@ -315,9 +321,10 @@ class UrlEvaluator {
 				const [path] = node.arguments;
 				const paths = path ? this.evaluate(path) : [''];
 				// `resolve('/search?q=a') + '&page=2'`
-				const hasQuery =
-					paths.some((url) => /[#?]/u.test(String(url))) || (path && this.canHaveQuery(path));
-				return [...marks.map((mark) => (hasQuery ? OPEN : mark)), ...missing];
+				const hasQuery = paths.some((url) => /[#?]/u.test(String(url)));
+				const isKnown = !paths.some((url) => String(url).includes(UNKNOWN));
+				const resolved = hasQuery ? OPEN : isKnown ? RESOLVED : RESOLVED_PATH_OR_QUERY;
+				return [...marks.map((mark) => (mark === RESOLVED ? resolved : mark)), ...missing];
 			}
 			case 'Identifier':
 			case 'MemberExpression': {
@@ -550,7 +557,10 @@ class UrlEvaluator {
 		const callee = parent.type === 'CallExpression' ? this.unwrap(parent.callee) : null;
 		const isReading =
 			callee?.type === 'MemberExpression' && READING_METHODS.has(this.keyOf(callee) ?? '');
-		if (callee && (parent as TSESTree.CallExpression).callee === node) return isReading;
+		if (callee && (parent as TSESTree.CallExpression).callee === node) {
+			// `label()` does not get the object that `label` is from.
+			return isReading || callee.type === 'Identifier';
+		}
 		if (callee && READING_FUNCTIONS.test(this.context.sourceCode.getText(callee))) return true;
 		// A text can be used in any way.
 		const values = this.valuesOf(node, 'objects');
@@ -570,8 +580,10 @@ class UrlEvaluator {
 				return this.referencesOf(definitions[0]).every(
 					(reference) =>
 						reference.identifier === name ||
-						// `current = link` does not change the object.
-						(reference.isWrite() && reference.identifier.parent.type === 'AssignmentExpression') ||
+						// `current = link` does not change the object, but Svelte 4 changes the list of `{#each}`.
+						(reference.isWrite() &&
+							parent.type !== 'SvelteEachBlock' &&
+							reference.identifier.parent.type === 'AssignmentExpression') ||
 						this.isOnlyRead(reference.identifier, seen)
 				);
 			});
@@ -603,7 +615,10 @@ class UrlEvaluator {
 			case 'SvelteDirective':
 				return parent.kind === 'Class';
 			case 'SvelteSpreadAttribute':
-				return isHtmlElement(parent.parent.parent);
+				return isHtmlElement(
+					parent.parent.parent,
+					/^(?:audio|input|option|select|textarea|video)$/u
+				);
 			default:
 				return false;
 		}
@@ -618,6 +633,7 @@ class UrlEvaluator {
 		const isMember = key === null && node.type === 'MemberExpression';
 		const name = isMember ? this.keyOf(node) : key;
 		// `{href}` is a property and a variable.
+		const ownSymbol = isMember || key === null ? undefined : checker.getSymbolAtLocation(tsNode);
 		const symbol =
 			name === null
 				? (checker.getShorthandAssignmentValueSymbol(tsNode.parent) ??
@@ -637,7 +653,7 @@ class UrlEvaluator {
 			this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
 		const falsy = this.falsyOf(type);
-		const isUnchecked = key === null && this.isUnchecked(node, symbol);
+		const isUnchecked = this.isUnchecked(node, key === null ? symbol : ownSymbol);
 		// Without `strictNullChecks`, types do not show null.
 		const isLoose = checker.isTypeAssignableTo(checker.getNullType(), checker.getStringType());
 		const isInferred = node.type === 'LogicalExpression' && !isLoose;
@@ -647,7 +663,8 @@ class UrlEvaluator {
 				case null:
 					return isLoose || (isUnchecked && !symbol) ? [null, ...missing] : missing;
 				case UNKNOWN:
-					if (isResolved) return [RESOLVED, ...missing];
+					// The type does not show if there is a query.
+					if (isResolved) return [RESOLVED_PATH_OR_QUERY, ...missing];
 					if (isNullable) return [UNKNOWN];
 					return [UNKNOWN_TEXT, falsy[0] ?? FALSY_TEXT, ...missing];
 				case FALSY:
@@ -721,16 +738,6 @@ class UrlEvaluator {
 		return Boolean(type.getNumberIndexType() ?? type.getStringIndexType());
 	}
 
-	/** Whether the type is like `search?q=${string}`. */
-	private canHaveQuery(node: TSESTree.Node): boolean {
-		const tsNode = this.tsNodeOf(node);
-		const type = tsNode && this.checker!.getTypeAtLocation(tsNode);
-		return (type?.isUnion() ? type.types : [type]).some((it) => {
-			const { texts = [], value = '' } = (it ?? {}) as { texts?: string[]; value?: unknown };
-			return /[#?]/u.test([...texts, value].join(''));
-		});
-	}
-
 	/** The falsy values of a type, without null and undefined. */
 	private falsyOf(type: TS.Type): Url[] {
 		const names = (type.isUnion() ? type.types : [type]).map((it) => {
@@ -795,12 +802,12 @@ function isLiteralObject(value: Source): value is LiteralObject {
 }
 
 /** Components, `<slot>` and custom elements can give an object to other code. */
-function isHtmlElement(node: AST.SvelteNode): boolean {
+function isHtmlElement(node: AST.SvelteNode, except = /^$/u): boolean {
 	if (node.type !== 'SvelteElement' || node.kind !== 'html') return false;
 	const isCustom = node.startTag.attributes.some(
 		(it) => it.type === 'SvelteAttribute' && it.key.name === 'is'
 	);
-	return !isCustom && !/-|^slot$/u.test(node.name.name);
+	return !isCustom && !/-|^slot$/u.test(node.name.name) && !except.test(node.name.name);
 }
 
 /** Whether it is an attribute of an HTML element that does not keep the object. */
