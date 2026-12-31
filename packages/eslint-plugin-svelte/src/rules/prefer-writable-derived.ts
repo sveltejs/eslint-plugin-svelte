@@ -492,6 +492,8 @@ function isEventHandler(
 	const element = attribute.parent.parent;
 	if (
 		element.type !== 'SvelteElement' ||
+		// `<slot onselect={fn} />` gives the function to the parent component.
+		(element.kind === 'html' && element.name.name === 'slot') ||
 		(element.kind !== 'html' &&
 			(element.kind !== 'special' || !EVENT_TARGETS.has(element.name.name)))
 	) {
@@ -754,6 +756,8 @@ function createMutationChecker(context: RuleContext) {
 		if (parent?.type === 'SvelteEachBlock') return parent.expression === list;
 		if (parent?.type === 'SpreadElement') return true;
 		if (parent?.type === 'ForOfStatement') return parent.right === list;
+		// e.g. `const { length } = list`
+		if (parent?.type === 'VariableDeclarator') return parent.id.type !== 'Identifier';
 		if (parent?.type !== 'MemberExpression' || parent.object !== list) return false;
 		const member = wrapTS(parent);
 		if (isWriteTarget(member, member.parent as AnyNode)) return false;
@@ -780,19 +784,21 @@ function createMutationChecker(context: RuleContext) {
 		variables = new FindVariableContext(context)
 	): boolean {
 		const node = unwrapTS(expression);
-		if (isNewArray(node, variables) || isPartOfObject(node) || node.type === 'TemplateLiteral')
+		if (isPrimitive(node, variables) || isNewArray(node, variables) || isPartOfObject(node))
 			return true;
-		if (node.type === 'Literal') return typeof node.value === 'string';
 		if (node.type !== 'Identifier') return false;
-		// e.g. `const list = ['a', 'b']`
 		const variable = variables.findVariable(node);
+		if (!isConstant(node, variable)) return false;
+		const value = resolveAlias(node);
 		return (
-			isConstant(node, variable) &&
-			variable.references.every(
-				(reference) =>
-					reference.init || isArrayRead(wrapTS(reference.identifier as TSESTree.Identifier))
-			) &&
-			isNewArray(resolveAlias(node), variables)
+			// e.g. `const id = String(v.id)`
+			isPrimitive(value, variables) ||
+			// e.g. `const list = ['a', 'b']`
+			(isNewArray(value, variables) &&
+				variable.references.every(
+					(reference) =>
+						reference.init || isArrayRead(wrapTS(reference.identifier as TSESTree.Identifier))
+				))
 		);
 	}
 
@@ -860,6 +866,13 @@ function createMutationChecker(context: RuleContext) {
 			if (index >= (method === 'toSorted' || method === 'sort' ? 2 : 1)) return false;
 		}
 		return hasEntries(source);
+	}
+
+	/** Checks whether the member is a primitive, e.g. `v.filter(f).length` or `entry[0]` of `Object.entries(v)`. */
+	function isPrimitiveMember(object: TSESTree.Node, name: string | null): boolean {
+		return (
+			(name === 'length' && isNewArray(resolveAlias(object))) || (name === '0' && isEntry(object))
+		);
 	}
 
 	/**
@@ -1022,15 +1035,13 @@ function createMutationChecker(context: RuleContext) {
 		}
 	}
 
-	/** Checks a pattern that gets a `[key, value]` pair. The key is not a part of the object. */
-	function isPairMutated(pattern: TSESTree.Node, callback: InlineFunction | null): boolean {
-		return pattern.type === 'ArrayPattern' &&
-			pattern.elements[0] &&
-			isPlainTarget(pattern.elements[0])
-			? pattern.elements
-					.slice(1)
-					.some((element) => element != null && isPatternMutated(element, callback))
-			: isPatternMutated(pattern, callback);
+	/** Checks a pattern that gets the value. Primitives such as `length` in `{ length } = v.filter(f)` are skipped. */
+	function isTargetMutated(
+		pattern: TSESTree.Node,
+		value: TSESTree.Node,
+		callback: InlineFunction | null
+	): boolean {
+		return isPartsMutated(pattern, (key) => isPrimitiveMember(value, key), callback);
 	}
 
 	/** Checks a pattern that gets an element of the iterable. */
@@ -1039,9 +1050,31 @@ function createMutationChecker(context: RuleContext) {
 		iterable: TSESTree.Node,
 		callback: InlineFunction | null
 	): boolean {
-		return hasEntries(iterable)
-			? isPairMutated(pattern, callback)
-			: isPatternMutated(pattern, callback);
+		return isPartsMutated(pattern, (key) => key === '0' && hasEntries(iterable), callback);
+	}
+
+	function isPartsMutated(
+		pattern: TSESTree.Node,
+		isPrimitiveKey: (key: string | null) => boolean,
+		callback: InlineFunction | null
+	): boolean {
+		function isMutated(key: string | null, target: TSESTree.Node): boolean {
+			return !(isPlainTarget(target) && isPrimitiveKey(key)) && isPatternMutated(target, callback);
+		}
+
+		if (pattern.type === 'ArrayPattern') {
+			return pattern.elements.some(
+				(element, index) => element != null && isMutated(String(index), element)
+			);
+		}
+		if (pattern.type === 'ObjectPattern') {
+			return pattern.properties.some((property) =>
+				property.type === 'Property'
+					? isMutated(getPropertyName(property), property.value)
+					: isPatternMutated(property.argument, callback)
+			);
+		}
+		return isPatternMutated(pattern, callback);
 	}
 
 	/**
@@ -1130,13 +1163,16 @@ function createMutationChecker(context: RuleContext) {
 		callback: InlineFunction | null
 	): boolean {
 		const callee = unwrapTS(call.callee);
-		if (
-			callee.type === 'MemberExpression' &&
-			SEARCH_METHODS.has(getPropertyName(callee) ?? '') &&
-			isBuiltIn(callee.object)
-		) {
-			// e.g. `['a', 'b'].includes(v.type)` or `v.items.indexOf(item)`
-			return false;
+		if (callee.type === 'MemberExpression') {
+			const method = getPropertyName(callee) ?? '';
+			if (
+				// e.g. `['a', 'b'].includes(v.type)` or `v.items.indexOf(item)`
+				(SEARCH_METHODS.has(method) && isBuiltIn(callee.object)) ||
+				// e.g. `String(a.id).split(v.separator)`. Methods of strings only read their arguments.
+				(READ_METHODS.has(method) && isPrimitive(resolveAlias(callee.object)))
+			) {
+				return false;
+			}
 		}
 		const name = getGlobalName(callee);
 		if (name == null) return true;
@@ -1187,7 +1223,8 @@ function createMutationChecker(context: RuleContext) {
 					// e.g. `{ ...helper, a: v }` or `{ map: helper, a: v }`. `helper` may be a method.
 					node.properties.some((prop) =>
 						prop.type === 'SpreadElement'
-							? prop !== member
+							? // e.g. `{ ...item, a: item.a }`. Parts of the object are data.
+								prop !== member && !isPartOfObject(prop.argument)
 							: READ_METHODS.has(getPropertyName(prop) ?? '') ||
 								SHARING_METHODS.has(getPropertyName(prop) ?? '')
 					))
@@ -1340,10 +1377,7 @@ function createMutationChecker(context: RuleContext) {
 					if (call?.type === 'CallExpression' && call.callee === parent) {
 						return isMethodCallMutated(call, parent, callback);
 					}
-					const name = getPropertyName(parent);
-					isPrimitivePart =
-						(name === 'length' && isNewArray(resolveAlias(parent.object))) ||
-						(name === '0' && isEntry(parent.object));
+					isPrimitivePart = isPrimitiveMember(parent.object, getPropertyName(parent));
 					node = parent;
 					continue;
 				}
@@ -1365,7 +1399,7 @@ function createMutationChecker(context: RuleContext) {
 				case 'AssignmentExpression':
 					if (!['=', '||=', '&&=', '??='].includes(parent.operator)) return false;
 					// e.g. `a = v`. The result has it, too.
-					if (isPatternMutated(parent.left, callback)) return true;
+					if (isTargetMutated(parent.left, node, callback)) return true;
 					node = parent;
 					continue;
 				case 'AssignmentPattern': {
@@ -1377,9 +1411,7 @@ function createMutationChecker(context: RuleContext) {
 				case 'VariableDeclarator':
 					// e.g. `const a = v`
 					if (parent.init !== node) return true;
-					return isEntry(node)
-						? isPairMutated(parent.id, callback)
-						: isPatternMutated(parent.id, callback);
+					return isTargetMutated(parent.id, node, callback);
 				case 'ForOfStatement':
 					// e.g. `for (const item of v)`
 					return isElementMutated(
@@ -1445,7 +1477,10 @@ function createMutationChecker(context: RuleContext) {
 	}
 
 	/** Checks whether the expression always has a primitive value, which can't be mutated. */
-	function isPrimitive(expression: TSESTree.Node): boolean {
+	function isPrimitive(
+		expression: TSESTree.Node,
+		variables = new FindVariableContext(context)
+	): boolean {
 		const node = unwrapTS(expression);
 		switch (node.type) {
 			case 'Literal':
@@ -1457,11 +1492,14 @@ function createMutationChecker(context: RuleContext) {
 				return true;
 			case 'LogicalExpression':
 				// The left of `a && b` is the result only when it is falsy.
-				return (node.operator === '&&' || isPrimitive(node.left)) && isPrimitive(node.right);
+				return (
+					(node.operator === '&&' || isPrimitive(node.left, variables)) &&
+					isPrimitive(node.right, variables)
+				);
 			case 'ConditionalExpression':
-				return isPrimitive(node.consequent) && isPrimitive(node.alternate);
+				return isPrimitive(node.consequent, variables) && isPrimitive(node.alternate, variables);
 			case 'SequenceExpression':
-				return isPrimitive(node.expressions[node.expressions.length - 1]);
+				return isPrimitive(node.expressions[node.expressions.length - 1], variables);
 			case 'Identifier':
 				return node.name === 'undefined' && getGlobalName(node) != null;
 			case 'CallExpression': {
@@ -1474,15 +1512,15 @@ function createMutationChecker(context: RuleContext) {
 				return (
 					READ_METHODS.has(method) &&
 					!READ_OBJECT_METHODS.has(method) &&
-					(isPrimitive(callee.object) || isNewArray(callee.object))
+					isBuiltIn(callee.object, variables)
 				);
 			}
 			case 'ChainExpression':
-				return isPrimitive(node.expression);
+				return isPrimitive(node.expression, variables);
 			case 'MemberExpression':
 				return (
 					getPropertyName(node) === 'length' &&
-					(isPrimitive(node.object) || isNewArray(resolveAlias(node.object)))
+					(isPrimitive(node.object, variables) || isNewArray(resolveAlias(node.object), variables))
 				);
 			default:
 				return false;
@@ -1544,7 +1582,7 @@ function createMutationChecker(context: RuleContext) {
 		returningCallbacks.clear();
 		const values = getAssignedValues(variable);
 		// e.g. `v = count * 2`. A primitive can't be mutated.
-		if (values?.every(isPrimitive)) return false;
+		if (values?.every((value) => isPrimitive(value))) return false;
 		// e.g. `v = { get a() { ... } }`. The rule assumes the object is data.
 		if (values?.some(hasCode)) return true;
 		return isVariableMutated(variable, null);
