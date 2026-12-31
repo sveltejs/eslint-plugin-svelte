@@ -26,7 +26,6 @@ const UNKNOWN = '\uE000';
 const RESOLVED = '\uE001';
 /** Another base path or URL from `$app/paths`. Any text can follow it. */
 const OPEN = '\uE002';
-
 /** The result of a function that is `resolve()` or `asset()` only in some cases. */
 const SOMETIMES_RESOLVED = '\uE003';
 
@@ -64,10 +63,12 @@ function problemOf(url: Url, isLink: boolean): Problem | null {
 	return /^[/\\]/u.test(text) ? 'missing' : 'unverified';
 }
 
-/** Whether all of the URLs that do not use `resolve()` need it, or none of them. */
-function areAlike(urls: Url[]): boolean {
-	const others = urls.filter((url) => url && !url.startsWith(RESOLVED) && !url.startsWith(OPEN));
-	return new Set(others.map((url) => problemOf(url, true))).size <= 1;
+/** Whether only some of the URLs are reported. A missing URL does not count. */
+function areMixed(urls: Url[]): boolean {
+	const problems = urls
+		.filter(Boolean)
+		.map((url) => (problemOf(url, true) ?? 'unverified') === 'unverified');
+	return new Set(problems).size > 1;
 }
 
 function hasExternalToken(rel: Url): boolean | null {
@@ -122,6 +123,8 @@ type Purpose = 'urls' | 'functions' | 'objects';
 
 type Attribute = AST.SvelteStartTag['attributes'][number];
 
+type ImportDefinition = Extract<Definition, { type: DefinitionType.ImportBinding }>;
+
 type LiteralObject = TSESTree.ObjectExpression | TSESTree.ArrayExpression;
 
 /** Methods of arrays that only compare or read the items. */
@@ -134,14 +137,8 @@ const ITEMS = Symbol('items');
 type Key = string | null | typeof ITEMS;
 
 /** Inside these, the code may use only some of the items of a list. */
-const GUARDS = new Set<string>([
-	'ConditionalExpression',
-	'LogicalExpression',
-	'IfStatement',
-	'SwitchCase',
-	'BlockStatement',
-	'SvelteIfBlock'
-]);
+const GUARD =
+	/^(?:(?:Conditional|Logical)Expression|(?:If|Block)Statement|SwitchCase|SvelteIfBlock)$/u;
 
 /** Reads the values of expressions, through constants and objects that the code only reads. */
 class UrlEvaluator {
@@ -152,7 +149,10 @@ class UrlEvaluator {
 	/** The text that null and undefined give in `href="{a}{b}"`. */
 	private readonly nullishText: string;
 
-	private readonly urls = new Map<TSESTree.Node, Url[]>();
+	private readonly urls = new Map<TSESTree.Node, { urls: Url[]; isPicked: boolean }>();
+
+	/** Whether the value in evaluation comes from one of several items or objects. */
+	private isPicked = false;
 
 	/** The definitions that each identifier can refer to. */
 	private readonly definitions = new Map<TSESTree.Node, Definition[]>();
@@ -173,9 +173,8 @@ class UrlEvaluator {
 		this.context = context;
 		this.tsTools = getTypeScriptTools(context);
 		this.nullishText = getSvelteContext(context)?.svelteVersion === '3/4' ? UNKNOWN : '';
-		for (const reference of context.sourceCode.scopeManager.scopes.flatMap(
-			(scope) => scope.references
-		)) {
+		const references = context.sourceCode.scopeManager.scopes.flatMap((scope) => scope.references);
+		for (const reference of references) {
 			if (!reference.resolved) continue;
 			const definitions = visibleDefinitions(reference.resolved, reference.identifier);
 			this.definitions.set(reference.identifier, definitions);
@@ -202,14 +201,12 @@ class UrlEvaluator {
 		let last: Attribute | null = null;
 		for (const attribute of startTag.attributes) {
 			if (attribute.type === 'SvelteSpreadAttribute') {
-				const previous = urls;
 				const sources = unique(this.propertiesOf([attribute.argument], name, 'urls'));
-				urls = unique(
-					sources.flatMap((source) =>
-						source === undefined ? previous : this.evaluateSource(source)
-					)
-				);
-				if (sources.some((source) => source)) last = attribute;
+				this.isPicked = false;
+				urls = this.evaluateSources(sources, attribute.argument, urls);
+				if (sources.some(Boolean) || (!last && sources.some((source) => source !== undefined))) {
+					last = attribute;
+				}
 			} else if (
 				(attribute.type === 'SvelteAttribute' || attribute.type === 'SvelteShorthandAttribute') &&
 				attribute.key.name === name
@@ -229,21 +226,32 @@ class UrlEvaluator {
 		return parts.length === 1 ? parts[0] : concat(parts, this.nullishText);
 	}
 
-	private evaluateSource(source: Source): Url[] {
-		if (source === undefined) return [null];
-		if (source === 'base' || source === 'assets') return [OPEN];
-		return source === null || typeof source === 'string' ? [UNKNOWN] : this.evaluate(source);
+	/** `missing` is the value if there is no source. */
+	private evaluateSources(sources: Source[], node: TSESTree.Node, missing: Url[]): Url[] {
+		const urls = sources.flatMap((source) => {
+			if (source === undefined) return missing;
+			if (source === 'base' || source === 'assets') return [OPEN];
+			return source === null || typeof source === 'string' ? [UNKNOWN] : this.evaluate(source);
+		});
+		this.isPicked ||= sources.length > 1;
+		// The code may use only the items that are fine, as in `link.external ? link.href : …`.
+		return this.isPicked && areMixed(urls) && this.isGuarded(node) ? [UNKNOWN] : unique(urls);
 	}
 
 	public evaluate(node: TSESTree.Node): Url[] {
-		let urls = this.urls.get(node);
-		if (urls === undefined) {
+		let result = this.urls.get(node);
+		if (result === undefined) {
 			// For a value that depends on itself.
-			this.urls.set(node, [UNKNOWN]);
-			urls = unique(this.applyType(node, this.evaluateNode(node)));
-			this.urls.set(node, urls);
+			this.urls.set(node, { urls: [UNKNOWN], isPicked: false });
+			const isPicked = this.isPicked;
+			this.isPicked = false;
+			const urls = unique(this.applyType(node, this.evaluateNode(node)));
+			result = { urls, isPicked: this.isPicked };
+			this.urls.set(node, result);
+			this.isPicked = isPicked;
 		}
-		return urls;
+		this.isPicked ||= result.isPicked;
+		return result.urls;
 	}
 
 	private evaluateNode(original: TSESTree.Node): Url[] {
@@ -296,30 +304,46 @@ class UrlEvaluator {
 				);
 			}
 			case 'Identifier':
-			case 'MemberExpression': {
-				const urls = this.sourcesOf(node, 'urls').flatMap((source) => this.evaluateSource(source));
-				return areAlike(urls) || !this.isGuarded(node) ? urls : [UNKNOWN];
-			}
+			case 'MemberExpression':
+				return this.evaluateSources(this.sourcesOf(node, 'urls'), node, [null]);
 			default:
 				return [UNKNOWN];
 		}
 	}
 
-	/** Whether the code may use only some items, as in `link.external ? link.href : …`. */
-	private isGuarded(node: TSESTree.Identifier | TSESTree.MemberExpression): boolean {
-		let root: TSESTree.Node = node;
+	/**
+	 * Whether a condition may select the items that a value comes from. For the list of `{#each}`, only
+	 * conditions in another `{#each}` do.
+	 */
+	private isGuarded(node: TSESTree.Node, isList = false, seen = new Set<unknown>()): boolean {
+		let root = this.unwrap(node);
 		while (root.type === 'MemberExpression') root = this.unwrap(root.object);
+		if (root.type === 'ConditionalExpression' || root.type === 'LogicalExpression') {
+			// `link.external ? link : null`
+			const branches = 'test' in root ? [root.consequent, root.alternate] : [root.left, root.right];
+			return branches.some((value) => this.valuesOf(value, 'objects').length > 1);
+		}
 		const variable = root.type === 'Identifier' ? findVariable(this.context, root) : null;
-		let current: TSESTree.Node = node;
-		while (current.parent && current.parent !== variable?.scope.block) {
-			const parent = current.parent as TSESTree.Node | AST.SvelteIfBlock;
+		if (variable === null || seen.has(variable)) return false;
+		seen.add(variable);
+		const block = variable.scope.block as TSESTree.Node | AST.SvelteEachBlock;
+		let isConditional = false;
+		let isInEach = !isList || block.type === 'SvelteEachBlock';
+		for (let current = node; current.parent && current.parent !== block; current = current.parent) {
+			const parent = current.parent as TSESTree.Node | AST.SvelteNode;
 			// `link.href ?? '#'` uses all items.
 			const isFirst =
 				parent.type === 'LogicalExpression' && parent.operator !== '&&' && parent.left === current;
-			if (GUARDS.has(parent.type) && !isFirst) return true;
-			current = current.parent;
+			isConditional ||= GUARD.test(parent.type) && !isFirst;
+			isInEach ||= isConditional && parent.type === 'SvelteEachBlock';
 		}
-		return false;
+		if (isConditional && isInEach) return true;
+		let owner = variable.defs[0]?.name as TSESTree.Node | AST.SvelteEachBlock | null | undefined;
+		while (owner && owner.type !== 'VariableDeclarator' && owner.type !== 'SvelteEachBlock') {
+			owner = owner.parent as TSESTree.Node | AST.SvelteEachBlock | null | undefined;
+		}
+		if (owner?.type === 'SvelteEachBlock') return this.isGuarded(owner.expression, true, seen);
+		return Boolean(owner?.init) && this.isGuarded(owner!.init!, isList, seen);
 	}
 
 	/** Without TypeScript syntax, `?.` and the runes that keep a value. */
@@ -424,7 +448,10 @@ class UrlEvaluator {
 		return definitions.flatMap((definition) => {
 			if (definition.type === 'ImportBinding') return [pathsExportOf(definition)];
 			// The function of a parameter or a prop is not known, also if there is a default value.
-			if (isParameter(definition) || this.isProp(definition)) return [''];
+			// The items of `{#each}` are also defined as parameters.
+			const { type } = definition.node as TSESTree.Node | AST.SvelteNode;
+			const isParameter = definition.type === 'Parameter' && type !== 'SvelteEachBlock';
+			if (isParameter || this.isProp(definition)) return [''];
 			const writes = this.referencesOf(definition).filter((reference) => reference.isWrite());
 			if (writes.length > 0 && purpose !== 'functions') return [null];
 			return [definition.name, ...writes.map(({ identifier }) => identifier)].flatMap((name) =>
@@ -437,25 +464,24 @@ class UrlEvaluator {
 	private sourcesOfPattern(pattern: TSESTree.Node, purpose: Purpose): Source[] {
 		const parent = pattern.parent as TSESTree.Node | AST.SvelteEachBlock;
 		switch (parent.type) {
-			case 'VariableDeclarator':
+			case 'VariableDeclarator': {
+				const loop = parent.parent.parent;
+				if (loop.type === 'ForOfStatement') return this.propertiesOf([loop.right], ITEMS, purpose);
 				return [parent.init ?? (purpose === 'functions' ? undefined : null)];
+			}
 			case 'AssignmentExpression':
 				return [parent.right];
 			case 'SvelteEachBlock':
 				if (parent.context !== pattern) return [''];
 				return this.propertiesOf([parent.expression], ITEMS, purpose);
 			case 'Property':
-				return this.propertiesOf(
-					this.sourcesOfPattern(parent.parent, purpose),
-					getPropertyName(parent),
-					purpose
-				);
-			case 'ArrayPattern':
-				return this.propertiesOf(
-					this.sourcesOfPattern(parent, purpose),
-					String(parent.elements.indexOf(pattern as TSESTree.DestructuringPattern)),
-					purpose
-				);
+			case 'ArrayPattern': {
+				const [object, key] =
+					parent.type === 'Property'
+						? [parent.parent, this.keyOf(parent)]
+						: [parent, String(parent.elements.indexOf(pattern as TSESTree.DestructuringPattern))];
+				return this.propertiesOf(this.sourcesOfPattern(object, purpose), key, purpose);
+			}
 			case 'AssignmentPattern':
 				if (purpose !== 'functions') return [null];
 				return [...this.sourcesOfPattern(parent, purpose), parent.right];
@@ -466,8 +492,8 @@ class UrlEvaluator {
 		}
 	}
 
-	private keyOf(node: TSESTree.MemberExpression): string | null {
-		return getPropertyName(node, getScope(this.context, node));
+	private keyOf(node: TSESTree.MemberExpression | TSESTree.Property): string | null {
+		return getPropertyName(node, node.computed ? getScope(this.context, node) : undefined);
 	}
 
 	private propertiesOf(objects: Source[], key: Key, purpose: Purpose): Source[] {
@@ -493,10 +519,11 @@ class UrlEvaluator {
 			return [isMoved ? null : itemOf(items[Number(key)])];
 		}
 		if (typeof key !== 'string') return [null];
-		const last = object.properties.filter((it) => [key, null].includes(keyOfProperty(it))).pop();
-		if (!last) return [undefined];
-		const isKnown = last.type === 'Property' && last.kind === 'init' && keyOfProperty(last) === key;
-		return [isKnown ? (last.value as TSESTree.Expression) : null];
+		const names = object.properties.map((it) => (it.type === 'Property' ? this.keyOf(it) : null));
+		const index = Math.max(names.lastIndexOf(key), names.lastIndexOf(null));
+		if (index === -1) return [undefined];
+		const { kind, value } = object.properties[index] as TSESTree.Property;
+		return [names[index] === key && kind === 'init' ? (value as TSESTree.Expression) : null];
 	}
 
 	/** Whether the code only reads the object, and everything that contains it. */
@@ -529,41 +556,48 @@ class UrlEvaluator {
 			(value) => value === null || isLiteralObject(value)
 		);
 		if (!canBeObject) return true;
+		// The variables that get the value or its items. An assignment is `$: links = []`.
+		let pattern: TSESTree.Node | null = null;
+		if (parent.type === 'VariableDeclarator') pattern = parent.id;
+		else if (parent.type === 'SvelteEachBlock' && parent.expression === node)
+			pattern = parent.context;
+		else if (parent.type === 'AssignmentExpression' && parent.left.type === 'Identifier')
+			pattern = parent.left;
+		else if (parent.type === 'ForOfStatement' && parent.left.type === 'VariableDeclaration') {
+			pattern = parent.left.declarations[0].id;
+		}
+		if (pattern) {
+			return [...iterateIdentifiers(pattern as TSESTree.DestructuringPattern)].every((name) => {
+				const definitions = this.definitionsOf(name);
+				if (definitions.length !== 1 || this.isProp(definitions[0])) return false;
+				if (seen.has(definitions[0])) return true;
+				seen.add(definitions[0]);
+				return this.referencesOf(definitions[0]).every(
+					(reference) => !reference.isWrite() && this.isOnlyRead(reference.identifier, seen)
+				);
+			});
+		}
 		switch (parent.type) {
-			case 'VariableDeclarator':
-			case 'SvelteEachBlock': {
-				const pattern = parent.type === 'SvelteEachBlock' ? parent.context : parent.id;
-				if (!pattern || (parent.type === 'SvelteEachBlock' && parent.expression !== node))
-					return true;
-				return [...iterateIdentifiers(pattern)].every((name) => {
-					const definitions = this.definitionsOf(name);
-					if (definitions.length !== 1 || this.isProp(definitions[0])) return false;
-					if (seen.has(definitions[0])) return true;
-					seen.add(definitions[0]);
-					return this.referencesOf(definitions[0]).every(
-						(reference) => !reference.isWrite() && this.isOnlyRead(reference.identifier, seen)
-					);
-				});
-			}
 			case 'Property':
 				return parent.key === node || this.isOnlyRead(parent.parent, seen);
 			case 'MemberExpression':
-				return parent.property === node || this.isOnlyRead(parent, seen);
 			case 'ConditionalExpression':
-				return parent.test === node || this.isOnlyRead(parent, seen);
 			case 'ArrayExpression':
 			case 'LogicalExpression':
-				return this.isOnlyRead(parent, seen);
+				return (
+					('property' in parent && parent.property === node) ||
+					('test' in parent && parent.test === node) ||
+					this.isOnlyRead(parent, seen)
+				);
 			case 'SpreadElement':
 				return parent.parent.type !== 'CallExpression' && this.isOnlyRead(parent.parent, seen);
 			case 'SvelteMustacheTag':
 				return parent.parent.type !== 'SvelteAttribute';
-			case 'SvelteSpreadAttribute': {
-				const element = parent.parent.parent;
-				return element.type === 'SvelteElement' && element.kind === 'html';
-			}
+			case 'SvelteSpreadAttribute':
+				return (parent.parent.parent as AST.SvelteElement).kind === 'html';
 			case 'ForInStatement':
 			case 'IfStatement':
+			case 'SvelteEachBlock':
 			case 'SvelteIfBlock':
 			case 'UnaryExpression':
 			case 'TemplateLiteral':
@@ -583,60 +617,59 @@ class UrlEvaluator {
 		if (!this.tsTools || !tsNode) return urls;
 		const { service, ts } = this.tsTools;
 		const checker = service.program.getTypeChecker();
-		const written = this.writtenTypeOf(node);
-		if (written && this.isResolvedPathname(checker.getNonNullableType(written))) {
-			return urls.map((url) => (url && !url.startsWith(OPEN) ? RESOLVED : url));
-		}
-
-		function isKnown(url: Url) {
-			return url && url !== UNKNOWN && url !== SOMETIMES_RESOLVED;
-		}
-
-		if (urls.every(isKnown)) return urls;
-		const type = checker.getTypeAtLocation(tsNode);
-		const nonNullable = checker.getNonNullableType(type);
-		if (urls.some((url) => url && !isKnown(url)) && this.isResolvedPathname(nonNullable)) {
-			return [RESOLVED, ...(type === nonNullable ? [] : [null]), ...urls.filter(isKnown)];
+		const written = this.writtenTypesOf(node).find((type) => this.isResolvedPathname(type));
+		const known = urls.filter(
+			(url) => typeof url === 'string' && url !== UNKNOWN && url !== SOMETIMES_RESOLVED
+		);
+		const fixed = known.map((url) => (written && url && !url.startsWith(OPEN) ? RESOLVED : url));
+		if (known.length === urls.length) return fixed;
+		const actual = checker.getTypeAtLocation(tsNode);
+		const type = this.isResolvedPathname(actual) ? actual : (written ?? actual);
+		const isNullable = type !== checker.getNonNullableType(type);
+		if (urls.some((url) => url && !known.includes(url)) && this.isResolvedPathname(type)) {
+			return [RESOLVED, ...(isNullable ? [null] : []), ...fixed];
 		}
 		const falsy = ts.TypeFlags.BooleanLike | ts.TypeFlags.Any | ts.TypeFlags.Unknown;
 		const canBeFalsy =
-			type !== nonNullable ||
-			(type.isUnion() ? type.types : [type]).some(({ flags }) => flags & falsy);
-		return canBeFalsy ? urls : urls.filter((url) => url !== null && url !== false);
+			isNullable || (type.isUnion() ? type.types : [type]).some(({ flags }) => flags & falsy);
+		return [...fixed, ...urls.filter((url) => !known.includes(url) && (url || canBeFalsy))];
 	}
 
-	/** The type that the author wrote for the value, and not one that TypeScript inferred. */
-	private writtenTypeOf(node: TSESTree.Node): TS.Type | undefined {
+	/** The types that the author wrote for the value, and not one that TypeScript inferred. */
+	private writtenTypesOf(node: TSESTree.Node): TS.Type[] {
 		const { service, ts } = this.tsTools!;
 		const checker = service.program.getTypeChecker();
 		const parent = node.parent!;
 		const isRune = parent.type === 'CallExpression' && this.unwrap(parent) !== parent;
-		if (
-			['TSAsExpression', 'TSTypeAssertion', 'TSSatisfiesExpression'].includes(parent.type) ||
-			(parent.type === 'VariableDeclarator' && parent.id.typeAnnotation) ||
-			// `$state<Link[]>([])`
-			(isRune && parent.typeArguments)
-		) {
-			const tsNode = service.esTreeNodeToTSNodeMap.get(node as never) as TS.Expression | undefined;
-			return tsNode && checker.getContextualType(tsNode);
+		let written: TSESTree.Node | undefined;
+		if (parent.type === 'VariableDeclarator') written = parent.id.typeAnnotation?.typeAnnotation;
+		else if (isRune) written = parent.typeArguments?.params[0];
+		else if (/^TS(?:As|Satisfies)Expression$|^TSTypeAssertion$/u.test(parent.type)) {
+			written = (parent as TSESTree.TSAsExpression).typeAnnotation;
 		}
+		const typeNode = written && service.esTreeNodeToTSNodeMap.get(written as never);
+		if (typeNode) return [checker.getTypeAtLocation(typeNode)];
 		if (isRune || parent.type === 'ConditionalExpression' || parent.type === 'LogicalExpression') {
-			return this.writtenTypeOf(parent);
+			return this.writtenTypesOf(parent);
 		}
 		const isProperty = parent.type === 'Property' && parent.parent.type === 'ObjectExpression';
-		if (!isProperty && parent.type !== 'ArrayExpression') return undefined;
-		const type = this.writtenTypeOf(isProperty ? parent.parent : parent);
-		if (!type) return undefined;
-		const object = checker.getNonNullableType(type);
-		if (!isProperty) return checker.getIndexTypeOfType(object, ts.IndexKind.Number);
-		const property = checker.getPropertyOfType(object, getPropertyName(parent) ?? '');
-		return property
-			? checker.getTypeOfSymbol(property)
-			: checker.getIndexTypeOfType(object, ts.IndexKind.String);
+		if (!isProperty && parent.type !== 'ArrayExpression') return [];
+		const key = isProperty
+			? this.keyOf(parent)
+			: String((parent as TSESTree.ArrayExpression).elements.indexOf(node as never));
+		const kind = isProperty ? ts.IndexKind.String : ts.IndexKind.Number;
+		return this.writtenTypesOf(isProperty ? parent.parent : parent)
+			.map((type) => checker.getNonNullableType(type))
+			.flatMap((type) => (type.isUnion() ? type.types : [type]))
+			.flatMap((type) => {
+				const property = checker.getPropertyOfType(type, key ?? '');
+				if (property) return [checker.getTypeOfSymbol(property)];
+				return checker.getIndexTypeOfType(type, kind) ?? [];
+			});
 	}
 
-	/** Whether the type is `ResolvedPathname` from `$app/types`. */
-	private isResolvedPathname(type: TS.Type): boolean {
+	/** Whether the type is `ResolvedPathname` from `$app/types`, without null and undefined. */
+	private isResolvedPathname(nullable: TS.Type): boolean {
 		const { service, ts } = this.tsTools!;
 		const checker = service.program.getTypeChecker();
 		if (this.resolvedPathname === undefined) {
@@ -645,11 +678,10 @@ class UrlEvaluator {
 				types && checker.getExportsOfModule(types).find(({ name }) => name === 'ResolvedPathname');
 			const resolved = symbol ? checker.getDeclaredTypeOfSymbol(symbol) : null;
 			// Before `svelte-kit sync`, it is any string.
-			this.resolvedPathname =
-				resolved && !checker.isTypeAssignableTo(checker.getStringType(), resolved)
-					? resolved
-					: null;
+			const isAny = resolved && checker.isTypeAssignableTo(checker.getStringType(), resolved);
+			this.resolvedPathname = isAny ? null : resolved;
 		}
+		const type = checker.getNonNullableType(nullable);
 		// `Pathname` is assignable to `ResolvedPathname`, but not the other way around.
 		return (
 			this.resolvedPathname !== null &&
@@ -664,10 +696,6 @@ function itemOf(item: TSESTree.ArrayExpression['elements'][number] | undefined):
 	return item?.type === 'SpreadElement' ? null : (item ?? undefined);
 }
 
-function keyOfProperty(property: TSESTree.ObjectLiteralElement): string | null {
-	return property.type === 'Property' ? getPropertyName(property) : null;
-}
-
 function isLiteralObject(value: Source): value is LiteralObject {
 	return (
 		typeof value === 'object' &&
@@ -675,17 +703,7 @@ function isLiteralObject(value: Source): value is LiteralObject {
 	);
 }
 
-/** The items of `{#each}` are also defined as parameters. */
-function isParameter({ type, node }: Definition): boolean {
-	return (
-		type === 'Parameter' && (node as TSESTree.Node | AST.SvelteNode).type !== 'SvelteEachBlock'
-	);
-}
-
-function pathsExportOf({
-	parent,
-	node
-}: Extract<Definition, { type: DefinitionType.ImportBinding }>): string {
+function pathsExportOf({ parent, node }: ImportDefinition): string {
 	if (parent.type !== 'ImportDeclaration' || parent.source.value !== '$app/paths') return '';
 	if (node.type === 'ImportNamespaceSpecifier') return '*';
 	if (node.type !== 'ImportSpecifier') return '';
@@ -712,14 +730,10 @@ function isWritten(node: TSESTree.Node, parent: TSESTree.Node | AST.SvelteNode):
 }
 
 /** The operands of `a + b + c`. */
-function addends(node: TSESTree.BinaryExpression): TSESTree.Node[] {
-	const result: TSESTree.Node[] = [];
-	let left: TSESTree.Node = node;
-	while (left.type === 'BinaryExpression' && left.operator === '+') {
-		result.unshift(left.right);
-		left = left.left;
-	}
-	return [left, ...result];
+function addends(node: TSESTree.Node): TSESTree.Node[] {
+	return node.type === 'BinaryExpression' && node.operator === '+'
+		? [...addends(node.left), node.right]
+		: [node];
 }
 
 /**
@@ -730,14 +744,9 @@ function visibleDefinitions(variable: Variable | null, node: TSESTree.Node): Def
 	// `$href` is the value of the store `href`.
 	if (variable === null || variable.name !== (node as TSESTree.Identifier).name) return [];
 	const definitions = variable.defs.filter(
-		(definition) =>
-			definition.type !== 'Type' &&
-			!(
-				definition.type === 'ImportBinding' &&
-				[definition.parent, definition.node].some(
-					(imported) => 'importKind' in imported && imported.importKind === 'type'
-				)
-			)
+		({ type, parent, node: definition }) =>
+			type !== 'Type' &&
+			![parent, definition].some((it) => it && 'importKind' in it && it.importKind === 'type')
 	);
 	if (definitions.length < 2) return definitions;
 	const inModule = definitions.filter(({ name }) => isInModule(name));
@@ -797,11 +806,7 @@ export default createRule('no-navigation-without-resolve', {
 			unverified: 'Cannot verify that this URL uses resolve().'
 		},
 		type: 'suggestion',
-		conditions: [
-			{
-				svelteKitVersions: ['1.0.0-next', '1', '2', '3']
-			}
-		]
+		conditions: [{ svelteKitVersions: ['1.0.0-next', '1', '2', '3'] }]
 	},
 	create(context) {
 		const options = context.options[0] ?? {};

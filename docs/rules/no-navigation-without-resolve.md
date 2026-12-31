@@ -35,7 +35,7 @@ The rule only reports what the code clearly shows. It follows:
 
 With type information, a value of the type `ResolvedPathname` from `$app/types` counts as resolved. For a path without a route, you can write `'/path' as ResolvedPathname`.
 
-Everything else is unknown, for example props, `data`, function results and reassigned variables. An array or an object is unknown as a whole if the file does more than read it, for example if it is changed, passed to a function or a component, or used with a method like `map()`. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If only some items of a list or some combinations of values are wrong, the URL is unknown where the code may select them, like `link.external ? link.href : resolve(link.href)`. The rule does not report unknown values, unless the `strict` option is on.
+Everything else is unknown, for example props, `data`, function results and reassigned variables. An array or an object is unknown as a whole if the file does more than read it, for example if it is changed, passed to a function or a component, or used with a method like `map()`. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If only some items of a list or some combinations of values are wrong, the URL is unknown where the code may select them, in a condition like `link.external ? link.href : resolve(link.href)` or in a function body. The rule does not report unknown values, unless the `strict` option is on.
 
 <!--eslint-skip-->
 
