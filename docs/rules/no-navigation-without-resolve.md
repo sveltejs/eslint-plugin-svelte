@@ -31,11 +31,11 @@ The rule only reports what the code clearly shows. It follows:
 - literals, and the start of template literals and concatenations
 - each branch of `? :`, `&&`, `||` and `??`
 - variables that are never reassigned, also with `$state()` and `$derived()`
-- items of array and object literals that the file only reads, also in `{#each}`
+- items of array and object literals that the file only reads, also in `{#each}` and `<a {...attrs}>`
 
 With type information, a value of the type `ResolvedPathname` from `$app/types` counts as resolved. For a path without a route, you can write `'/path' as ResolvedPathname`.
 
-Everything else is unknown, for example props, `data`, function results, reassigned variables, items after a spread or from a copy like `[...links]`, default values in destructuring, and arrays or objects that may be changed or are passed to a function. Methods with a callback, like `links.some(…)`, count as a change. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If a list has both external and internal URLs, its items are also unknown inside a condition, like `link.external ? link.href : resolve(link.href)`. A text made from two or more parts that each have several values is unknown if only some combinations are wrong, like `link.origin + link.path`. The rule does not report unknown values, unless the `strict` option is on.
+Everything else is unknown, for example props, `data`, function results and reassigned variables. An array or an object is unknown as a whole if the file does more than read it, for example if it is changed, passed to a function or a component, or used with a method like `map()`. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If only some items of a list or some combinations of values are wrong, the URL is unknown where the code may select them, like `link.external ? link.href : resolve(link.href)`. The rule does not report unknown values, unless the `strict` option is on.
 
 <!--eslint-skip-->
 
