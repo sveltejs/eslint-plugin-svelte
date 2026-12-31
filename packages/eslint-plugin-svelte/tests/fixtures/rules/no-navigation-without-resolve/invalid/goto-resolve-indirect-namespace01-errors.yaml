@@ -1,0 +1,28 @@
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 26
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 27
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 28
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 29
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 30
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 31
+  column: 7
+  suggestions: null
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 32
+  column: 7
+  suggestions: null

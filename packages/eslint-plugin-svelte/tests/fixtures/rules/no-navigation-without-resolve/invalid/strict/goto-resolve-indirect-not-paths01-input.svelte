@@ -16,5 +16,4 @@
 	goto(other.asset('/c'));
 	goto(p.base + '/d');
 	goto(p.assets + '/e');
-	goto(r('/f'));
 </script>

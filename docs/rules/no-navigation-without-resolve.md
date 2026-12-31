@@ -22,6 +22,7 @@ It reports:
 
 - A URL that starts with `/`, like `/about` or `` `/blog/${slug}` ``. Use `resolve()`, or `asset()` for a file in `static`.
 - A path after `resolve()`, like `resolve('/blog') + '/' + slug`. Use `resolve('/blog/[slug]', { slug })` instead. A query (`?page=2`) or a hash (`#top`) can follow `resolve()`.
+- A call of a function that is `resolve()` or `asset()` only in some cases, like `const link = condition ? resolve : other` or `let link = resolve; link = other`. A function from a parameter or a prop is unknown.
 
 A link with `rel="external"` is not checked. `data-sveltekit-reload` does not exempt a link.
 
@@ -34,7 +35,7 @@ The rule only reports what the code clearly shows. It follows:
 
 With type information, a value of the type `ResolvedPathname` from `$app/types` counts as resolved. For a path without a route, you can write `'/path' as ResolvedPathname`.
 
-Everything else is unknown, for example props, `data`, function results, reassigned variables, names declared in both `<script module>` and `<script>`, items after a spread or from a copy like `[...links]`, default values in destructuring, and arrays or objects that may be changed or are passed to a function. Methods with a callback, like `links.some(…)`, count as a change. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If a list has both external and internal URLs, its items are also unknown inside a condition, like `link.external ? link.href : resolve(link.href)`. A text made from two or more parts that each have several values is unknown if only some combinations are wrong, like `link.origin + link.path`. The rule does not report unknown values, unless the `strict` option is on.
+Everything else is unknown, for example props, `data`, function results, reassigned variables, items after a spread or from a copy like `[...links]`, default values in destructuring, and arrays or objects that may be changed or are passed to a function. Methods with a callback, like `links.some(…)`, count as a change. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If a list has both external and internal URLs, its items are also unknown inside a condition, like `link.external ? link.href : resolve(link.href)`. A text made from two or more parts that each have several values is unknown if only some combinations are wrong, like `link.origin + link.path`. The rule does not report unknown values, unless the `strict` option is on.
 
 <!--eslint-skip-->
 

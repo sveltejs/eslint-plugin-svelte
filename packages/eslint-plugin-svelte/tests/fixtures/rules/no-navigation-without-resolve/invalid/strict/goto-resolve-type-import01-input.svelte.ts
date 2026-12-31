@@ -9,5 +9,4 @@ Link = local;
 
 export function go(guide: AssetPath) {
 	goto(AssetPath(guide));
-	goto(Link('/a'));
 }

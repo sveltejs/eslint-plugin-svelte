@@ -8,4 +8,3 @@
 </script>
 
 <a href={specialized('/a')}>A</a>
-<a href={reassigned('/a')}>A</a>

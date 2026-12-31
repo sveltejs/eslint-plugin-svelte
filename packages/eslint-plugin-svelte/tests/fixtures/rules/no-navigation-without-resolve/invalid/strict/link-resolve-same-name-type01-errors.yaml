@@ -6,7 +6,3 @@
   line: 14
   column: 4
   suggestions: null
-- message: Cannot verify that this URL uses resolve().
-  line: 15
-  column: 4
-  suggestions: null

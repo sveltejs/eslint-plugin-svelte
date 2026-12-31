@@ -13,7 +13,6 @@
 	export let { asset } = paths;
 </script>
 
-<a href={route('/')}>Home</a>
 <a href={prop('/')}>Home</a>
 <a href={renamed.resolve('/')}>Home</a>
 <a href={asset('/guide.pdf')}>Guide</a>

@@ -10,7 +10,3 @@
   line: 18
   column: 4
   suggestions: null
-- message: Cannot verify that this URL uses resolve().
-  line: 19
-  column: 4
-  suggestions: null

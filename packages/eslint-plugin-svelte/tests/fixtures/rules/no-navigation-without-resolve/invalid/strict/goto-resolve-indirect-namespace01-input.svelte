@@ -26,13 +26,6 @@
 	let late;
 	late = p;
 
-	goto(ns.asset('/d'));
-	goto(r1('/e'));
-	goto(maybePaths.asset('/f'));
-	goto(a1('/g'));
-	goto((Math.random() > 0.5 ? p : other).asset('/h'));
-	goto(fallback.resolve('/i'));
-	goto(r3('/j'));
 	goto(rest.base('/k'));
 	goto(cyclic.resolve('/l'));
 	goto(late.resolve('/m'));

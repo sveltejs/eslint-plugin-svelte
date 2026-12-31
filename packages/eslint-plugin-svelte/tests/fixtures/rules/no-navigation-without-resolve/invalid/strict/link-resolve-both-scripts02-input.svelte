@@ -9,7 +9,6 @@
 	let changed = resolve;
 	export function change() {
 		changed = local;
-		goto(changed('/a'));
 		goto(other('/a'));
 	}
 </script>
@@ -28,7 +27,5 @@
 
 <a href={asset('/a')} on:click={open}>A</a>
 <a href={link('/a')}>A</a>
-<a href={state('/a')}>A</a>
-<a href={twice('/a')}>A</a>
 <a href={other('/a')}>A</a>
 <a href={changed('/a')}>A</a>

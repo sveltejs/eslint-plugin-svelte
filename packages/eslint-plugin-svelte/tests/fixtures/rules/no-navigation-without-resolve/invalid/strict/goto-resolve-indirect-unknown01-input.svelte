@@ -11,8 +11,5 @@
 	const a = b;
 	const b = a;
 
-	goto(r('/a'));
-	goto(res('/b'));
-	goto(as('/c'));
 	goto(a('/d'));
 </script>
