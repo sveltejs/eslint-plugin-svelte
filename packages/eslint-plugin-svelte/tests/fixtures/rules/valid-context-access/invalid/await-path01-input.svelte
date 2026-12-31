@@ -65,6 +65,20 @@
 		}
 	} = {};
 
+	async function innerLoop() {
+		try {
+			const rows = await Promise.resolve([1, 2]);
+			for (const row of rows) {
+				if (row > 1) break;
+				console.log(row);
+			}
+		} finally {
+			loading = false;
+		}
+		return getContext('h');
+	}
+
+	innerLoop();
 	load();
 	computedKey();
 	withoutCatch();

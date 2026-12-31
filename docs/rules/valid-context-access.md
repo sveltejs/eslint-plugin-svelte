@@ -72,6 +72,7 @@ This rule only reports calls that certainly run after initialization, or before 
 - Functions in objects, arrays, classes and stores, functions that another function returns, and functions in variables that are assigned again.
 - Functions that are passed to other functions than the ones above. Only `untrack`, `flushSync`, `new Promise`, `Array.from` and the methods of arrays, such as `forEach`, are known to call the callback immediately.
 - An `await` that is not always executed before the call, such as in an `if` without `else`.
+- An `await` in `try`, for calls in its `catch` and `finally`, because an error can come before the `await`. An `await` in `finally`, for calls after a `break` or `continue` that leaves the `try`.
 - A top-level `await` in the same statement as the call, such as `setContext('user', await load())`, and an `await` in the same destructuring assignment.
 - Default values of parameters.
 - Props and events of components, props of `<slot>`, and event handlers with a spread attribute after them.
