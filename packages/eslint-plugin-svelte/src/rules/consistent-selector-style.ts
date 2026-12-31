@@ -11,6 +11,7 @@ import {
 	extractExpressionPrefixLiteral,
 	extractExpressionSuffixLiteral
 } from '../utils/expression-affixes.js';
+import type { RuleContext } from '../types.js';
 import { createRule } from '../utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
 
@@ -232,28 +233,20 @@ export default createRule('consistent-selector-style', {
 					if (attribute.type !== 'SvelteAttribute') {
 						continue;
 					}
-					for (const value of attribute.value) {
-						if (attribute.key.name === 'class' && value.type === 'SvelteMustacheTag') {
-							const prefix = extractExpressionPrefixLiteral(context, value.expression);
-							const suffix = extractExpressionSuffixLiteral(context, value.expression);
-							if (prefix === null && suffix === null) {
-								selections.class.universalSelector = true;
+					if (attribute.key.name !== 'class' && attribute.key.name !== 'id') {
+						continue;
+					}
+					const target = selections[attribute.key.name];
+					for (const [index, value] of attribute.value.entries()) {
+						if (value.type === 'SvelteMustacheTag') {
+							const affixes = extractAffixes(context, attribute.value, index);
+							if (affixes === null) {
+								target.universalSelector = true;
 							} else {
-								addToArrayMap(selections.class.affixes, [prefix, suffix], node);
+								addToArrayMap(target.affixes, affixes, node);
 							}
-						}
-						if (attribute.key.name === 'id') {
-							if (value.type === 'SvelteLiteral') {
-								addToArrayMap(selections.id.exact, value.value, node);
-							} else if (value.type === 'SvelteMustacheTag') {
-								const prefix = extractExpressionPrefixLiteral(context, value.expression);
-								const suffix = extractExpressionSuffixLiteral(context, value.expression);
-								if (prefix === null && suffix === null) {
-									selections.id.universalSelector = true;
-								} else {
-									addToArrayMap(selections.id.affixes, [prefix, suffix], node);
-								}
-							}
+						} else if (attribute.key.name === 'id' && attribute.value.length === 1) {
+							addToArrayMap(target.exact, value.value, node);
 						}
 					}
 				}
@@ -281,6 +274,57 @@ function addToArrayMap<T>(
 	value: AST.SvelteHTMLElement
 ): void {
 	map.set(key, (map.get(key) ?? []).concat(value));
+}
+
+/**
+ * Extracts the known prefix and suffix of the class name or ID that contains the expression at the given index,
+ * including any literal text touching the expression. Returns null if the name could be anything.
+ */
+function extractAffixes(
+	context: RuleContext,
+	values: AST.SvelteAttribute['value'],
+	index: number
+): [string | null, string | null] | null {
+	const value = values[index];
+	if (value.type !== 'SvelteMustacheTag') {
+		return null;
+	}
+	const expressionPrefix = extractExpressionPrefixLiteral(context, value.expression);
+	const expressionSuffix = extractExpressionSuffixLiteral(context, value.expression);
+	if (/\s/u.test(`${expressionPrefix ?? ''}${expressionSuffix ?? ''}`)) {
+		// The expression may contain multiple names.
+		return null;
+	}
+	const textBefore = extractTouchingText(values, index, -1);
+	const textAfter = extractTouchingText(values, index, 1);
+	const prefix =
+		textBefore === null || expressionPrefix === null ? null : textBefore + expressionPrefix;
+	const suffix =
+		textAfter === null || expressionSuffix === null ? null : expressionSuffix + textAfter;
+	return prefix === null && suffix === null ? null : [prefix, suffix];
+}
+
+/**
+ * Extracts the literal text between the expression at the given index and the closest whitespace (or the end of the attribute) in the given direction.
+ * Returns null if there is another expression before the whitespace.
+ */
+function extractTouchingText(
+	values: AST.SvelteAttribute['value'],
+	index: number,
+	direction: -1 | 1
+): string | null {
+	const neighbor = values[index + direction];
+	if (neighbor === undefined) {
+		return '';
+	}
+	if (neighbor.type !== 'SvelteLiteral') {
+		return null;
+	}
+	const tokens = neighbor.value.split(/\s+/u);
+	if (tokens.length === 1 && values[index + 2 * direction] !== undefined) {
+		return null;
+	}
+	return direction === -1 ? tokens[tokens.length - 1] : tokens[0];
 }
 
 /**

@@ -608,9 +608,16 @@ export function findClassesInAttribute(
 		| SvAST.SvelteAttachTag
 ): string[] {
 	if (attribute.type === 'SvelteAttribute' && attribute.key.name === 'class') {
-		return attribute.value.flatMap((value) =>
-			value.type === 'SvelteLiteral' ? value.value.split(/\s+/u).filter(Boolean) : []
-		);
+		return attribute.value.flatMap((value, index, values) => {
+			if (value.type !== 'SvelteLiteral') {
+				return [];
+			}
+			const tokens = value.value.split(/\s+/u);
+			// A token touching an adjacent expression is only a part of a class name.
+			if (index > 0) tokens.shift();
+			if (index < values.length - 1) tokens.pop();
+			return tokens.filter(Boolean);
+		});
 	}
 	if (attribute.type === 'SvelteDirective' && attribute.kind === 'Class') {
 		return [attribute.key.name.name];
