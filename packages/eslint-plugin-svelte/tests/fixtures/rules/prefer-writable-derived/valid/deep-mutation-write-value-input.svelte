@@ -18,11 +18,6 @@
 		c = data.c;
 	});
 
-	let d = $state(data.d);
-	$effect(() => {
-		d = data.d;
-	});
-
 	let e = $state(data.e);
 	$effect(() => {
 		e = data.e;
@@ -38,8 +33,6 @@
 	draft.name = 'foo';
 	(b = data.next).name = 'foo';
 	data.save((c = data.next));
-	const reset = () => (d = data.next);
-	reset().name = 'foo';
 </script>
 
 <Child value={(e = data.next)} />

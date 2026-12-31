@@ -1,0 +1,330 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 6
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $derived(data.a);
+        	;
+
+        	let b = $state(data.b);
+        	$effect(() => {
+        		b = data.b;
+        	});
+
+        	let d = $state(data.d);
+        	$effect(() => {
+        		d = data.d;
+        	});
+
+        	let e = $state(data.e);
+        	$effect(() => {
+        		e = data.e;
+        	});
+
+        	let f = $state(data.f);
+        	$effect(() => {
+        		f = data.f;
+        	});
+
+        	let g = $state(data.g);
+        	$effect(() => {
+        		g = data.g;
+        	});
+
+        	// Other code gets only a part of the object.
+        	data.save(a.id);
+        	const getName = () => a.name;
+        	const name = $derived.by(getName);
+        	const nested = $derived(b.map((row) => row.tags.map(() => row)));
+        	const names = $derived(Array.from(d, (row) => row.name));
+        	const keys = ['id'];
+        	const json = $derived(JSON.stringify(e, keys, 2));
+        	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
+        </script>
+
+
+        {name}{nested.length}{names.length}{json}{matched.length}
+
+        <Child count={g.length} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 11
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $state(data.a);
+        	$effect(() => {
+        		a = data.a;
+        	});
+
+        	let b = $derived(data.b);
+        	;
+
+        	let d = $state(data.d);
+        	$effect(() => {
+        		d = data.d;
+        	});
+
+        	let e = $state(data.e);
+        	$effect(() => {
+        		e = data.e;
+        	});
+
+        	let f = $state(data.f);
+        	$effect(() => {
+        		f = data.f;
+        	});
+
+        	let g = $state(data.g);
+        	$effect(() => {
+        		g = data.g;
+        	});
+
+        	// Other code gets only a part of the object.
+        	data.save(a.id);
+        	const getName = () => a.name;
+        	const name = $derived.by(getName);
+        	const nested = $derived(b.map((row) => row.tags.map(() => row)));
+        	const names = $derived(Array.from(d, (row) => row.name));
+        	const keys = ['id'];
+        	const json = $derived(JSON.stringify(e, keys, 2));
+        	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
+        </script>
+
+
+        {name}{nested.length}{names.length}{json}{matched.length}
+
+        <Child count={g.length} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 16
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $state(data.a);
+        	$effect(() => {
+        		a = data.a;
+        	});
+
+        	let b = $state(data.b);
+        	$effect(() => {
+        		b = data.b;
+        	});
+
+        	let d = $derived(data.d);
+        	;
+
+        	let e = $state(data.e);
+        	$effect(() => {
+        		e = data.e;
+        	});
+
+        	let f = $state(data.f);
+        	$effect(() => {
+        		f = data.f;
+        	});
+
+        	let g = $state(data.g);
+        	$effect(() => {
+        		g = data.g;
+        	});
+
+        	// Other code gets only a part of the object.
+        	data.save(a.id);
+        	const getName = () => a.name;
+        	const name = $derived.by(getName);
+        	const nested = $derived(b.map((row) => row.tags.map(() => row)));
+        	const names = $derived(Array.from(d, (row) => row.name));
+        	const keys = ['id'];
+        	const json = $derived(JSON.stringify(e, keys, 2));
+        	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
+        </script>
+
+
+        {name}{nested.length}{names.length}{json}{matched.length}
+
+        <Child count={g.length} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 21
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $state(data.a);
+        	$effect(() => {
+        		a = data.a;
+        	});
+
+        	let b = $state(data.b);
+        	$effect(() => {
+        		b = data.b;
+        	});
+
+        	let d = $state(data.d);
+        	$effect(() => {
+        		d = data.d;
+        	});
+
+        	let e = $derived(data.e);
+        	;
+
+        	let f = $state(data.f);
+        	$effect(() => {
+        		f = data.f;
+        	});
+
+        	let g = $state(data.g);
+        	$effect(() => {
+        		g = data.g;
+        	});
+
+        	// Other code gets only a part of the object.
+        	data.save(a.id);
+        	const getName = () => a.name;
+        	const name = $derived.by(getName);
+        	const nested = $derived(b.map((row) => row.tags.map(() => row)));
+        	const names = $derived(Array.from(d, (row) => row.name));
+        	const keys = ['id'];
+        	const json = $derived(JSON.stringify(e, keys, 2));
+        	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
+        </script>
+
+
+        {name}{nested.length}{names.length}{json}{matched.length}
+
+        <Child count={g.length} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 26
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $state(data.a);
+        	$effect(() => {
+        		a = data.a;
+        	});
+
+        	let b = $state(data.b);
+        	$effect(() => {
+        		b = data.b;
+        	});
+
+        	let d = $state(data.d);
+        	$effect(() => {
+        		d = data.d;
+        	});
+
+        	let e = $state(data.e);
+        	$effect(() => {
+        		e = data.e;
+        	});
+
+        	let f = $derived(data.f);
+        	;
+
+        	let g = $state(data.g);
+        	$effect(() => {
+        		g = data.g;
+        	});
+
+        	// Other code gets only a part of the object.
+        	data.save(a.id);
+        	const getName = () => a.name;
+        	const name = $derived.by(getName);
+        	const nested = $derived(b.map((row) => row.tags.map(() => row)));
+        	const names = $derived(Array.from(d, (row) => row.name));
+        	const keys = ['id'];
+        	const json = $derived(JSON.stringify(e, keys, 2));
+        	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
+        </script>
+
+
+        {name}{nested.length}{names.length}{json}{matched.length}
+
+        <Child count={g.length} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 31
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script>
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let a = $state(data.a);
+        	$effect(() => {
+        		a = data.a;
+        	});
+
+        	let b = $state(data.b);
+        	$effect(() => {
+        		b = data.b;
+        	});
+
+        	let d = $state(data.d);
+        	$effect(() => {
+        		d = data.d;
+        	});
+
+        	let e = $state(data.e);
+        	$effect(() => {
+        		e = data.e;
+        	});
+
+        	let f = $state(data.f);
+        	$effect(() => {
+        		f = data.f;
+        	});
+
+        	let g = $derived(data.g);
+        	;
+
+        	// Other code gets only a part of the object.
+        	data.save(a.id);
+        	const getName = () => a.name;
+        	const name = $derived.by(getName);
+        	const nested = $derived(b.map((row) => row.tags.map(() => row)));
+        	const names = $derived(Array.from(d, (row) => row.name));
+        	const keys = ['id'];
+        	const json = $derived(JSON.stringify(e, keys, 2));
+        	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
+        </script>
+
+
+        {name}{nested.length}{names.length}{json}{matched.length}
+
+        <Child count={g.length} />

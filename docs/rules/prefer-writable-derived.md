@@ -43,11 +43,10 @@ The rule specifically looks for patterns where:
 
 When this pattern is detected, the rule suggests refactoring to use `$derived()` instead, which provides the same functionality in a more concise way.
 
-`$state` makes arrays and plain objects [deeply reactive](https://svelte.dev/docs/svelte/$state#Deep-state), but [`$derived` does not](https://svelte.dev/docs/svelte/$derived#Deriveds-and-reactivity). So the rule reports a variable only when every use of its object is known to only read it:
+`$state` makes arrays and plain objects [deeply reactive](https://svelte.dev/docs/svelte/$state#Deep-state), but [`$derived` does not](https://svelte.dev/docs/svelte/$derived#Deriveds-and-reactivity). So the rule does not report a variable when its object may be changed:
 
-- Reads are, for example, `{value.name}`, `{#if value}`, `value.length > 0`, `value.includes(x)`, `<p title={value.name}>` and `JSON.stringify(value)`.
-- Values that share the object are followed until they are read, for example `const { items } = value`, `{#each value as item}`, `value.filter((item) => item.done)` and `[...value]`. Assigning a new value, such as `value = value.filter((item) => item.done)`, is fine.
-- Any other use counts as a change, for example `value.name = 'foo'`, `value.push(x)`, `bind:value={value.name}`, `<Child {value} />` and `save(value)`.
+- The code changes it, for example `value.name = 'foo'`, `value.push(x)` or `bind:value={value.name}`. The rule also follows values that share the object, for example `const { items } = value`, `{#each value as item}`, `value.filter((item) => item.done)` and `[...value]`.
+- Other code gets the whole object, for example `save(value)`, `<Child {value} />` or `return value`.
 
 A variable that only gets primitives, such as `count * 2`, is always reported.
 
@@ -70,8 +69,9 @@ A variable that only gets primitives, such as `count * 2`, is always reported.
 
 ### Limitations
 
-- The rule may miss variables that are safe. It does not follow what your own functions get or return (including `() => (value = x)`), callbacks that are not inline arrow functions, or most arguments of methods. For example, it does not report `value` for `select(value.id)`, `$derived.by(getName)`, `rows.filter((row) => row.name.includes(value))`, `Array.from(value, fn)`, `JSON.stringify(value, keys)` or `<Child count={value.length} />`.
-- The rule assumes that the object is data. If it has getters or methods that change it, check the suggestion yourself.
+- The rule can't know what other code does with an object. So it does not report `value` for `save(value)`, even if `save` only reads it.
+- The rule assumes that other code only reads a property, for example `save(value.user)` or `<Child user={value.user} />`. If that code changes the property, ignore the report.
+- The rule assumes that the object is data. If it has getters or methods that change it, such as `value.save()`, ignore the report.
 
 ## :wrench: Options
 

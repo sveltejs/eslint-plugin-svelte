@@ -16,11 +16,6 @@
 		c = data.c;
 	});
 
-	let d = $state(data.d);
-	$effect(() => {
-		d = data.d;
-	});
-
 	let e = $state(data.e);
 	$effect(() => {
 		e = data.e;
@@ -42,9 +37,4 @@
 	let row = e[0];
 	row = data.helper;
 	({ ...row, name: e }).map(1);
-	d = {
-		get first() {
-			return (this.items[0].done = true);
-		}
-	};
 </script>

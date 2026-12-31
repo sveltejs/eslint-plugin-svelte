@@ -13,11 +13,6 @@
 		b = data.b;
 	});
 
-	let c = $state(data.c);
-	$effect(() => {
-		c = data.c;
-	});
-
 	let d = $state(data.d);
 	$effect(() => {
 		d = data.d;
@@ -38,16 +33,16 @@
 		g = data.g;
 	});
 
-	// These only read the object, but the rule doesn't follow it here. See the docs.
+	// Other code gets only a part of the object.
+	data.save(a.id);
 	const getName = () => a.name;
 	const name = $derived.by(getName);
 	const nested = $derived(b.map((row) => row.tags.map(() => row)));
-	const joined = $derived(c.slice().concat(c.slice()));
 	const names = $derived(Array.from(d, (row) => row.name));
 	const keys = ['id'];
 	const json = $derived(JSON.stringify(e, keys, 2));
 	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
 </script>
 
-{name}{nested.length}{joined.length}{names.length}{json}{matched.length}
+{name}{nested.length}{names.length}{json}{matched.length}
 <Child count={g.length} />

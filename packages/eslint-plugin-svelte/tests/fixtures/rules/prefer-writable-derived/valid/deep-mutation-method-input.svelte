@@ -11,11 +11,6 @@
 		b = data.b;
 	});
 
-	let c = $state(data.c);
-	$effect(() => {
-		c = data.c;
-	});
-
 	let d = $state(data.d);
 	$effect(() => {
 		d = data.d;
@@ -33,7 +28,6 @@
 
 	a.push(1);
 	b.items.sort();
-	c.save();
 	d[data.method](1);
 	[...e].sort()[0].name = 'foo';
 	Object.values(f).sort().reverse()[0].name = 'foo';

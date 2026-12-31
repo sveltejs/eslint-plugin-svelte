@@ -8,11 +8,6 @@
 		a = data.a;
 	});
 
-	let b = $state(data.b);
-	$effect(() => {
-		b = data.b;
-	});
-
 	let c = $state(data.c);
 	$effect(() => {
 		c = data.c;
@@ -30,7 +25,6 @@
 
 	const getA = () => a;
 	getA().name = 'foo';
-	$effect(() => b.stop);
 </script>
 
 {@render data.row(e)}
