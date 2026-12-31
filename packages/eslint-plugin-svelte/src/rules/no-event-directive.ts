@@ -43,11 +43,10 @@ const DELEGATED_EVENTS = [
 ];
 
 /**
- * The events that `bind:` listens to in any version of Svelte 5.
+ * The events that `bind:` listens to on elements in any version of Svelte 5.
  * Bindings that are not in this list may use any event.
  */
 const BINDING_EVENTS: Record<string, string[]> = {
-	activeElement: ['focusin', 'focusout'],
 	borderBoxSize: [],
 	buffered: ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'],
 	checked: ['change'],
@@ -57,31 +56,23 @@ const BINDING_EVENTS: Record<string, string[]> = {
 	contentRect: [],
 	currentTime: ['timeupdate'],
 	devicePixelContentBoxSize: [],
-	devicePixelRatio: ['resize'],
 	duration: ['durationchange'],
 	ended: ['timeupdate', 'ended'],
 	files: ['change'],
 	focused: ['focus', 'blur'],
-	fullscreenElement: ['fullscreenchange'],
 	group: ['change'],
 	indeterminate: ['change'],
-	innerHeight: ['resize'],
 	innerHTML: ['input'],
 	innerText: ['input'],
-	innerWidth: ['resize'],
 	muted: ['volumechange'],
 	naturalHeight: ['load'],
 	naturalWidth: ['load'],
 	offsetHeight: [],
 	offsetWidth: [],
-	online: ['online', 'offline'],
 	open: ['toggle'],
-	outerHeight: ['resize'],
-	outerWidth: ['resize'],
 	paused: ['play', 'pause', 'canplay', 'emptied'],
 	playbackRate: ['ratechange'],
 	played: ['timeupdate', 'emptied'],
-	pointerLockElement: ['pointerlockchange'],
 	readyState: [
 		'loadedmetadata',
 		'loadeddata',
@@ -91,15 +82,12 @@ const BINDING_EVENTS: Record<string, string[]> = {
 		'waiting',
 		'emptied'
 	],
-	scrollX: ['scroll'],
-	scrollY: ['scroll'],
 	seekable: ['loadedmetadata', 'durationchange', 'emptied'],
 	seeking: ['seeking', 'seeked', 'emptied'],
 	textContent: ['input'],
 	this: [],
 	videoHeight: ['resize'],
 	videoWidth: ['resize'],
-	visibilityState: ['visibilitychange'],
 	volume: ['volumechange']
 };
 
@@ -290,6 +278,7 @@ function getAttributeWarnings(
 	if (isComponent(element)) {
 		return [];
 	}
+	const isSetOnRender = hasSpread || isSpecialElement(element, 'svelte:element');
 	const warnings: string[] = [];
 	if (PASSIVE_EVENTS.includes(name)) {
 		warnings.push(
@@ -309,6 +298,15 @@ function getAttributeWarnings(
 	if (isDelegated(node) && getTagNames(node.parent).includes('form')) {
 		warnings.push(
 			'The attribute does not receive events from child elements if a control of the form has the name or ID `disabled`.'
+		);
+	}
+	if (
+		isSetOnRender &&
+		!isDelegated(node) &&
+		getTagNames(node.parent).some((tag) => tag == null || tag === 'audio' || tag === 'video')
+	) {
+		warnings.push(
+			'Svelte does not remove the listener of this attribute when an `<audio>` or `<video>` element is removed. The function that `on` returns removes it.'
 		);
 	}
 	if (warnings.length) {
@@ -335,11 +333,7 @@ function getAttributeWarnings(
 			`The spread attribute may also have \`${attributeName}\`, and only the last one is used. Combine the handlers in one function.`
 		);
 	}
-	if (
-		(hasSpread || isSpecialElement(element, 'svelte:element')) &&
-		node.expression &&
-		!isFunction(context, node.expression)
-	) {
+	if (isSetOnRender && node.expression && !isFunction(context, node.expression)) {
 		warnings.push(
 			'Svelte reads this attribute when the element renders, not when the event fires. If the handler does not exist by then, wrap it in a function.'
 		);
@@ -613,14 +607,16 @@ function isDelegated(node: AST.SvelteEventHandlerDirective): boolean {
 /**
  * Checks whether a binding of the element can listen to the same event.
  * An event attribute can run before or after the binding in a different order than the directive.
+ * `capture` listeners always run before it, and Svelte does not change the order on `<svelte:window>`,
+ * `<svelte:document>` and `<svelte:body>`.
  */
 function isBindingEvent(node: AST.SvelteEventHandlerDirective): boolean {
+	if (node.key.modifiers.includes('capture') || !isHTMLElementLike(node.parent.parent)) {
+		return false;
+	}
 	return node.parent.attributes.some((attr) => {
 		if (attr.type !== 'SvelteDirective' || attr.kind !== 'Binding') return false;
 		const name = attr.key.name.name;
-		if (name === 'focused' && node.key.name.name === 'focusout') {
-			return isSpecialElement(node.parent.parent, 'svelte:window');
-		}
 		const events =
 			name === 'value'
 				? [getTagNames(node.parent).includes('select') ? 'change' : 'input']

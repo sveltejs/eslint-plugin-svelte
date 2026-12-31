@@ -1,0 +1,48 @@
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  line: 6
+  column: 50
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	export let video;
+        	const handler = () => {};
+        </script>
+
+        <svelte:element this={video ? 'video' : 'audio'} onclick={handler} />
+        <svelte:element this={video ? 'img' : 'div'} onerror={handler} />
+        <video onerror={handler}></video>
+- message: "`on:error` is deprecated. Use the event attribute `onerror` instead."
+  line: 7
+  column: 46
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	export let video;
+        	const handler = () => {};
+        </script>
+
+        <svelte:element this={video ? 'video' : 'audio'} onclick={handler} />
+        <svelte:element this={video ? 'img' : 'div'} onerror={handler} />
+        <video onerror={handler}></video>
+- message: "`on:error` is deprecated. Use the event attribute `onerror` instead."
+  line: 8
+  column: 8
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: |
+        <script>
+        	export let video;
+        	const handler = () => {};
+        </script>
+
+        <svelte:element this={video ? 'video' : 'audio'} onclick={handler} />
+        <svelte:element this={video ? 'img' : 'div'} onerror={handler} />
+        <video onerror={handler}></video>
