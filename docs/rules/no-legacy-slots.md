@@ -55,7 +55,7 @@ These are reported without a suggestion:
 - `<slot>` and `$$slots`, because a component that renders snippets no longer accepts `slot="..."` content.
 - `let:` on the component itself, and `slot="default"`. Named slots of the same component have no suggestion either.
 - Elements that have `{@const}` as a direct child, and named slots of a component that has `{@const}`, `{const ...}` or `{let ...}` as a direct child.
-- Named slots that use a variable with the same name as another snippet of the component, because the snippet hides the variable.
+- Named slots that use a variable with the same name as another snippet of the component, because the snippet hides the variable. The same applies if a component inside the slot declares the name with `let:`, because the rule cannot tell which variable is used.
 - Named slots with `bind:group` on a property of a `let:` variable, such as `bind:group={form.answer}` with `let:form`, because Svelte does not allow it with snippet parameters.
 - Slot names that cannot be used as a snippet name, or that are already used in the component.
 - Named slots of a component with a spread attribute, because the spread may contain a prop with the same name.
