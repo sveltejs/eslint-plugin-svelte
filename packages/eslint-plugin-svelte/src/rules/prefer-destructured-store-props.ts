@@ -5,7 +5,7 @@ import type { AST } from 'svelte-eslint-parser';
 import { keyword } from 'esutils';
 import type { SuggestionReportDescriptor } from '../types.js';
 import { createRule } from '../utils/index.js';
-import { findAttribute, isModuleScript, findVariable } from '../utils/ast-utils.js';
+import { findAttribute, isIn, isModuleScript, findVariable } from '../utils/ast-utils.js';
 import { getSvelteContext } from '../utils/svelte-context.js';
 import { SVELTE_RUNES } from '../shared/runes.js';
 
@@ -145,14 +145,14 @@ export default createRule('prefer-destructured-store-props', {
 			);
 		}
 
-		/** Checks whether the given name refers to a local variable (e.g. an `{#each}` item) at the given identifier. */
-		function isLocalVariableAt(name: string, id: TSESTree.Identifier): boolean {
+		/** Finds the scope of the local variable (e.g. an `{#each}` item) that the given name refers to at the given identifier. */
+		function findLocalScopeAt(name: string, id: TSESTree.Identifier): Scope | null {
 			// `{#each $foo.bar as { id }}` is in the range of the `{#each}` scope, but `id` is not defined at `$foo.bar`.
 			let scope = references.get(id)?.from ?? null;
-			while (scope && (!scope.set.has(name) || isInOwnProps(scope, id))) {
+			while (scope && (!scope.set.has(name) || isOutsideLetScope(scope, id))) {
 				scope = scope.upper;
 			}
-			return Boolean(scope && isLocalScope(scope));
+			return scope && isLocalScope(scope) ? scope : null;
 		}
 
 		return {
@@ -192,7 +192,9 @@ export default createRule('prefer-destructured-store-props', {
 				if (isWriteTarget(node)) return;
 
 				for (const id of identifiers) {
-					if (isLocalVariableAt(id.name, id)) {
+					const scope = findLocalScopeAt(id.name, id);
+					// The parameters of a function in the member expression move together with it.
+					if (scope && !isIn(scope.block, node)) {
 						// Member expressions may use variables defined with {#each} etc.
 						return;
 					}
@@ -216,7 +218,7 @@ export default createRule('prefer-destructured-store-props', {
 						!hasLocalVariable(store.slice(1), node)
 					) {
 						for (const variable of new Set(findReactiveVariable(node.object, node.property.name))) {
-							if (isLocalVariableAt(variable.name, node.object)) continue;
+							if (findLocalScopeAt(variable.name, node.object)) continue;
 							suggest.push({
 								messageId: 'fixUseVariable',
 								data: {
@@ -339,10 +341,10 @@ function isLocalScope(scope: Scope): boolean {
 }
 
 /**
- * Checks whether the scope has the `let:` variables of a component, and the node is in the props of that component.
- * The variables are only defined in the content, unless the component itself is in a named slot.
+ * Checks whether the scope has the `let:` variables of a component, and the node is in the props or a named slot of that component.
+ * The variables are only defined in the default slot, unless the component itself is in a named slot.
  */
-function isInOwnProps(scope: Scope, node: TSESTree.Node): boolean {
+function isOutsideLetScope(scope: Scope, node: TSESTree.Node): boolean {
 	const element = scope.block as TSESTree.Node | AST.SvelteElement;
 	return (
 		element.type === 'SvelteElement' &&
@@ -350,6 +352,13 @@ function isInOwnProps(scope: Scope, node: TSESTree.Node): boolean {
 			(element.kind === 'special' &&
 				['svelte:component', 'svelte:self'].includes(element.name.name))) &&
 		!findAttribute(element, 'slot') &&
-		node.range[1] <= element.startTag.range[1]
+		(node.range[1] <= element.startTag.range[1] ||
+			element.children.some(
+				(child) =>
+					child.type === 'SvelteElement' &&
+					findAttribute(child, 'slot') &&
+					child.range[0] <= node.range[0] &&
+					node.range[1] <= child.range[1]
+			))
 	);
 }
