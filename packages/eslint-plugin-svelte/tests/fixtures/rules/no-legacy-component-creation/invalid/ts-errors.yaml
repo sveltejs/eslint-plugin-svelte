@@ -10,4 +10,4 @@
         import App from './App.svelte';
         import { mount } from 'svelte';
 
-        mount(App, ({ target: document.body }));
+        mount(App<string>, ({ target: document.body }));

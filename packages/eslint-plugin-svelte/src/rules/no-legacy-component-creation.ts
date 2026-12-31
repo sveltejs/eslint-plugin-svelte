@@ -61,11 +61,12 @@ export default createRule('no-legacy-component-creation', {
 				{
 					messageId: 'useMount',
 					*fix(fixer) {
+						const types = node.typeArguments ? sourceCode.getText(node.typeArguments) : '';
 						const space = /\s/u.test(sourceCode.text.charAt(openParen.range[1])) ? '' : ' ';
 						yield* mount.fix(fixer);
 						yield fixer.replaceTextRange(
 							[node.range[0], openParen.range[1]],
-							`${mount.local}(${sourceCode.getText(callee)},${space}`
+							`${mount.local}(${sourceCode.getText(callee)}${types},${space}`
 						);
 					}
 				}
