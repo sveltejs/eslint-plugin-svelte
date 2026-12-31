@@ -43,6 +43,7 @@ The rule gives a suggestion that wraps the action with `fromAction` and adds the
 - `update` and `destroy` are called without `this`.
 - `use:` skips an action that is `undefined`, but `fromAction` throws an error. The rule can't check this for an imported action, such as one that only exists in development.
 - In TypeScript, an action typed as `Action<Element>` may need a second argument (`fromAction(action, () => undefined)`), and the attributes that an action adds to the element are not known anymore.
+- TypeScript can also read the argument as a wider type, such as `string` instead of `'top' | 'bottom'`. Then add the return type: `fromAction(tooltip, (): Placement => 'top')`.
 
 The rule only reports, without a suggestion, if:
 
