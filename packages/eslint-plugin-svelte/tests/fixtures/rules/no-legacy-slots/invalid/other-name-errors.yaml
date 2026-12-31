@@ -1,0 +1,42 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 9
+  column: 11
+  suggestions:
+    - desc: Use `{#snippet header(...)}`. The component also receives it as the prop
+        `header`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        	import Heading from './Heading.svelte';
+        	export let book;
+        	const title = 'Hello';
+        </script>
+
+
+        <Card>
+        	{#snippet header()}<Heading label={title}>{@const text = book.title}{text}</Heading>{/snippet}
+        	<p slot="item" let:item>{#each item.pages as page}{page}{/each}</p>
+        </Card>
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 10
+  column: 5
+  suggestions:
+    - desc: Use `{#snippet item(...)}`. The component also receives it as the prop
+        `item`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        	import Heading from './Heading.svelte';
+        	export let book;
+        	const title = 'Hello';
+        </script>
+
+
+        <Card>
+        	<Heading slot="header" label={title}>{@const text = book.title}{text}</Heading>
+        	{#snippet item({ item })}<p>{#each item.pages as page}{page}{/each}</p>{/snippet}
+        </Card>

@@ -31,31 +31,7 @@
     ...}` instead.
   line: 9
   column: 15
-  suggestions:
-    - desc: Use `{#snippet item(...)}`. The component also receives it as the prop
-        `item`.
-      messageId: useSnippet
-      output: >
-        <script>
-        	import Foo from './Foo.svelte';
-        	import Bar from './Bar.svelte';
-        </script>
-
-
-        <Foo>
-        	<h1 slot="header">a</h1>
-        	default
-        	{#snippet item({ item, index: i, data: { value } })}<p class="a">{item} {i} {value}</p>{/snippet}
-        	<Bar slot="bar">bar</Bar>
-        	<svelte:fragment slot="footer" let:item>
-        		<p>{item}</p>
-        		text
-        	</svelte:fragment>
-        </Foo>
-
-        <svelte:component this={Foo}>
-        	<input slot="input" />
-        </svelte:component>
+  suggestions: null
 - message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
     ...}` instead.
   line: 10

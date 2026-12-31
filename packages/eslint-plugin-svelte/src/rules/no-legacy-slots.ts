@@ -1,13 +1,11 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
-import type { Variable } from '@typescript-eslint/scope-manager';
 import type { Rule } from 'eslint';
 import { keyword } from 'esutils';
 import { createRule } from '../utils/index.js';
 import {
 	findAttribute,
 	findShorthandAttribute,
-	findVariable,
 	getStaticAttributeValue,
 	isVoidHtmlElement
 } from '../utils/ast-utils.js';
@@ -44,8 +42,8 @@ export default createRule('no-legacy-slots', {
 		const slotElements: AST.SvelteElement[] = [];
 		const styleElements: AST.SvelteStyleElement[] = [];
 		const slotAttributes: { element: AST.SvelteElement; attribute: AST.SvelteAttribute }[] = [];
-		/** The nodes that may declare the variable of `bind:group={variable.value}`. */
-		const groupBindingDeclarations = new Set<unknown>();
+		/** The `variable` of each `bind:group={variable.value}`. */
+		const groupBindingVariables: TSESTree.Identifier[] = [];
 		let isCustomElement = isCustomElementByConfig(context);
 
 		/** Prepares the suggestion that wraps the slotted element in a snippet. */
@@ -74,9 +72,7 @@ export default createRule('no-legacy-slots', {
 				getLetDirectives(component).length > 0 ||
 				hasConstTag(component) ||
 				component.children.some((child) => child.type === 'SvelteDeclarationTag') ||
-				usesSiblingSnippetName(component, node) ||
-				// Svelte does not allow `bind:group` with snippet parameters.
-				(letDirectives.length > 0 && groupBindingDeclarations.has(node)) ||
+				hasNameConflict(component, node, name, letDirectives) ||
 				// Svelte allows only slotted elements next to `slot="default"`.
 				component.children.some(
 					(child) => child.type === 'SvelteElement' && getSlotName(child) === 'default'
@@ -149,31 +145,59 @@ export default createRule('no-legacy-slots', {
 					(child) =>
 						(child.type === 'SvelteSnippetBlock' && child.id.name === name) ||
 						(child !== node && child.type === 'SvelteElement' && getSlotName(child) === name)
-				) &&
-				// Variables declared inside the children, such as those of `let:`, shadow the snippet.
-				!getReferences(component).some(
-					(reference) =>
-						// `$name` reads the store `name`.
-						(reference.identifier.name === name || reference.identifier.name === `$${name}`) &&
-						!component.children.some((child) => isDeclaredIn(reference.resolved, child))
 				)
 			);
 		}
 
 		/**
-		 * Checks whether the element uses a name that a snippet of the component also declares.
-		 * Slotted elements use the variable outside of the component, but snippets see each other.
+		 * Checks whether a variable could mean something else in the snippet.
+		 * It only compares names, because `svelte-eslint-parser` can resolve variables in the
+		 * attributes and the named slots of components to the wrong declaration.
 		 */
-		function usesSiblingSnippetName(
+		function hasNameConflict(
 			component: AST.SvelteElement,
-			node: AST.SvelteElement
+			node: AST.SvelteElement,
+			name: string,
+			letDirectives: AST.SvelteLetDirective[]
 		): boolean {
-			const names = component.children.flatMap((child) =>
-				child.type === 'SvelteSnippetBlock' ? [child.id.name, `$${child.id.name}`] : []
-			);
-			return getReferences(node).some(
-				(reference) =>
-					names.includes(reference.identifier.name) && !isDeclaredIn(reference.resolved, node)
+			const { scopes } = sourceCode.scopeManager;
+			const declarations = scopes
+				.flatMap((scope) => scope.variables)
+				.flatMap((variable) => variable.identifiers)
+				.filter((identifier) => isInRange(identifier.range, node.range));
+			const parameters = declarations.filter(isParameter).map((identifier) => identifier.name);
+			const references = scopes
+				.flatMap((scope) => scope.references)
+				.map((reference) => reference.identifier);
+
+			function isParameter(identifier: { range: [number, number] }): boolean {
+				return letDirectives.some((directive) => isInRange(identifier.range, directive.range));
+			}
+
+			/** Checks for `name` and for `$name`, which reads the store `name`. */
+			function isUsed(snippetName: string, target: AST.SvelteElement): boolean {
+				return references.some(
+					(identifier) =>
+						(identifier.name === snippetName || identifier.name === `$${snippetName}`) &&
+						isInRange(identifier.range, target.range) &&
+						!(parameters.includes(snippetName) && isInRange(identifier.range, node.range))
+				);
+			}
+
+			return (
+				declarations.some(
+					(identifier) => parameters.includes(identifier.name) && !isParameter(identifier)
+				) ||
+				// Svelte does not allow `bind:group` with snippet parameters.
+				groupBindingVariables.some(
+					(identifier) =>
+						parameters.includes(identifier.name) && isInRange(identifier.range, node.range)
+				) ||
+				isUsed(name, component) ||
+				// Slotted elements use the variables outside of the component, but snippets see each other.
+				component.children.some(
+					(child) => child.type === 'SvelteSnippetBlock' && isUsed(child.id.name, node)
+				)
 			);
 		}
 
@@ -201,12 +225,6 @@ export default createRule('no-legacy-slots', {
 			return text.includes('/*') || text.includes('//');
 		}
 
-		function getReferences(node: AST.SvelteElement) {
-			return sourceCode.scopeManager.scopes
-				.flatMap((scope) => scope.references)
-				.filter((reference) => isInRange(reference.identifier.range, node.range));
-		}
-
 		return {
 			SvelteStyleElement(node) {
 				styleElements.push(node);
@@ -214,17 +232,8 @@ export default createRule('no-legacy-slots', {
 			SvelteDirective(node) {
 				if (node.kind === 'Binding' && node.key.name.name === 'group') {
 					const root = getRootObject(node.expression);
-					const variable = root?.type === 'Identifier' && findVariable(context, root);
-					for (const definition of variable ? variable.defs : []) {
-						groupBindingDeclarations.add(definition.node);
-						if (isComponentLet(definition)) {
-							// The variable may come from any element around the binding instead.
-							let ancestor: AST.SvelteNode | null = node.parent;
-							while (ancestor) {
-								groupBindingDeclarations.add(ancestor);
-								ancestor = ancestor.parent as AST.SvelteNode | null;
-							}
-						}
+					if (root?.type === 'Identifier') {
+						groupBindingVariables.push(root);
 					}
 				}
 			},
@@ -349,24 +358,6 @@ function getRootObject(
 		default:
 			return node;
 	}
-}
-
-/** Checks whether the variable is certainly declared inside the node. */
-function isDeclaredIn(variable: Variable | null, node: AST.SvelteNode): boolean {
-	return Boolean(
-		variable?.defs.some(
-			(definition) => isInRange(definition.name.range, node.range) && !isComponentLet(definition)
-		)
-	);
-}
-
-/**
- * Checks for variables of `let:` on a component. Some versions of `svelte-eslint-parser` also use
- * them for the attributes and the named slots of the component, but Svelte does not.
- */
-function isComponentLet(definition: Variable['defs'][number]): boolean {
-	const node = definition.node as unknown as AST.SvelteNode;
-	return node.type === 'SvelteElement' && isComponent(node);
 }
 
 /** Checks for `<template shadowrootmode="open">` around the element. Its `<slot>`s are native. */
