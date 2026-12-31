@@ -42,7 +42,7 @@ There is no suggestion in these cases:
 - The file has a script with `src`. Preprocessors can ignore `src` if the script has content.
 - The element has a spread attribute, and the component uses `$$props` or `$$restProps`. TypeScript would report the required props as missing.
 - The element forwards an event, such as `on:select` without a value, or a slot with `let:` and `<slot>`. The type of the component would depend on itself.
-- The file has no script, and `preserveWhitespace` is on. The new lines after the new script would be rendered.
+- The file has no script. With `preserveWhitespace`, the new lines after a new script would be rendered.
 - The file has a `svelte-ignore svelte_self_deprecated` comment. Remove the comment first.
 
 ## :wrench: Options

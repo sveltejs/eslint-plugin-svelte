@@ -23,12 +23,10 @@ export default createRule('no-svelte-self', {
 	create(context) {
 		// The suggestion would leave an unused `svelte-ignore` comment.
 		const isIgnored = /\bsvelte[-_]self[-_]deprecated\b/u.test(context.sourceCode.text);
-		const { ast, parserServices, text } = context.sourceCode;
-		// The new lines after a new `<script>` would be rendered.
-		const rendersNewLines =
-			!ast.body.some((node) => node.type === 'SvelteScriptElement') &&
-			(text.includes('preserveWhitespace') ||
-				parserServices.svelteParseContext?.svelteConfig?.compilerOptions?.preserveWhitespace);
+		// With `preserveWhitespace`, the new lines after a new `<script>` would be rendered.
+		const hasScript = context.sourceCode.ast.body.some(
+			(node) => node.type === 'SvelteScriptElement'
+		);
 		const usesLegacyProps = context.sourceCode.scopeManager.scopes.some((scope) =>
 			scope.references.some((reference) =>
 				['$$props', '$$restProps'].includes(reference.identifier.name)
@@ -42,7 +40,7 @@ export default createRule('no-svelte-self', {
 			if (
 				!componentName ||
 				isIgnored ||
-				rendersNewLines ||
+				!hasScript ||
 				// The type of the component would depend on itself.
 				node.startTag.attributes.some(
 					(attribute) =>
