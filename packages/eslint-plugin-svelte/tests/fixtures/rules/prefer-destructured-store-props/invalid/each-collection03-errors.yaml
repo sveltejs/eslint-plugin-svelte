@@ -1,0 +1,28 @@
+- message: Destructure children from $tree for better change tracking & fewer redraws
+  line: 8
+  column: 8
+  suggestions: null
+- message: Destructure total from $tree for better change tracking & fewer redraws
+  line: 12
+  column: 25
+  suggestions:
+    - desc: "Using destructuring like $: ({ total } = $tree); will run faster"
+      messageId: fixUseDestructuring
+      output: >
+        <script>
+        	import { writable } from 'svelte/store';
+        	const tree = writable({ children: [{ name: 'a', children: [] }], total: 1 });
+        	$: ({ total: sum } = $tree);
+        $: ({ total } = $tree);
+
+        </script>
+
+
+        {sum}
+
+        {#each $tree.children as { name, children }}
+        	<input bind:value={name} />
+        	{children.length}
+        {/each}
+
+        {#each [1] as sum}{sum}{total}{/each}

@@ -1,0 +1,20 @@
+- message: Unexpected object in event handler.
+  line: 16
+  column: 18
+  suggestions: null
+- message: Unexpected array in event handler.
+  line: 18
+  column: 18
+  suggestions: null
+- message: Unexpected object in event handler.
+  line: 19
+  column: 18
+  suggestions: null
+- message: Unexpected object in event handler.
+  line: 21
+  column: 18
+  suggestions: null
+- message: Unexpected object in event handler.
+  line: 22
+  column: 18
+  suggestions: null

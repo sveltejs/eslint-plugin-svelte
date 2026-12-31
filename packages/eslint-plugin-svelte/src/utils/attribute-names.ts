@@ -164,22 +164,26 @@ class PartsExtractor {
  */
 export function extractAttributeNames(
 	context: RuleContext,
-	attribute: AST.SvelteAttribute
+	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute
 ): AttributeNames {
 	// An ID is always a single name.
 	const isId = attribute.key.name === 'id';
 	const result: AttributeNames = { exact: [], conditional: [], partial: [], hasUnknown: false };
-	const isMixed = attribute.value.length > 1;
+	const values =
+		attribute.type === 'SvelteShorthandAttribute' ? [attribute.value] : attribute.value;
+	const isMixed = values.length > 1;
 	// Svelte 3 and 4 write `null` and `undefined` as they are next to other text.
 	const nullishText = isMixed && getSvelteVersion() === '3/4' ? undefined : '';
 	const parts: Part[] = [];
-	for (const value of attribute.value) {
+	for (const value of values) {
 		if (value.type === 'SvelteLiteral') {
 			parts.push(toText(value.value, true));
 			continue;
 		}
 		const extractor = new PartsExtractor(context);
-		const expressionParts = extractor.extract(value.expression);
+		const expressionParts = extractor.extract(
+			value.type === 'SvelteMustacheTag' ? value.expression : value
+		);
 		if (!isId && (extractor.mayBeAnyList || mayBeUnknown(expressionParts))) {
 			result.hasUnknown = true;
 		}
