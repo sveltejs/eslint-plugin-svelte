@@ -38,7 +38,8 @@ The rule gives a suggestion that wraps the action with `fromAction` and adds the
 
 - An attachment runs in an effect of the element, so listeners can be added in a different order.
 - During hydration, `load` and `error` events that fired before the action ran are replayed for `use:`, but not for attachments.
-- Before Svelte 5.63.1, `update` does not run when a property inside the argument changes, only when the argument itself changes.
+- `update` can run more often. It runs each time something that the argument reads changes, even if the argument is the same primitive value as before.
+- Before Svelte 5.63.1, `update` can miss a change of a property inside the argument.
 - `update` and `destroy` are called without `this`.
 - In TypeScript, an action typed as `Action<Element>` may need a second argument (`fromAction(action, () => undefined)`), and the attributes that an action adds to the element are not known anymore.
 
