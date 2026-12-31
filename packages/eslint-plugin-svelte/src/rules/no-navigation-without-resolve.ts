@@ -1,16 +1,11 @@
 import type { TSESTree } from '@typescript-eslint/types';
 
 import { createRule } from '../utils/index.js';
-import {
-	getInnermostScope,
-	getPropertyName,
-	ReferenceTracker,
-	getStaticValue
-} from '@eslint-community/eslint-utils';
+import { getPropertyName, ReferenceTracker, getStaticValue } from '@eslint-community/eslint-utils';
 import { FindVariableContext, getScope, isModuleScript } from '../utils/ast-utils.js';
 import { findVariable } from '../utils/ast-utils.js';
 import type { RuleContext } from '../types.js';
-import type { Reference, Scope, Variable } from '@typescript-eslint/scope-manager';
+import type { Reference, ScopeManager, Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import type * as TS from 'typescript';
 import {
@@ -126,15 +121,26 @@ export default createRule('no-navigation-without-resolve', {
 const URL_FUNCTIONS = ['resolve', 'asset'];
 
 /**
+ * The variable of each reference in a file. It is built once, because searching the references for each link is slow in a file with many links.
+ */
+const referencedVariables = new WeakMap<
+	ScopeManager,
+	Map<Reference['identifier'], Variable | null>
+>();
+
+/**
+ * Results for each name that declares a constant. They are kept, because a file can have many links that use the same function.
+ */
+const resolveFunctionBindings = new WeakMap<TSESTree.Identifier, boolean>();
+const pathsNamespaceBindings = new WeakMap<TSESTree.Identifier, boolean>();
+const constantDefinitions = new WeakMap<Variable['defs'][number], boolean>();
+
+/**
  * Checks whether an expression is always `resolve` or `asset` from `$app/paths`, possibly through constants, e.g. `resolve`, `paths.asset`, or `r` after `const { resolve: r } = paths`. An expression that can also be something else (e.g. a reassigned variable, a ternary or a parameter with a default value) is not accepted.
  */
-function isResolveFunction(
-	context: RuleContext,
-	node: TSESTree.Expression,
-	visited: ReadonlySet<TSESTree.Identifier> = new Set()
-): boolean {
+function isResolveFunction(context: RuleContext, node: TSESTree.Expression): boolean {
 	if (isTypeWrapper(node) || node.type === 'TSInstantiationExpression') {
-		return isResolveFunction(context, node.expression, visited);
+		return isResolveFunction(context, node.expression);
 	}
 	if (node.type === 'MemberExpression') {
 		return (
@@ -142,10 +148,14 @@ function isResolveFunction(
 			isPathsNamespace(context, node.object)
 		);
 	}
-	const binding = findConstant(context, node, visited);
-	if (binding === null) {
-		return false;
-	}
+	const binding = findConstant(context, node);
+	return (
+		binding !== null &&
+		cachedCheck(resolveFunctionBindings, binding, () => isResolveFunctionBinding(context, binding))
+	);
+}
+
+function isResolveFunctionBinding(context: RuleContext, binding: TSESTree.Identifier): boolean {
 	const { parent } = binding;
 	if (parent.type === 'ImportSpecifier') {
 		return (
@@ -172,25 +182,25 @@ function isResolveFunction(
 	return (
 		parent.type === 'VariableDeclarator' &&
 		parent.init !== null &&
-		isResolveFunction(context, parent.init, new Set([...visited, binding]))
+		isResolveFunction(context, parent.init)
 	);
 }
 
 /**
  * Checks whether an expression is always the namespace object of `$app/paths`.
  */
-function isPathsNamespace(
-	context: RuleContext,
-	node: TSESTree.Expression,
-	visited: ReadonlySet<TSESTree.Identifier> = new Set()
-): boolean {
+function isPathsNamespace(context: RuleContext, node: TSESTree.Expression): boolean {
 	if (isTypeWrapper(node)) {
-		return isPathsNamespace(context, node.expression, visited);
+		return isPathsNamespace(context, node.expression);
 	}
-	const binding = findConstant(context, node, visited);
-	if (binding === null) {
-		return false;
-	}
+	const binding = findConstant(context, node);
+	return (
+		binding !== null &&
+		cachedCheck(pathsNamespaceBindings, binding, () => isPathsNamespaceBinding(context, binding))
+	);
+}
+
+function isPathsNamespaceBinding(context: RuleContext, binding: TSESTree.Identifier): boolean {
 	const { parent } = binding;
 	if (parent.type === 'ImportNamespaceSpecifier') {
 		return isPathsImport(parent);
@@ -198,18 +208,31 @@ function isPathsNamespace(
 	return (
 		parent.type === 'VariableDeclarator' &&
 		parent.init !== null &&
-		isPathsNamespace(context, parent.init, new Set([...visited, binding]))
+		isPathsNamespace(context, parent.init)
 	);
 }
 
 /**
- * Finds the name that declares the value of an identifier. Returns null if the variable can hold more than one value, or if the name is in `visited` (its definition is cyclic).
+ * Runs `check` once for each key. The result is false while `check` runs, so that cyclic definitions terminate.
  */
-function findConstant(
-	context: RuleContext,
-	node: TSESTree.Expression,
-	visited: ReadonlySet<TSESTree.Identifier>
-): TSESTree.Identifier | null {
+function cachedCheck<K extends object>(
+	cache: WeakMap<K, boolean>,
+	key: K,
+	check: () => boolean
+): boolean {
+	let result = cache.get(key);
+	if (result === undefined) {
+		cache.set(key, false);
+		result = check();
+		cache.set(key, result);
+	}
+	return result;
+}
+
+/**
+ * Finds the name that declares the value of an identifier. Returns null if the variable can hold more than one value.
+ */
+function findConstant(context: RuleContext, node: TSESTree.Expression): TSESTree.Identifier | null {
 	if (node.type !== 'Identifier') {
 		return null;
 	}
@@ -226,21 +249,26 @@ function findConstant(
 		return null;
 	}
 	const [definition] = definitions;
+	return definition.name.type === 'Identifier' &&
+		cachedCheck(constantDefinitions, definition, () => isConstant(variable, definition))
+		? definition.name
+		: null;
+}
+
+/**
+ * Checks that nothing changes the value of a definition: no write in the code, and no parent component.
+ */
+function isConstant(variable: Variable, definition: Variable['defs'][number]): boolean {
 	const references = variable.references.filter(({ identifier }) =>
 		findVisibleDefinitions(variable, identifier).includes(definition)
 	);
-	if (
-		definition.name.type !== 'Identifier' ||
-		visited.has(definition.name) ||
-		isLegacyProp(references, definition) ||
-		!references.every(
+	return (
+		!isLegacyProp(references, definition) &&
+		references.every(
 			(reference) =>
 				reference.init === true || reference.isReadOnly() || isExportReference(reference)
 		)
-	) {
-		return null;
-	}
-	return definition.name;
+	);
 }
 
 /**
@@ -260,17 +288,19 @@ function findVisibleDefinitions(variable: Variable, node: TSESTree.Node): Variab
  * Finds the variable that the scope analysis resolved an identifier to. Unlike `findVariable()`, this does not depend on the position: in `{#each [asset('/a')] as asset}`, the call refers to the outer `asset`.
  */
 function findReferencedVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
-	for (
-		let scope: Scope | null = getInnermostScope(getScope(context, node), node);
-		scope;
-		scope = scope.upper
-	) {
-		const reference = scope.references.find(({ identifier }) => identifier === node);
-		if (reference) {
-			return reference.resolved;
+	const { scopeManager } = context.sourceCode;
+	let variables = referencedVariables.get(scopeManager);
+	if (variables === undefined) {
+		variables = new Map();
+		for (const scope of scopeManager.scopes) {
+			for (const { identifier, resolved } of scope.references) {
+				variables.set(identifier, resolved);
+			}
 		}
+		referencedVariables.set(scopeManager, variables);
 	}
-	return findVariable(context, node);
+	const variable = variables.get(node);
+	return variable === undefined ? findVariable(context, node) : variable;
 }
 
 /**
