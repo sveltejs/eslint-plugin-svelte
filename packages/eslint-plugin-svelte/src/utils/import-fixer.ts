@@ -94,31 +94,32 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 		const lastImport = imports.at(-1);
 		if (lastImport) {
 			yield fixer.insertTextAfterRange(
-				[lastImport.range[0], getEndWithComments(context, lastImport)],
+				[0, getEndWithComment(context, lastImport)],
 				`\n${getIndent(context, lastImport)}${text}`
 			);
 			return;
 		}
-		if (statements.length) {
-			const first = getFirstWithComments(context, statements[0]);
-			yield fixer.insertTextBeforeRange(first.range, `${text}\n${getIndent(context, first)}`);
-			return;
-		}
-		if (scripts.length) {
-			// Comments such as `@ts-nocheck` must stay at the top.
-			const [start, end] = scripts[0].range;
-			const lastComment = sourceCode.ast.comments
-				.filter((comment) => start <= comment.range[0] && comment.range[1] <= end)
+		if (!isSvelte || scripts.length) {
+			const [start, scriptEnd] = scripts[0]?.range ?? [0, sourceCode.text.length];
+			const end = statements[0]?.range[0] ?? scriptEnd;
+			// These comments must stay at the top.
+			const header = sourceCode.ast.comments
+				.filter(
+					(comment) =>
+						start <= comment.range[0] &&
+						comment.range[1] <= end &&
+						((comment.type as string) === 'Shebang' ||
+							/^[\s*/]*@ts-(?:no)?check\b/u.test(comment.value))
+				)
 				.at(-1);
-			yield lastComment
-				? fixer.insertTextAfterRange(lastComment.range, `\n\t${text}`)
-				: fixer.insertTextAfterRange(scripts[0].startTag.range, `\n\t${text}\n`);
+			const offset = header?.range[1] ?? scripts[0]?.startTag.range[1] ?? 0;
+			yield fixer.insertTextAfterRange(
+				[0, offset],
+				isSvelte ? `\n\t${text}` : offset ? `\n${text}` : `${text}\n`
+			);
 			return;
 		}
-		yield fixer.insertTextBeforeRange(
-			[0, 0],
-			isSvelte ? `<script>\n\t${text}\n</script>\n\n` : `${text}\n`
-		);
+		yield fixer.insertTextBeforeRange([0, 0], `<script>\n\t${text}\n</script>\n\n`);
 	}
 }
 
@@ -140,10 +141,8 @@ function isNameUsed(context: RuleContext, name: string): boolean {
 	return (
 		sourceCode.scopeManager.scopes.some(
 			(scope) =>
-				// The global scope also has the configured globals, such as the ones of browsers.
-				(scope.type === 'global'
-					? Boolean(scope.set.get(name)?.defs.length)
-					: scope.set.has(name)) ||
+				// Configured globals, such as the ones of browsers, have no definition.
+				scope.set.get(name)?.defs.length ||
 				scope.references.some((reference) => reference.identifier.name === name)
 		) ||
 		// JSDoc can also declare types or use global ones, e.g. `@import { name } from './types'` or `@type {name}`.
@@ -163,62 +162,18 @@ function isShadowed(context: RuleContext, name: string): boolean {
 	);
 }
 
-/** Get the end of the statement, including the comments that follow it on the same line. */
-function getEndWithComments(context: RuleContext, node: TSESTree.ProgramStatement): number {
+/** Get the end of the statement, including a comment that ends the same line. */
+function getEndWithComment(context: RuleContext, node: TSESTree.ProgramStatement): number {
 	const { sourceCode } = context;
 	const { line } = node.loc.end;
-	const comments = (sourceCode.getCommentsAfter(node) as TSESTree.Comment[]).filter(
-		(comment) => comment.loc.start.line === line
-	);
-	const last = comments.at(-1);
-	if (
-		!last ||
-		last.loc.end.line !== line ||
+	const [comment] = sourceCode.getCommentsAfter(node) as TSESTree.Comment[];
+	return comment?.loc.start.line === line &&
+		comment.loc.end.line === line &&
+		!sourceCode.lines[line - 1].slice(comment.loc.end.column).trim() &&
 		// These comments are for the next statement.
-		comments.some(
-			(comment) =>
-				isTSNextLineDirective(comment) || /^[\s*]*eslint-disable-next-line\b/u.test(comment.value)
-		)
-	) {
-		return node.range[1];
-	}
-	const rest = sourceCode.lines[line - 1].slice(last.loc.end.column);
-	return rest.trim() ? node.range[1] : last.range[1];
-}
-
-/** Get the first of the comments attached to the statement (e.g. JSDoc), or the statement itself. */
-function getFirstWithComments(
-	context: RuleContext,
-	node: TSESTree.ProgramStatement
-): TSESTree.ProgramStatement | TSESTree.Comment {
-	let first: TSESTree.ProgramStatement | TSESTree.Comment = node;
-	const comments = context.sourceCode.getCommentsBefore(node) as TSESTree.Comment[];
-	let detached = false;
-	for (const comment of comments.reverse()) {
-		// These must stay at the top of the file.
-		if (
-			(comment.type as string) === 'Shebang' ||
-			/^[\s*/]*@ts-(?:no)?check\b/u.test(comment.value)
-		) {
-			break;
-		}
-		detached ||= comment.loc.end.line < first.loc.start.line - 1;
-		// These comments also apply to the statement if they are followed by blank lines.
-		if (
-			!detached ||
-			isJSDoc(comment) ||
-			isTSNextLineDirective(comment) ||
-			/^\s*svelte-ignore\s/u.test(comment.value)
-		) {
-			first = comment;
-			detached = false;
-		}
-	}
-	return first;
-}
-
-function isTSNextLineDirective(comment: TSESTree.Comment): boolean {
-	return /^[\s*/]*@ts-(?:expect-error|ignore)\b/u.test(comment.value);
+		!/eslint-disable-next-line|@ts-(?:expect-error|ignore)/u.test(comment.value)
+		? comment.range[1]
+		: node.range[1];
 }
 
 function isJSDoc(comment: { type: string; value: string }): boolean {

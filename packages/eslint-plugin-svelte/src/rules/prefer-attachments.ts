@@ -1,5 +1,4 @@
 import type { AST } from 'svelte-eslint-parser';
-import type { TSESTree } from '@typescript-eslint/types';
 import type { Rule } from 'eslint';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
@@ -42,7 +41,6 @@ export default createRule('prefer-attachments', {
 			// Outside runes mode, the attachment would be recreated whenever the argument changes.
 			if (
 				hasComment(node) ||
-				hasAwait(node.expression) ||
 				// The parser also reads the store subscription `$state` as a rune, so ask the compiler.
 				getSvelteCompileWarnings(context).runes !== true
 			) {
@@ -58,22 +56,7 @@ export default createRule('prefer-attachments', {
 			// The parser does not collect the comments next to the parentheses, e.g. `{/* c */ (a)}`.
 			const before = sourceCode.text.slice(node.key.range[1], node.expression!.range[0]);
 			const after = sourceCode.text.slice(node.expression!.range[1], node.range[1]);
-			return !/^[\s"'(={]*$/u.test(before) || !/^[\s"')}]*$/u.test(after);
-		}
-
-		/** The argument is moved into a function that is not async. */
-		function hasAwait(node: TSESTree.Node): boolean {
-			if (node.type === 'AwaitExpression') {
-				return true;
-			}
-			if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
-				return false;
-			}
-			return (sourceCode.visitorKeys[node.type] ?? []).some((key) =>
-				[(node as never)[key] as TSESTree.Node | TSESTree.Node[] | null]
-					.flat()
-					.some((child) => child != null && hasAwait(child))
-			);
+			return /\/[*/]/u.test(before + after);
 		}
 
 		function getFix(
