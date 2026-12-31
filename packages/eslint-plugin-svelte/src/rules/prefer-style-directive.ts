@@ -9,6 +9,12 @@ import type {
 import { parseStyleAttributeValue } from '../utils/css-utils/index.js';
 import { isHTMLElementLike } from '../utils/ast-utils.js';
 
+/**
+ * A value that has the same meaning in a style directive. Others, such as invalid CSS that browsers and
+ * parsers repair, or characters that Svelte escapes, have no fix.
+ */
+const SIMPLE_VALUE = /^(?:[\w #%*+,\-./]|'[\w ,\-.]*'|\([\w #%*+,\-./]*\))+$/u;
+
 /** Checks wether the given node is string literal or not  */
 function isStringLiteral(node: TSESTree.Expression): node is TSESTree.StringLiteral {
 	return node.type === 'Literal' && typeof node.value === 'string';
@@ -32,9 +38,9 @@ export default createRule('prefer-style-directive', {
 	create(context) {
 		const sourceCode = context.sourceCode;
 		const hasDisableComment = sourceCode.text.includes('eslint-disable');
-		// Svelte before 5.34.6 removes the CSS rule if there is no `style` attribute.
-		// Selectors of `<style>` in `<svg>` or `<svelte:head>` can also depend on the text of the attribute.
-		const hasStyleSelector = /\[[^\]]*style/iu.test(
+		// The fix changes the text of the attribute, and Svelte before 5.34.6 removes the CSS rule if there is
+		// no `style` attribute.
+		const hasStyleSelector = /\[\s*(?:[\w*]*\|)?style\s*[$*=\]^|~]/iu.test(
 			sourceCode.text.split('<style').slice(1).join()
 		);
 
@@ -42,17 +48,9 @@ export default createRule('prefer-style-directive', {
 		 * Get the style directives that replace the whole style attribute. Returns null unless all of
 		 * it is static, because an update with a dynamic value works in another way in a directive.
 		 */
-		function getStyleDirectives(
-			attrNode: AST.SvelteAttribute,
-			root: SvelteStyleRoot<AST.SvelteMustacheTagText>
-		): string | null {
+		function getStyleDirectives(attrNode: AST.SvelteAttribute): string | null {
 			if (
-				attrNode.value.some(
-					(value) =>
-						value.type !== 'SvelteLiteral' ||
-						// `!important`, comments, and characters that Svelte escapes in another way in a directive
-						/[!"&<\\`]|\/\*/u.test(sourceCode.getText(value))
-				) ||
+				attrNode.value.some((value) => value.type !== 'SvelteLiteral') ||
 				attrNode.parent.attributes.some(
 					(attr) => attr.type === 'SvelteStyleDirective' || attr.type === 'SvelteSpreadAttribute'
 				) ||
@@ -62,31 +60,30 @@ export default createRule('prefer-style-directive', {
 			) {
 				return null;
 			}
+			const text = attrNode.value.map((value) => sourceCode.getText(value)).join('');
+			// `trim()` also removes spaces that are not spaces in CSS.
+			if (/[^\t\n\r\u0020-\u007e]/u.test(text)) return null;
+			const declarations = text.trim().replace(/;$/u, '').split(';');
 			const directives = new Map<string, string>();
-			for (const node of root.nodes) {
-				if (node.type !== 'decl') return null;
-				const prop = node.prop.name;
-				const value = node.value.value;
-				// The parser repairs invalid CSS, e.g. `_color: red` or `--a: 1px color: red`.
-				const text = sourceCode.text.slice(...node.range).replace(/;$/u, '');
-				const colon = text.indexOf(':');
+			for (const declaration of declarations) {
+				const colon = declaration.indexOf(':');
+				const name = declaration.slice(0, colon).trim();
+				const value = declaration.slice(colon + 1).trim();
 				if (
-					!/^[\w-]+$/u.test(prop) ||
-					!value ||
-					value.includes(';') ||
-					text.slice(0, colon).trim() !== prop ||
-					text.slice(colon + 1).trim() !== value
+					!/^-{0,2}[a-z][\w-]*$/iu.test(name) ||
+					!SIMPLE_VALUE.test(value) ||
+					/\/\*| {2}/u.test(value)
 				) {
 					return null;
 				}
 				// Custom properties are case-sensitive.
 				directives.set(
-					prop.startsWith('--') ? prop : prop.toLowerCase(),
-					`style:${prop}="${value}"`
+					name.startsWith('--') ? name : name.toLowerCase(),
+					`style:${name}="${value}"`
 				);
 			}
 			// The directives have the order of the source code, but a property can't be set twice.
-			return directives.size === root.nodes.length ? [...directives.values()].join(' ') : null;
+			return directives.size === declarations.length ? [...directives.values()].join(' ') : null;
 		}
 
 		/**
@@ -96,7 +93,7 @@ export default createRule('prefer-style-directive', {
 			node: AST.SvelteAttribute,
 			root: SvelteStyleRoot<AST.SvelteMustacheTagText>
 		) {
-			const directives = getStyleDirectives(node, root);
+			const directives = getStyleDirectives(node);
 			for (const child of root.nodes) {
 				if (child.type === 'decl') {
 					processDeclaration(node, child, directives);
