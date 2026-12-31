@@ -43,7 +43,9 @@
 
 	const item = a.items[0];
 	item.name = 'foo';
-	const { list: [first] } = b;
+	const {
+		list: [first]
+	} = b;
 	first.name = 'foo';
 	let last;
 	last = c;

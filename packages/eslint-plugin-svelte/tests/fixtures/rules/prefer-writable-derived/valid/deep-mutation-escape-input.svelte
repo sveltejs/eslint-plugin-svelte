@@ -59,6 +59,11 @@
 		l = data.l;
 	});
 
+	let m = $state(`${data.m}`);
+	$effect(() => {
+		m = `${data.m}`;
+	});
+
 	picked = a;
 	$store = b;
 	data.box = c;
@@ -71,4 +76,6 @@
 <my-element {h}></my-element>
 <div use:action={i}></div>
 <slot {k} />
+<select bind:value={m}><option value={data}>m</option></select>
+<Child {m} />
 <select bind:value={picked}><option value={l}>l</option></select>

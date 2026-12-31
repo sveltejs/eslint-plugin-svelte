@@ -13,6 +13,13 @@
         	const { user, rows } = $derived(model);
         	const done = $derived(rows.filter((row) => row.done).map((row) => ({ label: row.name })));
         	const sorted = $derived([...rows].sort((x, y) => x.count - y.count));
+        	const names = $derived(
+        		Object.values(rows)
+        			.sort((x, y) => x.name.localeCompare(y.name))
+        			.reverse()
+        	);
+        	const ids = $derived(new Set(rows.map((row) => row.id)));
+        	const max = $derived(Math.max(...rows.map((row) => row.count)));
         	const total = $derived(rows.reduce((sum, row) => sum + row.count, 0));
         	const found = $derived.by(() => {
         		const { id } = user;
@@ -20,10 +27,12 @@
         	});
         	let last;
         	last = model = data.next;
-        	console.log(JSON.stringify(last, undefined, 2), new Date(user.date).getTime());
+        	console.log(JSON.stringify(last, undefined, data.indent), new Date(user.date).getTime());
         	for (const row of rows) console.log(row.name.trim());
         </script>
 
 
         {#each done as { label
-        }}{label}{/each}{sorted[0].name}{total}{found?.name}
+        }}{label}{/each}{sorted[0].name}{names[0].name}{ids.has(
+        	1
+        )}{max}{total}{found?.name}

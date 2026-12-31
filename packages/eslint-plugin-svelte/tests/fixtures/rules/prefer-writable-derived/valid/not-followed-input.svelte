@@ -46,8 +46,8 @@
 	const names = $derived(Array.from(d, (row) => row.name));
 	const keys = ['id'];
 	const json = $derived(JSON.stringify(e, keys, 2));
-	const sorted = $derived(f.toSorted((x, y) => x.name.localeCompare(y.name)));
+	const matched = $derived(data.rows.filter((row) => row.name.includes(f)));
 </script>
 
-{name}{nested.length}{joined.length}{names.length}{json}{sorted.length}
+{name}{nested.length}{joined.length}{names.length}{json}{matched.length}
 <Child count={g.length} />

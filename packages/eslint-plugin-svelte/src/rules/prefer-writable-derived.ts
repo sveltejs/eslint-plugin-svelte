@@ -120,7 +120,9 @@ const COPY_METHODS = new Set(
 );
 
 /** Methods that return an element or a result of the callback. */
-const ELEMENT_METHODS = new Set('at entries find findLast reduce reduceRight values'.split(' '));
+const ELEMENT_METHODS = new Set(
+	'at entries find findLast get reduce reduceRight values'.split(' ')
+);
 
 /** Methods that call the first argument with parts of the object. */
 const CALLBACK_METHODS = new Set(
@@ -135,17 +137,29 @@ const PRIMITIVES = new Set(
 	'BinaryExpression Literal TemplateLiteral UnaryExpression UpdateExpression'.split(' ')
 );
 
-/** Global functions that only read their arguments. */
-const READ_FUNCTIONS = new Set(
-	(
-		'$inspect $state.snapshot Array.isArray Boolean Date JSON.stringify Number Object.keys String ' +
-		'console.debug console.error console.info console.log console.warn structuredClone'
-	).split(' ')
+/** Bindings of HTML elements that set a primitive. `value` is one only for some elements. */
+const PRIMITIVE_BINDINGS = new Set(
+	'checked indeterminate innerHTML open textContent volume'.split(' ')
 );
+
+/** Global functions that return a primitive and only read their arguments. */
+const PRIMITIVE_FUNCTIONS = (
+	'Array.isArray Boolean JSON.stringify Math.abs Math.ceil Math.floor Math.max Math.min Math.round ' +
+	'Math.trunc Number Number.isInteger Number.isNaN String encodeURIComponent isNaN parseFloat parseInt'
+).split(' ');
+
+/** Global functions that only read their arguments. */
+const READ_FUNCTIONS = new Set([
+	...PRIMITIVE_FUNCTIONS,
+	...(
+		'$inspect $state.snapshot Date Object.keys URLSearchParams console.debug console.error console.info ' +
+		'console.log console.warn localStorage.setItem sessionStorage.setItem structuredClone'
+	).split(' ')
+]);
 
 /** Global functions whose result shares the first argument. */
 const SHARE_FUNCTIONS = new Set(
-	'$derived $state $state.raw Array.from Object.entries Object.values'.split(' ')
+	'$derived $state $state.raw Array.from Map Object.entries Object.values Set'.split(' ')
 );
 
 function isCallOf(node: TSESTree.Node | null, name: string): boolean {
@@ -165,12 +179,19 @@ function getGlobalName(context: RuleContext, callee: TSESTree.Node): string {
 		: root.name;
 }
 
-/** Checks whether the element is a plain HTML element, which only reads its attributes. */
-function isPlainElement(element: AST.SvelteNode): element is AST.SvelteHTMLElement {
+/** Returns `method` for `a.method`. */
+function getMethodName(callee: TSESTree.Node): string {
+	return (callee.type === 'MemberExpression' && getPropertyName(callee)) || '';
+}
+
+/** Checks whether the element is a part of the DOM that only reads its attributes. */
+function isPlainElement(
+	element: AST.SvelteNode
+): element is AST.SvelteHTMLElement | AST.SvelteSpecialElement {
 	return (
 		element.type === 'SvelteElement' &&
-		element.kind === 'html' &&
-		!/^slot$|-/u.test(element.name.name) &&
+		element.kind !== 'component' &&
+		/^(?:svelte:(?:body|document|window)|(?!slot$)[^-:]+)$/u.test(element.name.name) &&
 		!findAttribute(element, 'is')
 	);
 }
@@ -181,6 +202,8 @@ function isAttributeOnlyRead(
 ): boolean {
 	const element = attribute.parent.parent;
 	const name = attribute.type === 'SvelteSpreadAttribute' ? 'value' : attribute.key.name;
+	// e.g. `label="User: {v.name}"`, which is a string
+	if (attribute.type === 'SvelteAttribute' && attribute.value.length > 1) return true;
 	if (!isPlainElement(element)) {
 		// e.g. `<Child --color={v} />` sets a CSS property.
 		return (
@@ -194,7 +217,7 @@ function isAttributeOnlyRead(
 	);
 }
 
-/** Checks whether the function is an event handler of an HTML element. Nobody uses what it returns. */
+/** Checks whether the function is an event handler of the DOM. Nobody uses what it returns. */
 function isEventHandler(fn: AnyNode): boolean {
 	const parent = fn.parent as AnyNode;
 	const attribute = parent.type === 'SvelteMustacheTag' ? parent.parent : parent;
@@ -206,36 +229,14 @@ function isEventHandler(fn: AnyNode): boolean {
 }
 
 /** Removes type wrappers, e.g. `a as T`. */
-function unwrapTS(node: TSESTree.Node): TSESTree.Node {
+function unwrapTS(node: AnyNode): AnyNode {
 	return node.type.startsWith('TS') && 'expression' in node
-		? unwrapTS(node.expression as TSESTree.Node)
+		? unwrapTS(node.expression as AnyNode)
 		: node;
 }
 
-/**
- * Checks whether the object literal is data, e.g. `{ ...v, a }`. It must not have getters or own methods
- * that look like built-in ones, e.g. `{ ...helper, v }` or `{ map: helper, v }`.
- */
-function isPlainObject(object: TSESTree.ObjectExpression, member?: TSESTree.Node): boolean {
-	return object.properties.every((property) => {
-		if (property.type === 'SpreadElement') return !member || property === member;
-		const name = getPropertyName(property) ?? '';
-		const { type } = unwrapTS(property.value);
-		return (
-			property.kind === 'init' &&
-			name !== '__proto__' &&
-			// Data can't be called, e.g. `{ filter: 'all' }`.
-			(PRIMITIVES.has(type) ||
-				/^(?:Array|Object)Expression$/u.test(type) ||
-				!(isMethod(name) || name === 'toJSON' || name === 'valueOf'))
-		);
-	});
-}
-
-function isMethod(name: string | null): boolean {
-	return (
-		name != null && (READ_METHODS.has(name) || COPY_METHODS.has(name) || ELEMENT_METHODS.has(name))
-	);
+function isMethod(name: string): boolean {
+	return READ_METHODS.has(name) || COPY_METHODS.has(name) || ELEMENT_METHODS.has(name);
 }
 
 /** Creates a function that checks whether the object of the variable is only read. */
@@ -245,6 +246,42 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 	// The callbacks of built-in methods whose parameters are being checked. They may return parts of their
 	// parameters, because the result of the method is checked, too.
 	const callbacks = new Set<AnyNode>();
+
+	/** Checks whether the expression always makes a primitive. */
+	function isPrimitive(wrapped: AnyNode): boolean {
+		const node = unwrapTS(wrapped);
+		switch (node.type) {
+			case 'Identifier':
+				return getGlobalName(context, node) === 'undefined';
+			case 'ConditionalExpression':
+				return isPrimitive(node.consequent) && isPrimitive(node.alternate);
+			case 'LogicalExpression':
+				return isPrimitive(node.left) && isPrimitive(node.right);
+			case 'CallExpression':
+				return PRIMITIVE_FUNCTIONS.includes(getGlobalName(context, node.callee));
+			default:
+				return PRIMITIVES.has(node.type);
+		}
+	}
+
+	/**
+	 * Checks whether the object literal is data, e.g. `{ ...v, a }`. It must not have getters or own methods
+	 * that look like built-in ones, e.g. `{ ...helper, v }` or `{ map: helper, v }`.
+	 */
+	function isPlainObject(object: TSESTree.ObjectExpression, member?: TSESTree.Node): boolean {
+		return object.properties.every((property) => {
+			if (property.type === 'SpreadElement') return !member || property === member;
+			const name = getPropertyName(property) ?? '';
+			return (
+				property.kind === 'init' &&
+				name !== '__proto__' &&
+				// Data can't be called, e.g. `{ filter: 'all' }`.
+				(isPrimitive(property.value) ||
+					/^(?:Array|Object)Expression$/u.test(unwrapTS(property.value).type) ||
+					!(isMethod(name) || name === 'toJSON' || name === 'valueOf'))
+			);
+		});
+	}
 
 	function isVariableOnlyRead(variable: Variable): boolean {
 		if (visited.has(variable)) return true;
@@ -298,14 +335,15 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 
 	/** Checks `v.method(...)`. */
 	function isMethodCallOnlyRead(call: TSESTree.CallExpression, member: TSESTree.MemberExpression) {
-		const name = getPropertyName(member) ?? '';
-		const { object } = member;
-		// `sort()` and `reverse()` may change a copy, e.g. `[...v].sort()`.
+		const name = getMethodName(member);
+		const object = unwrapTS(member.object);
+		// `sort()` and `reverse()` may change a copy, e.g. `[...v].sort()`. They return the same copy.
 		const isCopy =
 			object.type === 'ArrayExpression' ||
 			(object.type === 'CallExpression' &&
-				object.callee.type === 'MemberExpression' &&
-				COPY_METHODS.has(getPropertyName(object.callee) ?? ''));
+				(/^(?:reverse|sort)$/u.test(getMethodName(object.callee)) ||
+					COPY_METHODS.has(getMethodName(object.callee)) ||
+					/^(?:Array|Object)\./u.test(getGlobalName(context, object.callee))));
 		if (!isMethod(name) && !(isCopy && /^(?:reverse|sort)$/u.test(name))) return false;
 		const [callback] = call.arguments;
 		if (CALLBACK_METHODS.has(name) && callback) {
@@ -323,24 +361,17 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 	}
 
 	/** Checks `fn(v)` and `new Fn(v)`. */
-	function isArgumentOnlyRead(
-		call: TSESTree.CallExpression | TSESTree.NewExpression,
-		node: TSESTree.Node
-	): boolean {
+	function isArgumentOnlyRead(call: TSESTree.CallExpression | TSESTree.NewExpression): boolean {
 		const name = getGlobalName(context, call.callee);
 		if (SHARE_FUNCTIONS.has(name)) return call.arguments.length === 1 && isOnlyRead(call);
 		return (
-			READ_FUNCTIONS.has(name) &&
-			// e.g. `$inspect(v).with(callback)`
-			(name !== '$inspect' || call.parent.type !== 'MemberExpression') &&
-			// The replacer of `JSON.stringify()` gets parts of the object.
-			(name !== 'JSON.stringify' ||
-				call.arguments.every(
-					(argument) =>
-						argument === node ||
-						argument.type === 'Literal' ||
-						getGlobalName(context, argument) === 'undefined'
-				))
+			// e.g. `a.localeCompare(v)`
+			getMethodName(call.callee) === 'localeCompare' ||
+			(READ_FUNCTIONS.has(name) &&
+				// e.g. `$inspect(v).with(callback)`
+				(name !== '$inspect' || call.parent.type !== 'MemberExpression') &&
+				// The replacer of `JSON.stringify()` gets parts of the object.
+				(name !== 'JSON.stringify' || call.arguments.length < 2 || isPrimitive(call.arguments[1])))
 		);
 	}
 
@@ -385,6 +416,10 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				return (parent.operator === '&&' && parent.left === node) || isOnlyRead(parent);
 			case 'SpreadElement':
 				if (parent.parent.type === 'ArrayExpression') return isOnlyRead(parent.parent);
+				// e.g. `Math.max(...v)`
+				if (parent.parent.type === 'CallExpression') {
+					return getGlobalName(context, parent.parent.callee).startsWith('Math.');
+				}
 				return (
 					parent.parent.type === 'ObjectExpression' &&
 					isPlainObject(parent.parent, parent) &&
@@ -404,7 +439,7 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 					: isOnlyRead(parent);
 			case 'CallExpression':
 			case 'NewExpression':
-				return parent.callee !== node && isArgumentOnlyRead(parent, node);
+				return parent.callee !== node && isArgumentOnlyRead(parent);
 			case 'ArrowFunctionExpression':
 			case 'ReturnStatement':
 				return isReturnOnlyRead(parent);
@@ -415,7 +450,7 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				if (parent.left === node) {
 					return (
 						unwrapTS(node).type === 'Identifier' &&
-						((parent.operator === '=' && PRIMITIVES.has(parent.right.type)) || isOnlyRead(parent))
+						((parent.operator === '=' && isPrimitive(parent.right)) || isOnlyRead(parent))
 					);
 				}
 				if (!/^(?:\|\||&&|\?\?)?=$/u.test(parent.operator)) return true;
@@ -437,11 +472,12 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			case 'SvelteMustacheTag': {
 				const owner = parent.parent;
 				if (owner.type === 'SvelteAttribute') return isAttributeOnlyRead(owner);
-				// The text of `<option>` is its value when it has no `value`.
+				// The value of `<option>{v}</option>` is `v`.
 				return (
 					owner.type !== 'SvelteElement' ||
 					owner.kind !== 'html' ||
 					owner.name.name !== 'option' ||
+					owner.children.length > 1 ||
 					(findAttribute(owner, 'value') ?? findShorthandAttribute(owner, 'value')) != null
 				);
 			}
@@ -476,12 +512,13 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 		return (
 			values.every(
 				(value) =>
-					PRIMITIVES.has(value.type) ||
-					// e.g. `bind:checked={v}`, which sets a boolean
+					isPrimitive(value) ||
 					(value.type === 'SvelteDirective' &&
 						value.kind === 'Binding' &&
-						/^(?:checked|indeterminate|open)$/u.test(value.key.name.name) &&
-						isPlainElement(value.parent.parent))
+						isPlainElement(value.parent.parent) &&
+						(PRIMITIVE_BINDINGS.has(value.key.name.name) ||
+							(value.key.name.name === 'value' &&
+								/^(?:input|textarea)$/u.test(value.parent.parent.name.name))))
 			) ||
 			// e.g. `v = { get a() { ... } }`
 			(values.every((value) => value.type !== 'ObjectExpression' || isPlainObject(value)) &&

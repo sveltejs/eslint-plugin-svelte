@@ -10,8 +10,17 @@
 	function close() {
 		open = false;
 	}
-	data.save(open, close);
+
+	let name = $state(String(data.name));
+	$effect(() => {
+		name = String(data.name);
+	});
+	function clear() {
+		name = data.empty ? undefined : null;
+	}
+	data.save(open, close, name, clear);
 </script>
 
 <input type="checkbox" bind:checked={open} />
-<Child {open} />
+<input bind:value={name} />
+<Child {open} {name} />

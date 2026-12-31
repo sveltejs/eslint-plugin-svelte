@@ -70,7 +70,7 @@ A variable that only gets primitives, such as `count * 2`, is always reported.
 
 ### Limitations
 
-- The rule may miss variables that are safe. It does not follow what your own functions get or return (including `() => (value = x)`), callbacks that are not inline arrow functions, or arguments of methods. For example, it does not report `value` for `select(value.id)`, `$derived.by(getName)`, `value.toSorted((a, b) => a.name.localeCompare(b.name))`, `Array.from(value, fn)`, `JSON.stringify(value, keys)` or `<Child count={value.length} />`.
+- The rule may miss variables that are safe. It does not follow what your own functions get or return (including `() => (value = x)`), callbacks that are not inline arrow functions, or most arguments of methods. For example, it does not report `value` for `select(value.id)`, `$derived.by(getName)`, `rows.filter((row) => row.name.includes(value))`, `Array.from(value, fn)`, `JSON.stringify(value, keys)` or `<Child count={value.length} />`.
 - The rule assumes that the object is data. If it has getters or methods that change it, check the suggestion yourself.
 
 ## :wrench: Options

@@ -8,7 +8,9 @@
 		row = data.row;
 	});
 	type Name = typeof row.name;
-	const rows = $derived([row as Row | null].filter((item): item is Row => item !== null));
+	const rows = $derived(
+		([row as Row | null].filter((item): item is Row => item !== null) as Row[]).sort()
+	);
 	const name = row!.name satisfies Name;
 </script>
 
