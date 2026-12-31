@@ -6,19 +6,13 @@ import type {
 	Node as SelectorNode,
 	Tag as SelectorTag
 } from 'postcss-selector-parser';
-import { findClassesInAttribute } from '../utils/ast-utils.js';
-import {
-	extractExpressionPrefixLiteral,
-	extractExpressionSuffixLiteral
-} from '../utils/expression-affixes.js';
-import type { RuleContext } from '../types.js';
+import { extractAttributeNames } from '../utils/attribute-names.js';
 import { createRule } from '../utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
 
 interface Selections {
 	exact: Map<string, AST.SvelteHTMLElement[]>;
-	// [prefix, suffix]
-	affixes: Map<[string | null, string | null], AST.SvelteHTMLElement[]>;
+	partial: { prefix: string; suffix: string; element: AST.SvelteHTMLElement }[];
 	universalSelector: boolean;
 }
 
@@ -83,12 +77,12 @@ export default createRule('consistent-selector-style', {
 		} = {
 			class: {
 				exact: new Map(),
-				affixes: new Map(),
+				partial: [],
 				universalSelector: false
 			},
 			id: {
 				exact: new Map(),
-				affixes: new Map(),
+				partial: [],
 				universalSelector: false
 			},
 			type: new Map()
@@ -227,27 +221,22 @@ export default createRule('consistent-selector-style', {
 					if (attribute.type === 'SvelteDirective' && attribute.kind === 'Class') {
 						whitelistedClasses.push(attribute.key.name.name);
 					}
-					for (const className of findClassesInAttribute(attribute)) {
-						addToArrayMap(selections.class.exact, className, node);
-					}
-					if (attribute.type !== 'SvelteAttribute') {
-						continue;
-					}
-					if (attribute.key.name !== 'class' && attribute.key.name !== 'id') {
+					if (
+						attribute.type !== 'SvelteAttribute' ||
+						(attribute.key.name !== 'class' && attribute.key.name !== 'id')
+					) {
 						continue;
 					}
 					const target = selections[attribute.key.name];
-					for (const [index, value] of attribute.value.entries()) {
-						if (value.type === 'SvelteMustacheTag') {
-							const affixes = extractAffixes(context, attribute.value, index);
-							if (affixes === null) {
-								target.universalSelector = true;
-							} else {
-								addToArrayMap(target.affixes, affixes, node);
-							}
-						} else if (attribute.key.name === 'id' && attribute.value.length === 1) {
-							addToArrayMap(target.exact, value.value, node);
-						}
+					const names = extractAttributeNames(context, attribute);
+					for (const { name } of names.exact) {
+						addToArrayMap(target.exact, name, node);
+					}
+					for (const { prefix, suffix } of names.partial) {
+						target.partial.push({ prefix, suffix, element: node });
+					}
+					if (names.hasUnknown) {
+						target.universalSelector = true;
 					}
 				}
 			},
@@ -277,69 +266,23 @@ function addToArrayMap<T>(
 }
 
 /**
- * Extracts the known prefix and suffix of the class name or ID that contains the expression at the given index,
- * including any literal text touching the expression. Returns null if the name could be anything.
- */
-function extractAffixes(
-	context: RuleContext,
-	values: AST.SvelteAttribute['value'],
-	index: number
-): [string | null, string | null] | null {
-	const value = values[index];
-	if (value.type !== 'SvelteMustacheTag') {
-		return null;
-	}
-	const expressionPrefix = extractExpressionPrefixLiteral(context, value.expression);
-	const expressionSuffix = extractExpressionSuffixLiteral(context, value.expression);
-	if (/\s/u.test(`${expressionPrefix ?? ''}${expressionSuffix ?? ''}`)) {
-		// The expression may contain multiple names.
-		return null;
-	}
-	const textBefore = extractTouchingText(values, index, -1);
-	const textAfter = extractTouchingText(values, index, 1);
-	const prefix =
-		textBefore === null || expressionPrefix === null ? null : textBefore + expressionPrefix;
-	const suffix =
-		textAfter === null || expressionSuffix === null ? null : expressionSuffix + textAfter;
-	return prefix === null && suffix === null ? null : [prefix, suffix];
-}
-
-/**
- * Extracts the literal text between the expression at the given index and the closest whitespace (or the end of the attribute) in the given direction.
- * Returns null if there is another expression before the whitespace.
- */
-function extractTouchingText(
-	values: AST.SvelteAttribute['value'],
-	index: number,
-	direction: -1 | 1
-): string | null {
-	const neighbor = values[index + direction];
-	if (neighbor === undefined) {
-		return '';
-	}
-	if (neighbor.type !== 'SvelteLiteral') {
-		return null;
-	}
-	const tokens = neighbor.value.split(/\s+/u);
-	if (tokens.length === 1 && values[index + 2 * direction] !== undefined) {
-		return null;
-	}
-	return direction === -1 ? tokens[tokens.length - 1] : tokens[0];
-}
-
-/**
- * Finds all nodes in selections that could be matched by key
+ * Finds all elements that could be matched by key, and whether each of them is certain to match
  */
 function matchSelection(selections: Selections, key: string): [AST.SvelteHTMLElement, boolean][] {
-	const selection = (selections.exact.get(key) ?? []).map<[AST.SvelteHTMLElement, boolean]>(
-		(elem) => [elem, true]
-	);
-	selections.affixes.forEach((nodes, [prefix, suffix]) => {
-		if ((prefix === null || key.startsWith(prefix)) && (suffix === null || key.endsWith(suffix))) {
-			selection.push(...nodes.map<[AST.SvelteHTMLElement, boolean]>((elem) => [elem, false]));
+	const selection = new Map<AST.SvelteHTMLElement, boolean>();
+	for (const { prefix, suffix, element } of selections.partial) {
+		if (
+			key.length >= prefix.length + suffix.length &&
+			key.startsWith(prefix) &&
+			key.endsWith(suffix)
+		) {
+			selection.set(element, false);
 		}
-	});
-	return selection;
+	}
+	for (const element of selections.exact.get(key) ?? []) {
+		selection.set(element, true);
+	}
+	return [...selection];
 }
 
 /**
@@ -367,11 +310,8 @@ function canUseTypeSelector(
 	if (types.size < 1) {
 		return true;
 	}
-	if (
-		selection.some(
-			([elem, exact]) => !exact && elementOccurrenceCount(elem) === ElementOccurenceCount.ZeroToInf
-		)
-	) {
+	if (selection.some(([, exact]) => !exact)) {
+		// The type selector would also match when the element does not have the class or ID.
 		return false;
 	}
 	const type = [...types][0];

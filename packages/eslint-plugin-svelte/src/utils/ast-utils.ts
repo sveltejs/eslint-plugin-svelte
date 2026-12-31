@@ -594,38 +594,6 @@ function getAttributeValueRangeTokens(
 }
 
 /**
- * Extract all class names used in a HTML element attribute.
- */
-export function findClassesInAttribute(
-	attribute:
-		| SvAST.SvelteAttribute
-		| SvAST.SvelteShorthandAttribute
-		| SvAST.SvelteSpreadAttribute
-		| SvAST.SvelteDirective
-		| SvAST.SvelteStyleDirective
-		| SvAST.SvelteSpecialDirective
-		| SvAST.SvelteGenericsDirective
-		| SvAST.SvelteAttachTag
-): string[] {
-	if (attribute.type === 'SvelteAttribute' && attribute.key.name === 'class') {
-		return attribute.value.flatMap((value, index, values) => {
-			if (value.type !== 'SvelteLiteral') {
-				return [];
-			}
-			const tokens = value.value.split(/\s+/u);
-			// A token touching an adjacent expression is only a part of a class name.
-			if (index > 0) tokens.shift();
-			if (index < values.length - 1) tokens.pop();
-			return tokens.filter(Boolean);
-		});
-	}
-	if (attribute.type === 'SvelteDirective' && attribute.kind === 'Class') {
-		return [attribute.key.name.name];
-	}
-	return [];
-}
-
-/**
  * Returns name of SvelteElement
  */
 export function getNodeName(node: SvAST.SvelteElement): string {
