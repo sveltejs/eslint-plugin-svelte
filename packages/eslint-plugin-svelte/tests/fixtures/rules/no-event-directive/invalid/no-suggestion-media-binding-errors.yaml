@@ -1,6 +1,0 @@
-- message: "`on:play` is deprecated. Use the event attribute `onplay` instead. A
-    binding of this element can use the same event, and the attribute can run in
-    a different order."
-  line: 7
-  column: 8
-  suggestions: null

@@ -1,6 +1,0 @@
-- message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead. A
-    binding of this element can use the same event, and the attribute can run in
-    a different order."
-  line: 6
-  column: 21
-  suggestions: null

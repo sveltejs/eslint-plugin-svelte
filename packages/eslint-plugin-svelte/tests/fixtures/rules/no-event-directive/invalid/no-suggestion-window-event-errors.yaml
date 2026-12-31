@@ -1,6 +1,0 @@
-- message: "`on:popstate` is deprecated. Use the event attribute `onpopstate`
-    instead. If an action or your own types declare `on:popstate`, also declare
-    `onpopstate` there."
-  line: 5
-  column: 6
-  suggestions: null

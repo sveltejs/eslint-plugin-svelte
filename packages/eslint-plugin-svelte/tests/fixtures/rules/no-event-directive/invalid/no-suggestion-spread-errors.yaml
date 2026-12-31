@@ -1,8 +1,0 @@
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
-    The attribute does not receive events from child elements while the element
-    is disabled. If this is a problem, use `on` from `svelte/events` instead.
-    The spread attribute may also have `onclick`, and only the last one is used.
-    Combine the handlers in one function."
-  line: 5
-  column: 26
-  suggestions: null

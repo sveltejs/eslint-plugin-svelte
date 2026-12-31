@@ -1,52 +1,50 @@
-- message: "`on:keydown` is deprecated. Use the event attribute `onkeydown` instead."
+- message: "`on:keydown` is deprecated. Use event attributes on elements and
+    callback props on components instead."
   line: 6
   column: 16
-  suggestions:
-    - desc: Use the event attribute `onkeydown`. It can run in a different order than
-        `on:keydown`.
-      messageId: useAttribute
-      output: |
-        <script>
-        	let count = 0;
-        	const handler = () => {};
-        </script>
-
-        <svelte:window onkeydown={handler} />
-        <button on:click={() => count++} on:scroll="{handler}">{count}</button>
-        <button on:click|capture={handler} on:click={handler}>b</button>
-        <svelte:element this="div" on:gotpointercapture={handler} />
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
+  suggestions: null
+- message: "`on:click` is deprecated. Use event attributes on elements and
+    callback props on components instead."
   line: 7
   column: 9
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: |
-        <script>
-        	let count = 0;
-        	const handler = () => {};
-        </script>
-
-        <svelte:window on:keydown={handler} />
-        <button onclick={() => count++} onscroll={handler}>{count}</button>
-        <button onclickcapture={handler} onclick={handler}>b</button>
-        <svelte:element this="div" ongotpointercapture={handler} />
-- message: "`on:scroll` is deprecated. Use the event attribute `onscroll` instead."
-  line: 7
-  column: 34
   suggestions: null
-- message: "`on:click|capture` is deprecated. Use the event attribute
-    `onclickcapture` instead."
+- message: "`on:click` is deprecated. Use event attributes on elements and
+    callback props on components instead."
   line: 8
   column: 9
   suggestions: null
-- message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
-  line: 8
-  column: 36
-  suggestions: null
-- message: "`on:gotpointercapture` is deprecated. Use the event attribute
-    `ongotpointercapture` instead."
+- message: "`on:click` is deprecated. Use event attributes on elements and
+    callback props on components instead."
   line: 9
+  column: 9
+  suggestions: null
+- message: "`on:mouseenter` is deprecated. Use event attributes on elements and
+    callback props on components instead."
+  line: 9
+  column: 51
+  suggestions: null
+- message: "`on:custom-event` is deprecated. Use event attributes on elements and
+    callback props on components instead."
+  line: 10
+  column: 17
+  suggestions: null
+- message: "`on:click` is deprecated. Use event attributes on elements and
+    callback props on components instead."
+  line: 11
   column: 28
+  suggestions: null
+- message: "`on:change` is deprecated. Use event attributes on elements and
+    callback props on components instead."
+  line: 12
+  column: 6
+  suggestions: null
+- message: "`on:change` is deprecated. Use event attributes on elements and
+    callback props on components instead."
+  line: 13
+  column: 6
+  suggestions: null
+- message: "`on:change` is deprecated. Use event attributes on elements and
+    callback props on components instead."
+  line: 14
+  column: 30
   suggestions: null

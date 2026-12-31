@@ -1,6 +1,0 @@
-- message: "`on:mouseenter|capture` is deprecated. The types of Svelte do not have
-    the event attribute `onmouseentercapture`, so use `on` from `svelte/events`
-    with `{ capture: true }` instead."
-  line: 5
-  column: 9
-  suggestions: null
