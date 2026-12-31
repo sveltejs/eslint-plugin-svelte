@@ -82,6 +82,9 @@ const EVALUATED_CHILDREN = new Map([
 /** The nodes that contain a list of statements. */
 const STATEMENT_LISTS = new Set(['BlockStatement', 'SvelteScriptElement', 'SwitchCase']);
 
+/** The nodes that define a member of a class or of an object literal. */
+const METHODS = new Set(['MethodDefinition', 'Property', 'PropertyDefinition', 'StaticBlock']);
+
 const TYPE_WRAPPERS = new Set([
 	'TSAsExpression',
 	'TSNonNullExpression',
@@ -370,8 +373,9 @@ export default createRule('valid-context-access', {
 					return null;
 				}
 				if (
-					parent.type === 'ChainExpression' &&
-					context.sourceCode.text.slice(parent.range[0], node.range[0]).includes('?.')
+					((parent.type === 'CallExpression' && parent.callee !== child) ||
+						(parent.type === 'MemberExpression' && parent.object !== child)) &&
+					isOptional(parent)
 				) {
 					return null;
 				}
@@ -386,7 +390,7 @@ export default createRule('valid-context-access', {
 			const init = def?.type === 'Variable' && def.node.id === def.name ? def.node.init : null;
 			const value = getInnermostExpression(init ?? node);
 			return (
-				value.type === 'ThisExpression' ||
+				(value.type === 'ThisExpression' && isInMethod(value)) ||
 				value.type === 'ObjectExpression' ||
 				(value.type === 'NewExpression' && getGlobalName(value.callee) == null)
 			);
@@ -457,6 +461,32 @@ function hasEvents({ parent }: AST.SvelteStartTag): boolean {
 		((parent.kind === 'html' && parent.name.name !== 'slot') ||
 			(parent.kind === 'special' && ELEMENTS_WITH_EVENTS.has(parent.name.name)))
 	);
+}
+
+/** Checks whether a `?.` can skip the evaluation of the arguments or the computed key of the node. */
+function isOptional(node: TSESTree.Expression): boolean {
+	switch (node.type) {
+		case 'CallExpression':
+			return node.optional || isOptional(node.callee);
+		case 'MemberExpression':
+			return node.optional || isOptional(node.object);
+		case 'TSNonNullExpression':
+			return isOptional(node.expression);
+		default:
+			return false;
+	}
+}
+
+/** Checks whether the `this` is of a class or an object literal. In other functions, it can be an element. */
+function isInMethod(node: TSESTree.ThisExpression): boolean {
+	let current: TSESTree.Node | undefined = node;
+	while (current && !METHODS.has(current.type)) {
+		const { type, parent }: TSESTree.Node = current;
+		if (type === 'FunctionDeclaration') return false;
+		if (type === 'FunctionExpression' && !METHODS.has(parent.type)) return false;
+		current = parent;
+	}
+	return current != null;
 }
 
 /** Gets the function that contains the given statement. */

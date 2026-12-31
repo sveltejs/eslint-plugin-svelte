@@ -59,6 +59,16 @@
 		getContext(theme); // error
 	}
 
+	async function unrelatedOptionalChain(prefs, promise) {
+		const theme = [prefs?.theme, await promise].find(Boolean)?.trim();
+		getContext(theme); // error
+	}
+
+	async function optionalHead(load, prefs, promise) {
+		const theme = load(prefs?.url, await promise)?.[prefs?.key]?.trim(prefs);
+		getContext(theme); // error
+	}
+
 	async function patterns(promise) {
 		const { [await promise]: a } = {};
 		getContext(a); // error

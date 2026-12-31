@@ -27,6 +27,14 @@
 		return remote ? await Promise.resolve() : getContext('a');
 	}
 
+	async function optionalChains(options) {
+		options?.[await Promise.resolve()];
+		options?.load(await Promise.resolve());
+		options?.load.url[await Promise.resolve()].trim();
+		options.load?.().then(String, await Promise.resolve());
+		getContext('a');
+	}
+
 	async function loops() {
 		for (const item of items) await item;
 		while (remote) await Promise.resolve();
@@ -70,6 +78,7 @@
 	oppositeConditions();
 	returnInLoop();
 	shortCircuit({});
+	optionalChains({});
 	loops();
 	rejected(() => {});
 	labeled();
