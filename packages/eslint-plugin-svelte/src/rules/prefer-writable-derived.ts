@@ -384,6 +384,64 @@ function getCalleeName(callee: TSESTree.Node): string | null {
 	return null;
 }
 
+// What is known about a value. A value can have more than one of them.
+const PRIMITIVE = 1;
+// An array that the code makes. It isn't the array of the `$state` variable.
+const NEW_ARRAY = 2;
+// Its methods are the built-in ones.
+const BUILT_IN = 4;
+// It has no functions of other objects.
+const DATA = 8;
+// The object of the `$state` variable or a part of it.
+const PART = 16;
+// It has `[key, value]` pairs, e.g. `Object.entries(v)`.
+const ENTRIES = 32;
+// One of these pairs.
+const ENTRY = 64;
+// `[]` or `{}`
+const EMPTY = 128;
+// `null` and `undefined`. Nothing can be done with them, so they fit any other value.
+const NULLISH = 255;
+
+/** Returns what is known about a value that is one of the two, e.g. `a ?? b`. */
+function mergeKinds(a: number, b: number): number {
+	if (a === NULLISH) return b;
+	if (b === NULLISH) return a;
+	// e.g. `v.items ?? []`
+	const isPart = ((a | b) & PART) !== 0 && [a, b].every((kind) => (kind & (PART | EMPTY)) !== 0);
+	return (a & b) | (isPart ? PART | DATA : 0);
+}
+
+/** Returns the function that has the node, e.g. a `return` statement. */
+function getFunction(node: AnyNode): InlineFunction | TSESTree.FunctionDeclaration | null {
+	let fn: AnyNode | null = node;
+	while (fn && !isInlineFunction(fn) && fn.type !== 'FunctionDeclaration') {
+		fn = fn.parent as AnyNode | null;
+	}
+	return fn;
+}
+
+/** Returns the method call whose callback has the parameter, e.g. `v.filter((a) => ...)` for `a`. */
+function getCallbackCall(
+	param: TSESTree.Node
+): { list: TSESTree.Node; index: number; method: string; call: TSESTree.CallExpression } | null {
+	const fn = param.parent as AnyNode | null;
+	if (!isInlineFunction(fn)) return null;
+	const call = wrapTS(fn).parent;
+	if (call?.type !== 'CallExpression' || call.arguments[0] !== wrapTS(fn)) return null;
+	const callee = unwrapTS(call.callee);
+	if (callee.type !== 'MemberExpression') return null;
+	const method = getPropertyName(callee) ?? '';
+	if (!CALLBACK_METHODS.has(method) && !IN_PLACE_METHODS.has(method)) return null;
+	const index = getParameters(fn).indexOf(param as TSESTree.Parameter);
+	return { list: callee.object, index, method, call };
+}
+
+/** Returns the index of the callback parameter that gets the array index. The next one gets the array. */
+function getIndexPosition(method: string): number {
+	return method.startsWith('reduce') || method === 'sort' || method === 'toSorted' ? 2 : 1;
+}
+
 /** Checks whether the parent writes to the node, e.g. `a.b` in `a.b = 1` or `[a.b] = x`. */
 function isWriteTarget(node: TSESTree.Node, parent: AnyNode): boolean {
 	switch (parent.type) {
@@ -443,41 +501,6 @@ function isExported(def: Variable['defs'][number]): boolean {
 		def.node.parent?.type === 'ExportNamedDeclaration' ||
 		def.node.parent?.parent?.type === 'ExportNamedDeclaration'
 	);
-}
-
-/**
- * Returns the expression whose value or part the variable has, e.g. `v` for `a` in
- * `const { a } = v`, `{#each v as a}`, `for (const a of v)` or `v.filter((a) => ...)`.
- */
-function getSource(def: Variable['defs'][number]): TSESTree.Node | null {
-	let node: TSESTree.Node = def.name;
-	const root = getRootPattern(node);
-	for (; node !== root; node = node.parent!) {
-		// e.g. `const { a = x } = v`. It may be `x`.
-		if (node.type === 'AssignmentPattern') return null;
-	}
-	if (root.type === 'AssignmentPattern') return null;
-	const parent = root.parent as AnyNode | null;
-	if (parent?.type === 'VariableDeclarator') {
-		const statement = parent.parent.parent;
-		return statement?.type === 'ForOfStatement' && statement.left === parent.parent
-			? statement.right
-			: parent.init;
-	}
-	if (parent?.type === 'SvelteEachBlock') {
-		return parent.context === root ? parent.expression : null;
-	}
-	if (!isInlineFunction(parent)) return null;
-	const argument = wrapTS(parent);
-	const call = argument.parent;
-	if (call?.type !== 'CallExpression' || call.arguments[0] !== argument) return null;
-	const callee = unwrapTS(call.callee);
-	if (callee.type !== 'MemberExpression') return null;
-	const method = getPropertyName(callee) ?? '';
-	// The accumulator of `reduce()` may have other values.
-	return method === 'sort' || (CALLBACK_METHODS.has(method) && !method.startsWith('reduce'))
-		? callee.object
-		: null;
 }
 
 /** Returns the parameters that get arguments. `this` of TS doesn't, e.g. `function (this: T, item) {}`. */
@@ -587,6 +610,12 @@ function isPrimitiveBinding(directive: AST.SvelteBindingDirective): boolean {
 	);
 }
 
+/** Checks whether the function is of a function binding, e.g. `bind:value={() => v, (value) => (v = value)}`. */
+function isPrimitiveBindingFunction(fn: InlineFunction): boolean {
+	const parent = wrapTS(fn).parent as AnyNode | null;
+	return parent?.type === 'SvelteFunctionBindingsExpression' && isPrimitiveBinding(parent.parent);
+}
+
 /** Checks whether the pattern is a variable, e.g. `a` or `a = 1`. */
 function isPlainTarget(pattern: TSESTree.Node): boolean {
 	return (
@@ -609,6 +638,9 @@ function createMutationChecker(context: RuleContext) {
 	let stateVariable: Variable | null = null;
 	// The callbacks of built-in methods that return the object or a part of it.
 	const returningCallbacks = new Set<InlineFunction>();
+	// The results of `getKind()` and `isArrayKept()`.
+	const kinds = new Map<TSESTree.Node, number>();
+	const keptArrays = new Map<Variable, boolean>();
 
 	/** Returns the name of the global function or rune, e.g. `JSON.stringify` or `$state.snapshot`. */
 	function getGlobalName(callee: TSESTree.Node): string | null {
@@ -651,232 +683,466 @@ function createMutationChecker(context: RuleContext) {
 		return statement?.type === 'ReturnStatement' ? statement.argument : null;
 	}
 
-	/** Follows constants and `$derived(...)` to the expression that makes the value. */
-	function resolveAlias(
-		expression: TSESTree.Node,
-		variables = new FindVariableContext(context)
-	): TSESTree.Node {
+	/** Returns what is known about the value of the expression, e.g. `NEW_ARRAY | BUILT_IN` for `v.filter(f)`. */
+	function getKind(expression: TSESTree.Node): number {
+		const node = unwrapTS(expression);
+		let kind = kinds.get(node);
+		if (kind == null) {
+			// Nothing is known about a value that depends on itself.
+			kinds.set(node, 0);
+			kind = computeKind(node);
+			kinds.set(node, kind);
+		}
+		return kind;
+	}
+
+	function computeKind(node: TSESTree.Node): number {
+		switch (node.type) {
+			case 'Literal':
+				if (node.value === null && node.raw === 'null') return NULLISH;
+				return 'regex' in node && node.regex ? 0 : PRIMITIVE | BUILT_IN | DATA;
+			case 'TemplateLiteral':
+			case 'BinaryExpression':
+			case 'UnaryExpression':
+			case 'UpdateExpression':
+				return PRIMITIVE | BUILT_IN | DATA;
+			case 'ChainExpression':
+				return getKind(node.expression);
+			case 'SequenceExpression':
+				return getKind(node.expressions[node.expressions.length - 1]);
+			case 'ConditionalExpression':
+				return mergeKinds(getKind(node.consequent), getKind(node.alternate));
+			case 'LogicalExpression':
+				// The left of `a && b` is the result only when it is falsy.
+				return node.operator === '&&'
+					? getKind(node.right)
+					: mergeKinds(getKind(node.left), getKind(node.right));
+			case 'ArrayExpression': {
+				if (node.elements.length === 0) return NEW_ARRAY | BUILT_IN | EMPTY;
+				const [first] = node.elements;
+				const isPart = node.elements.every(
+					(element) =>
+						element != null &&
+						getKind(element.type === 'SpreadElement' ? element.argument : element) & PART
+				);
+				return (
+					NEW_ARRAY |
+					BUILT_IN |
+					(isPart ? PART | DATA : 0) |
+					// e.g. `[...Object.entries(v)]`
+					(node.elements.length === 1 && first?.type === 'SpreadElement'
+						? getKind(first.argument) & ENTRIES
+						: 0)
+				);
+			}
+			case 'ObjectExpression':
+				return (isPlainObject(node) ? DATA : 0) | (node.properties.length === 0 ? EMPTY : 0);
+			case 'MemberExpression':
+				return getMemberKind(getKind(node.object), getPropertyName(node));
+			case 'CallExpression':
+				return getCallKind(node);
+			case 'Identifier':
+				return getVariableKind(node);
+			default:
+				return 0;
+		}
+	}
+
+	function getMemberKind(object: number, name: string | null): number {
+		if (
+			// e.g. `v.filter(f).length`
+			(name === 'length' && object & (PRIMITIVE | NEW_ARRAY)) ||
+			// e.g. the key of `Object.entries(v)[0]`
+			(name === '0' && object & ENTRY)
+		) {
+			return PRIMITIVE | BUILT_IN | DATA;
+		}
+		return (
+			(object & PART ? PART | BUILT_IN | DATA : 0) |
+			(object & ENTRIES && /^\d+$/u.test(name ?? '') ? ENTRY : 0)
+		);
+	}
+
+	function getCallKind(node: TSESTree.CallExpression): number {
+		const name = getGlobalName(node.callee);
+		const value = getDerivedValue(node);
+		if (value) return getKind(value);
+		if (name != null && (name === 'JSON.stringify' || isPrimitiveFunction(name))) {
+			return PRIMITIVE | BUILT_IN | DATA;
+		}
+		if (name != null && NEW_ARRAY_FUNCTIONS.has(name)) {
+			const isPart =
+				(name === 'Object.entries' || name === 'Object.values') &&
+				node.arguments.length > 0 &&
+				getKind(node.arguments[0]) & PART;
+			return (
+				NEW_ARRAY |
+				BUILT_IN |
+				(isPart ? PART | DATA : 0) |
+				(name === 'Object.entries' ? ENTRIES : 0)
+			);
+		}
+		const callee = unwrapTS(node.callee);
+		if (callee.type !== 'MemberExpression') return 0;
+		const method = getPropertyName(callee) ?? '';
+		const object = getKind(callee.object);
+		if (!(object & BUILT_IN)) return 0;
+		if (
+			(READ_METHODS.has(method) && !READ_OBJECT_METHODS.has(method)) ||
+			// e.g. `String(v).slice(1)`
+			(object & PRIMITIVE && SHARING_METHODS.has(method))
+		) {
+			return PRIMITIVE | BUILT_IN | DATA;
+		}
+		if (object & PRIMITIVE) return method === 'split' ? NEW_ARRAY | BUILT_IN : 0;
+		const isInPlace = IN_PLACE_METHODS.has(method);
+		const isNewArray = NEW_ARRAY_METHODS.has(method) || (isInPlace && object & NEW_ARRAY);
+		const isSame = (isInPlace || SHARING_METHODS.has(method)) && !ADDING_METHODS.has(method);
+		return (
+			(isNewArray ? NEW_ARRAY | BUILT_IN : 0) |
+			(isSame && object & PART ? PART | BUILT_IN | DATA : 0) |
+			(method === 'entries' || (isNewArray && isSame && method !== 'flat' && object & ENTRIES)
+				? ENTRIES
+				: 0) |
+			(['at', 'find', 'findLast'].includes(method) && object & ENTRIES ? ENTRY : 0)
+		);
+	}
+
+	/** Returns the variable when it is a constant or the `$state` variable. */
+	function findConstant(node: TSESTree.Identifier): Variable | null {
+		const variable = findVariable(context, node);
+		return (variable === stateVariable && variable?.name === node.name) ||
+			isConstant(node, variable)
+			? variable
+			: null;
+	}
+
+	function getVariableKind(node: TSESTree.Identifier): number {
+		if (node.name === 'undefined' && getGlobalName(node) != null) return NULLISH;
+		const variable = findConstant(node);
+		if (!variable) return 0;
+		if (variable === stateVariable) return PART | BUILT_IN | DATA;
+		const kind = getInitialKind(variable.defs[0].name);
+		// The methods may be replaced, e.g. `list.includes = fn`. The other ones are checked in other ways.
+		return kind & (PRIMITIVE | PART) || !(kind & BUILT_IN) || isArrayKept(variable)
+			? kind
+			: kind & ~BUILT_IN;
+	}
+
+	/** Returns the kind of a constant, a parameter of a callback of a built-in method or an `{#each}` item. */
+	function getInitialKind(name: TSESTree.Node): number {
+		let node = name;
+		const root = getRootPattern(node);
+		for (; node !== root; node = node.parent!) {
+			// e.g. `const { a = x } = v`. It may be `x`.
+			if (node.type === 'AssignmentPattern') return 0;
+		}
+		if (root.type === 'AssignmentPattern' || root.type === 'RestElement') return 0;
+		const kind = getPatternKind(root);
+		if (root === name) return kind;
+		return (
+			(kind & PART ? PART | BUILT_IN | DATA : 0) |
+			// e.g. `const [a, ...rest] = v`
+			(name.parent?.type === 'RestElement' && name.parent.parent.type === 'ArrayPattern'
+				? NEW_ARRAY | BUILT_IN
+				: 0)
+		);
+	}
+
+	function getPatternKind(pattern: TSESTree.Node): number {
+		const parent = pattern.parent as AnyNode | null;
+		if (parent?.type === 'VariableDeclarator') {
+			const statement = parent.parent.parent;
+			if (statement?.type === 'ForOfStatement' && statement.left === parent.parent) {
+				return getElementKind(statement.right);
+			}
+			return parent.init ? getKind(parent.init) : 0;
+		}
+		if (parent?.type === 'SvelteEachBlock') {
+			return parent.context === pattern ? getElementKind(parent.expression) : 0;
+		}
+		// e.g. `bind:value={get, (value) => ...}`
+		if (isInlineFunction(parent) && isPrimitiveBindingFunction(parent)) {
+			return parent.params[0] === pattern ? PRIMITIVE | BUILT_IN | DATA : 0;
+		}
+		const callback = getCallbackCall(pattern);
+		if (!callback) return 0;
+		const { list, index, method, call } = callback;
+		const position = getIndexPosition(method);
+		if (method.startsWith('reduce') && index === 0) {
+			// e.g. `v.reduce((acc, item) => ({ ...acc, [item.id]: item.name }), {})`
+			const fn = parent as InlineFunction;
+			const body = unwrapTS(fn.body);
+			return call.arguments.length > 1 &&
+				getKind(call.arguments[1]) & DATA &&
+				body.type === 'ObjectExpression' &&
+				isPlainObject(body, pattern)
+				? DATA
+				: 0;
+		}
+		if (index < position) return getElementKind(list);
+		// e.g. `v.map(f).filter((item, index, array) => ...)`
+		return index === position + 1 && method !== 'sort' && method !== 'toSorted' ? getKind(list) : 0;
+	}
+
+	function getElementKind(list: TSESTree.Node): number {
+		const kind = getKind(list);
+		return (kind & PART ? PART | BUILT_IN | DATA : 0) | (kind & ENTRIES ? ENTRY : 0);
+	}
+
+	/** Checks whether the object literal has no functions, e.g. `{ a: v.a, ...v }`. */
+	function isPlainObject(object: TSESTree.ObjectExpression, known?: TSESTree.Node): boolean {
+		return (
+			!hasCode(object) &&
+			object.properties.every((property) => {
+				if (property.type !== 'SpreadElement') {
+					// e.g. `{ map: helper }`. `helper` may be a method.
+					const name = getPropertyName(property) ?? '';
+					return !READ_METHODS.has(name) && !SHARING_METHODS.has(name);
+				}
+				// `known` is a part of the object, or the accumulator that is checked now.
+				if (property === known) return true;
+				const argument = unwrapTS(property.argument);
+				return (
+					(argument.type === 'Identifier' &&
+						known?.type === 'Identifier' &&
+						argument.name === known.name) ||
+					(getKind(argument) & DATA) !== 0
+				);
+			})
+		);
+	}
+
+	/** Checks whether the methods of the array that the variable has stay the built-in ones. */
+	function isArrayKept(variable: Variable): boolean {
+		let isKept = keptArrays.get(variable);
+		if (isKept == null) {
+			keptArrays.set(variable, false);
+			isKept =
+				variable.defs.length === 1 &&
+				!isExported(variable.defs[0]) &&
+				variable.references.every(
+					(reference) =>
+						reference.init ||
+						(reference.identifier.name === variable.name &&
+							!reference.isWrite() &&
+							isArrayUseKept(reference.identifier as TSESTree.Identifier))
+				);
+			keptArrays.set(variable, isKept);
+		}
+		return isKept;
+	}
+
+	/**
+	 * Checks a use of an array. Its elements don't matter, but the array itself is followed.
+	 * Its methods may be replaced by e.g. `list.includes = fn` or `f(list)`.
+	 */
+	function isArrayUseKept(expression: TSESTree.Node): boolean {
 		let node = expression;
 		for (;;) {
-			node = unwrapTS(node);
-			if (node.type === 'ChainExpression') {
-				node = node.expression;
-			} else if (node.type === 'Identifier') {
-				const variable = variables.findVariable(node);
-				const def = isConstant(node, variable) ? variable.defs[0] : null;
-				if (def?.type !== 'Variable' || def.node.id.type !== 'Identifier' || !def.node.init) {
-					return node;
+			node = wrapTS(node);
+			const parent = node.parent as AnyNode | null;
+			if (!parent || isWriteTarget(node, parent)) return false;
+			if (isRead(node, parent)) return true;
+			const result = getSameValue(node, parent);
+			if (result) {
+				node = result;
+				continue;
+			}
+			switch (parent.type) {
+				case 'ForOfStatement':
+				case 'SpreadElement':
+				case 'SvelteEachBlock':
+					return true;
+				case 'VariableDeclarator':
+					return isTargetKept(parent.id);
+				case 'ArrowFunctionExpression':
+				case 'ReturnStatement': {
+					const fn = getFunction(parent);
+					return fn != null && isResultUnused(fn);
 				}
-				node = def.node.init;
-			} else {
-				const value = getDerivedValue(node);
-				if (!value) return node;
-				node = value;
+				case 'CallExpression':
+					// e.g. `Object.entries(list)`
+					return (
+						parent.arguments[0] === node &&
+						NEW_ARRAY_FUNCTIONS.has(getGlobalName(parent.callee) ?? '')
+					);
+				case 'MemberExpression': {
+					const member = wrapTS(parent);
+					if (isWriteTarget(member, member.parent as AnyNode)) return false;
+					const call = member.parent;
+					if (call?.type !== 'CallExpression' || call.callee !== member) return true;
+					const method = getPropertyName(parent) ?? '';
+					// They return the array itself.
+					if (method === 'valueOf' || IN_PLACE_METHODS.has(method)) {
+						node = call;
+						continue;
+					}
+					if (!READ_METHODS.has(method) && !SHARING_METHODS.has(method)) return false;
+					if (!CALLBACK_METHODS.has(method) || call.arguments.length === 0) return true;
+					const fn = unwrapTS(call.arguments[0]);
+					if (!isInlineFunction(fn)) return isPrimitiveFunction(getGlobalName(fn) ?? '');
+					// e.g. `list.filter((item, index, array) => ...)`
+					const param = getParameters(fn)[getIndexPosition(method) + 1];
+					return (
+						!usesArguments(fn) &&
+						fn.params.every((other) => other.type !== 'RestElement') &&
+						(method === 'toSorted' || !param || isTargetKept(param))
+					);
+				}
+				default:
+					return false;
 			}
 		}
 	}
 
-	/** Checks whether the node is always the object or a part of it, e.g. `v.items` or `v.slice()`. */
-	function isPartOfObject(
-		expression: TSESTree.Node,
-		variables = new FindVariableContext(context)
-	): boolean {
-		const node = unwrapTS(expression);
-		switch (node.type) {
+	/** Checks a pattern that gets the array. */
+	function isTargetKept(pattern: TSESTree.Node): boolean {
+		// e.g. `const { length } = list`
+		if (pattern.type === 'ArrayPattern' || pattern.type === 'ObjectPattern') return true;
+		if (pattern.type !== 'Identifier') return false;
+		const variable = findVariable(context, pattern);
+		return variable != null && isArrayKept(variable);
+	}
+
+	/** Checks whether the parent only reads the value, e.g. `{v}`, `v === x` or `JSON.stringify(v)`. */
+	function isRead(node: TSESTree.Node, parent: AnyNode): boolean {
+		switch (parent.type) {
+			case 'LogicalExpression':
+				// e.g. `v ?? x`. An object is truthy, so the left of `v && x` is only tested.
+				return parent.operator === '&&' && parent.left === node;
+			case 'ConditionalExpression':
+				return parent.test === node;
+			case 'SequenceExpression':
+				return parent.expressions[parent.expressions.length - 1] !== node;
+			case 'Property':
+				// e.g. `{ [v.key]: x }`. The key becomes a string.
+				return parent.computed && parent.key === node;
 			case 'MemberExpression':
-				return isPartOfObject(node.object, variables);
-			case 'ChainExpression':
-				return isPartOfObject(node.expression, variables);
-			case 'ArrayExpression':
-				// e.g. `[...v]`
-				return (
-					node.elements.length > 0 &&
-					node.elements.every(
-						(element) =>
-							element != null &&
-							isPartOfObject(
-								element.type === 'SpreadElement' ? element.argument : element,
-								variables
-							)
-					)
-				);
-			case 'CallExpression': {
-				const value = getDerivedValue(node);
-				if (value) return isPartOfObject(value, variables);
-				const name = getGlobalName(node.callee);
-				if (name === 'Object.entries' || name === 'Object.values') {
-					return node.arguments.length > 0 && isPartOfObject(node.arguments[0], variables);
-				}
-				const callee = unwrapTS(node.callee);
-				if (callee.type !== 'MemberExpression') return false;
-				const method = getPropertyName(callee) ?? '';
-				return (
-					(SHARING_METHODS.has(method) || IN_PLACE_METHODS.has(method)) &&
-					!ADDING_METHODS.has(method) &&
-					isPartOfObject(callee.object, variables)
-				);
+				// e.g. `x[v.id]`
+				return parent.object !== node;
+			case 'NewExpression': {
+				const name = getGlobalName(parent.callee);
+				return parent.callee !== node && name != null && READ_CONSTRUCTORS.has(name);
 			}
-			case 'Identifier': {
-				const variable = variables.findVariable(node);
-				if (variable === stateVariable && variable?.name === node.name) return true;
-				const source = isConstant(node, variable) ? getSource(variable.defs[0]) : null;
-				return source != null && isPartOfObject(source, variables);
+			case 'CallExpression':
+				return parent.callee !== node && isReadArgument(parent, node);
+			case 'BinaryExpression': {
+				// e.g. `v instanceof C` passes it to `C[Symbol.hasInstance]`.
+				// Global classes use the built-in one.
+				if (parent.operator !== 'instanceof' || parent.right === node) return true;
+				const right = unwrapTS(parent.right);
+				return right.type === 'Identifier' && getGlobalName(right) != null;
 			}
+			case 'AssignmentExpression':
+				return !['=', '||=', '&&=', '??='].includes(parent.operator);
+			case 'TemplateLiteral':
+				// e.g. tag`${v}`. The tag gets the value.
+				return parent.parent?.type !== 'TaggedTemplateExpression';
+			case 'ForInStatement':
+			case 'ExpressionStatement':
+			case 'IfStatement':
+			case 'WhileStatement':
+			case 'DoWhileStatement':
+			case 'ForStatement':
+			case 'SwitchStatement':
+			case 'SwitchCase':
+			case 'UnaryExpression':
+			case 'ImportExpression':
+			case 'TSTypePredicate':
+			case 'TSTypeQuery':
+			case 'TSQualifiedName':
+			case 'SvelteIfBlock':
+			case 'SvelteKeyBlock':
+			case 'SvelteDebugTag':
+			case 'SvelteElement':
+			case 'SvelteMemberExpressionName':
+			case 'SvelteSpecialDirective':
+				// The last ones are e.g. `<Icon />`, `<v.Icon />` and `<svelte:element this={v.tag}>`.
+				return true;
+			case 'SvelteDirectiveKey':
+				// e.g. `<div style:color>`. The others, e.g. `use:v`, are functions that get called.
+				return parent.parent.type === 'SvelteStyleDirective';
+			case 'SvelteMustacheTag': {
+				if (isOptionValue(parent)) return false;
+				const owner = parent.parent as AnyNode | null;
+				return owner?.type !== 'SvelteAttribute' || !isAttributeEscaping(owner);
+			}
+			case 'SvelteShorthandAttribute':
+			case 'SvelteSpreadAttribute':
+				return !isAttributeEscaping(parent);
+			case 'SvelteDirective':
+				// Bindings are writes. The others, e.g. `use:fn={v}`, call functions.
+				return parent.kind === 'Class';
+			case 'SvelteEachBlock':
+				// The key, or `{#each v}` without an item.
+				return parent.expression !== node || parent.context == null;
 			default:
 				return false;
 		}
 	}
 
-	/** Checks whether the expression makes a new array (or a string). */
-	function isNewArray(
-		expression: TSESTree.Node,
-		variables = new FindVariableContext(context)
-	): boolean {
-		const node = unwrapTS(expression);
-		if (node.type === 'ArrayExpression') return true;
-		if (node.type !== 'CallExpression') return false;
-		if (NEW_ARRAY_FUNCTIONS.has(getGlobalName(node.callee) ?? '')) return true;
-		const callee = unwrapTS(node.callee);
-		return (
-			callee.type === 'MemberExpression' &&
-			// e.g. `v.filter(f)` or `[...v].sort()`
-			((NEW_ARRAY_METHODS.has(getPropertyName(callee) ?? '') &&
-				isBuiltIn(callee.object, variables)) ||
-				(IN_PLACE_METHODS.has(getPropertyName(callee) ?? '') &&
-					isNewArray(callee.object, variables)))
-		);
-	}
-
-	/**
-	 * Checks whether the use of an array keeps its methods the built-in ones.
-	 * Other uses may replace them, e.g. `list.includes = fn` or `f(list)`.
-	 */
-	function isArrayRead(list: TSESTree.Node): boolean {
-		const parent = list.parent as AnyNode | null;
-		if (parent?.type === 'SvelteEachBlock') return parent.expression === list;
-		if (parent?.type === 'SpreadElement') return true;
-		if (parent?.type === 'ForOfStatement') return parent.right === list;
-		// e.g. `const { length } = list`
-		if (parent?.type === 'VariableDeclarator') return parent.id.type !== 'Identifier';
-		if (parent?.type !== 'MemberExpression' || parent.object !== list) return false;
-		const member = wrapTS(parent);
-		if (isWriteTarget(member, member.parent as AnyNode)) return false;
-		if (member.parent?.type !== 'CallExpression' || member.parent.callee !== member) return true;
-		const method = getPropertyName(parent) ?? '';
-		// It returns the array itself.
-		if (method === 'valueOf' || !(READ_METHODS.has(method) || SHARING_METHODS.has(method))) {
-			return false;
+	/** Checks whether the function only reads the argument, e.g. `String(v)`. */
+	function isReadArgument(call: TSESTree.CallExpression, node: TSESTree.Node): boolean {
+		const callee = unwrapTS(call.callee);
+		if (callee.type === 'MemberExpression') {
+			const method = getPropertyName(callee) ?? '';
+			const object = getKind(callee.object);
+			if (
+				// e.g. `['a', 'b'].includes(v.type)` or `v.items.indexOf(item)`
+				(SEARCH_METHODS.has(method) && object & BUILT_IN) ||
+				// e.g. `String(a.id).split(v.separator)`. Methods of strings only read their arguments.
+				((READ_METHODS.has(method) || SHARING_METHODS.has(method)) && object & PRIMITIVE)
+			) {
+				return true;
+			}
 		}
-		const callback = member.parent.arguments[0];
-		if (!CALLBACK_METHODS.has(method) || !callback) return true;
-		const fn = unwrapTS(callback);
-		// The last parameter of a callback gets the array itself.
-		return isInlineFunction(fn)
-			? !usesArguments(fn) &&
-					getParameters(fn).length < 3 &&
-					fn.params.every((param) => param.type !== 'RestElement')
-			: isPrimitiveFunction(getGlobalName(fn) ?? '');
-	}
-
-	/** Checks whether the methods of the node are known to be the built-in ones. */
-	function isBuiltIn(
-		expression: TSESTree.Node,
-		variables = new FindVariableContext(context)
-	): boolean {
-		const node = unwrapTS(expression);
-		if (isPrimitive(node, variables) || isNewArray(node, variables) || isPartOfObject(node))
-			return true;
-		if (node.type !== 'Identifier') return false;
-		const variable = variables.findVariable(node);
-		if (!isConstant(node, variable)) return false;
-		const value = resolveAlias(node);
-		return (
-			// e.g. `const id = String(v.id)`
-			isPrimitive(value, variables) ||
-			// e.g. `const list = ['a', 'b']`
-			(isNewArray(value, variables) &&
-				variable.references.every(
-					(reference) =>
-						reference.init || isArrayRead(wrapTS(reference.identifier as TSESTree.Identifier))
-				))
-		);
-	}
-
-	/**
-	 * Checks whether the iterable has `[key, value]` pairs whose keys are strings or numbers,
-	 * e.g. `Object.entries(v)` or `v.entries()`.
-	 */
-	function hasEntries(
-		expression: TSESTree.Node,
-		variables = new FindVariableContext(context)
-	): boolean {
-		const node = resolveAlias(expression, variables);
-		if (node.type === 'ArrayExpression') {
-			const [first] = node.elements;
+		const name = getGlobalName(callee);
+		if (name == null) return false;
+		if (name === 'JSON.stringify') {
+			// e.g. `JSON.stringify(v, (key, value) => ...)`. The replacer gets parts of the value.
+			const replacer = call.arguments[1] && unwrapTS(call.arguments[1]);
 			return (
-				node.elements.length === 1 &&
-				first?.type === 'SpreadElement' &&
-				hasEntries(first.argument, variables)
+				call.arguments[0] === node &&
+				(replacer == null || replacer.type === 'ArrayExpression' || getKind(replacer) === NULLISH)
 			);
 		}
-		if (node.type !== 'CallExpression') return false;
-		const name = getGlobalName(node.callee);
-		if (name === 'Object.entries') return true;
-		const callee = unwrapTS(node.callee);
-		if (callee.type !== 'MemberExpression') return false;
-		const method = getPropertyName(callee) ?? '';
-		return method === 'entries'
-			? isBuiltIn(callee.object)
-			: method !== 'flat' &&
-					(NEW_ARRAY_METHODS.has(method) || IN_PLACE_METHODS.has(method)) &&
-					!ADDING_METHODS.has(method) &&
-					hasEntries(callee.object, variables);
+		// e.g. `$inspect(v).with(callback)`. The callback gets the value.
+		if (name === '$inspect') return call.parent?.type !== 'MemberExpression';
+		return READ_GLOBAL_FUNCTIONS.has(name) || isPrimitiveFunction(name);
 	}
 
-	/** Checks whether the node is a pair of `hasEntries()`, e.g. `a` in `{#each Object.entries(v) as a}`. */
-	function isEntry(
-		expression: TSESTree.Node,
-		variables = new FindVariableContext(context)
-	): boolean {
-		const node = resolveAlias(expression, variables);
-		if (node.type === 'MemberExpression') {
-			return /^\d+$/u.test(getPropertyName(node) ?? '') && hasEntries(node.object);
+	/** Returns the parent when its value is the same or may be the same, e.g. `v ?? x` or `$derived(v)`. */
+	function getSameValue(node: TSESTree.Node, parent: AnyNode): TSESTree.Node | null {
+		switch (parent.type) {
+			case 'AwaitExpression':
+			case 'ChainExpression':
+			case 'LogicalExpression':
+			case 'ConditionalExpression':
+			case 'SequenceExpression':
+				return parent;
+			case 'CallExpression':
+				return parent.arguments[0] === node && getGlobalName(parent.callee) === '$derived'
+					? parent
+					: null;
+			case 'ArrowFunctionExpression':
+			case 'ReturnStatement': {
+				// e.g. `$derived.by(() => v.a)`
+				const fn = getFunction(parent);
+				const call = isInlineFunction(fn) ? wrapTS(fn).parent : null;
+				return call?.type === 'CallExpression' &&
+					unwrapTS(call.arguments[0]) === fn &&
+					getGlobalName(call.callee) === '$derived.by'
+					? call
+					: null;
+			}
+			default:
+				return null;
 		}
-		if (node.type === 'CallExpression') {
-			const callee = unwrapTS(node.callee);
-			return (
-				callee.type === 'MemberExpression' &&
-				['at', 'find', 'findLast'].includes(getPropertyName(callee) ?? '') &&
-				hasEntries(callee.object)
-			);
-		}
-		if (node.type !== 'Identifier') return false;
-		const variable = new FindVariableContext(context).findVariable(node);
-		if (!isConstant(node, variable)) return false;
-		const [def] = variable.defs;
-		const source = getSource(def);
-		// e.g. `const { a } = v`. Constants are followed above.
-		if (!source || getRootPattern(def.name) !== def.name) return false;
-		const parent = def.name.parent as AnyNode;
-		if (parent.type === 'VariableDeclarator' && parent.init === source) return false;
-		if (isInlineFunction(parent)) {
-			const index = getParameters(parent).indexOf(def.name as TSESTree.Parameter);
-			const callee = unwrapTS((wrapTS(parent).parent as TSESTree.CallExpression).callee);
-			const method = getPropertyName(callee as TSESTree.MemberExpression);
-			if (index >= (method === 'toSorted' || method === 'sort' ? 2 : 1)) return false;
-		}
-		return hasEntries(source);
-	}
-
-	/** Checks whether the member is a primitive, e.g. `v.filter(f).length` or `entry[0]` of `Object.entries(v)`. */
-	function isPrimitiveMember(object: TSESTree.Node, name: string | null): boolean {
-		return (
-			(name === 'length' && isNewArray(resolveAlias(object))) || (name === '0' && isEntry(object))
-		);
 	}
 
 	/**
-	 * Checks whether nobody uses what the function returns,
+	 * Checks whether what the function returns is not used or only read,
 	 * e.g. `onclick={() => (v = v.slice(1))}` or a function that is called only by such a handler.
 	 */
 	function isResultUnused(
@@ -909,24 +1175,20 @@ function createMutationChecker(context: RuleContext) {
 	): boolean {
 		const node = wrapTS(expression);
 		const parent = node.parent as AnyNode | null;
-		switch (parent?.type) {
-			case 'ExpressionStatement':
-				return true;
+		if (!parent) return false;
+		// Attributes may get functions, e.g. `onclick={fn}`.
+		if (!(isFunction && parent.type.startsWith('Svelte')) && isRead(node, parent)) return true;
+		switch (parent.type) {
 			case 'AwaitExpression':
 			case 'ChainExpression':
-			case 'LogicalExpression':
-				return isUnused(parent, isFunction, variables);
 			case 'ConditionalExpression':
-				return parent.test === node || isUnused(parent, isFunction, variables);
-			case 'UnaryExpression':
-				return true;
+			case 'LogicalExpression':
+			case 'SequenceExpression':
+				return isUnused(parent, isFunction, variables);
 			case 'ArrowFunctionExpression':
 				return !isFunction && parent.body === node && isResultUnused(parent, variables);
 			case 'ReturnStatement': {
-				let fn: AnyNode | null = parent;
-				while (fn && !isInlineFunction(fn) && fn.type !== 'FunctionDeclaration') {
-					fn = fn.parent as AnyNode | null;
-				}
+				const fn = getFunction(parent);
 				return !isFunction && fn != null && isResultUnused(fn, variables);
 			}
 			case 'VariableDeclarator':
@@ -949,6 +1211,9 @@ function createMutationChecker(context: RuleContext) {
 			case 'SvelteShorthandAttribute':
 			case 'SvelteDirective':
 				return isFunction && isEventHandler(parent);
+			case 'SvelteFunctionBindingsExpression':
+				// e.g. `bind:value={() => v, (value) => (v = value)}`. The element only reads it.
+				return isFunction && isPrimitiveBinding(parent.parent);
 			default:
 				return false;
 		}
@@ -1041,7 +1306,11 @@ function createMutationChecker(context: RuleContext) {
 		value: TSESTree.Node,
 		callback: InlineFunction | null
 	): boolean {
-		return isPartsMutated(pattern, (key) => isPrimitiveMember(value, key), callback);
+		return isPartsMutated(
+			pattern,
+			(key) => (getMemberKind(getKind(value), key) & PRIMITIVE) !== 0,
+			callback
+		);
 	}
 
 	/** Checks a pattern that gets an element of the iterable. */
@@ -1050,7 +1319,11 @@ function createMutationChecker(context: RuleContext) {
 		iterable: TSESTree.Node,
 		callback: InlineFunction | null
 	): boolean {
-		return isPartsMutated(pattern, (key) => key === '0' && hasEntries(iterable), callback);
+		return isPartsMutated(
+			pattern,
+			(key) => (getMemberKind(getElementKind(iterable), key) & PRIMITIVE) !== 0,
+			callback
+		);
 	}
 
 	function isPartsMutated(
@@ -1151,7 +1424,7 @@ function createMutationChecker(context: RuleContext) {
 		return (
 			!(
 				SHARING_METHODS.has(name) ||
-				(IN_PLACE_METHODS.has(name) && isNewArray(resolveAlias(member.object)))
+				(IN_PLACE_METHODS.has(name) && getKind(member.object) & NEW_ARRAY)
 			) || isUseMutated(call, callback)
 		);
 	}
@@ -1162,34 +1435,8 @@ function createMutationChecker(context: RuleContext) {
 		node: TSESTree.Node,
 		callback: InlineFunction | null
 	): boolean {
-		const callee = unwrapTS(call.callee);
-		if (callee.type === 'MemberExpression') {
-			const method = getPropertyName(callee) ?? '';
-			if (
-				// e.g. `['a', 'b'].includes(v.type)` or `v.items.indexOf(item)`
-				(SEARCH_METHODS.has(method) && isBuiltIn(callee.object)) ||
-				// e.g. `String(a.id).split(v.separator)`. Methods of strings only read their arguments.
-				(READ_METHODS.has(method) && isPrimitive(resolveAlias(callee.object)))
-			) {
-				return false;
-			}
-		}
-		const name = getGlobalName(callee);
+		const name = getGlobalName(call.callee);
 		if (name == null) return true;
-		if (name === 'JSON.stringify') {
-			// e.g. `JSON.stringify(v, (key, value) => ...)`. The replacer gets parts of the value.
-			const replacer = call.arguments[1] && unwrapTS(call.arguments[1]);
-			return (
-				call.arguments[0] !== node ||
-				(replacer != null &&
-					replacer.type !== 'ArrayExpression' &&
-					!(replacer.type === 'Literal' && replacer.value === null) &&
-					getGlobalName(replacer) !== 'undefined')
-			);
-		}
-		if (READ_GLOBAL_FUNCTIONS.has(name) || isPrimitiveFunction(name)) return false;
-		// e.g. `$inspect(v).with(callback)`. The callback gets the value.
-		if (name === '$inspect') return call.parent?.type === 'MemberExpression';
 		if (SHARING_GLOBAL_FUNCTIONS.has(name)) return isUseMutated(call, callback);
 		if (name === 'Array.from' || name === 'Object.groupBy') {
 			if (call.arguments[0] !== node) return true;
@@ -1202,98 +1449,36 @@ function createMutationChecker(context: RuleContext) {
 			}
 			return isUseMutated(call, callback);
 		}
+		// e.g. `Object.assign({}, v)`. The first argument is changed and returned.
+		if (name === 'Object.assign') {
+			const [target, ...sources] = call.arguments;
+			return (
+				target === node ||
+				unwrapTS(target).type !== 'ObjectExpression' ||
+				!call.arguments.every((argument) => getKind(argument) & DATA) ||
+				sources.length === 0 ||
+				isUseMutated(call, callback)
+			);
+		}
 		return true;
 	}
 
-	/**
-	 * Checks an object literal that has the object or a part of it.
-	 * Only literals that are read in place are safe, e.g. `class={{ active: v.active }}`
-	 * or `JSON.stringify({ name: v.name })`. The others are treated as stored.
-	 */
+	/** Checks an object literal that has the object or a part of it, e.g. `{ name: v.name }`. */
 	function isObjectMutated(
 		object: TSESTree.ObjectExpression,
 		member: TSESTree.Node,
 		callback: InlineFunction | null
 	): boolean {
-		let node: TSESTree.Node = object;
-		for (;;) {
-			if (
-				node.type === 'ObjectExpression' &&
-				(hasCode(node) ||
-					// e.g. `{ ...helper, a: v }` or `{ map: helper, a: v }`. `helper` may be a method.
-					node.properties.some((prop) =>
-						prop.type === 'SpreadElement'
-							? // e.g. `{ ...item, a: item.a }`. Parts of the object are data.
-								prop !== member && !isPartOfObject(prop.argument)
-							: READ_METHODS.has(getPropertyName(prop) ?? '') ||
-								SHARING_METHODS.has(getPropertyName(prop) ?? '')
-					))
-			) {
-				return true;
-			}
-			const parent = node.parent as AnyNode | null;
-			switch (parent?.type) {
-				case 'ArrayExpression':
-				case 'ConditionalExpression':
-				case 'LogicalExpression':
-				case 'ObjectExpression':
-				case 'Property':
-				case 'TSAsExpression':
-				case 'TSSatisfiesExpression':
-					node = parent;
-					continue;
-				case 'ArrowFunctionExpression':
-				case 'AssignmentExpression':
-				case 'ReturnStatement':
-				case 'VariableDeclarator':
-					// e.g. `v = { ...v, a: 1 }` or `v.map((item) => ({ name: item.name }))`
-					return isUseMutated(node, callback);
-				case 'CallExpression': {
-					const name = getGlobalName(parent.callee);
-					if (name === '$derived') return isUseMutated(node, callback);
-					return (
-						name == null ||
-						!(
-							['$inspect', '$state.snapshot', 'JSON.stringify', 'structuredClone'].includes(name) ||
-							name.startsWith('console.')
-						) ||
-						isArgumentMutated(parent, node, callback)
-					);
-				}
-				case 'SvelteMustacheTag': {
-					const owner = parent.parent;
-					return (
-						owner.type !== 'SvelteAttribute' ||
-						owner.key.name !== 'class' ||
-						isElementEscaping(owner.parent.parent)
-					);
-				}
-				default:
-					return true;
-			}
-		}
+		return !isPlainObject(object, member) || isUseMutated(object, callback);
 	}
 
 	/** Checks `return v` or `() => v`. */
 	function isReturnMutated(node: AnyNode, callback: InlineFunction | null): boolean {
-		let fn: AnyNode | null = node;
-		while (fn && !isInlineFunction(fn) && fn.type !== 'FunctionDeclaration') {
-			fn = fn.parent as AnyNode | null;
-		}
+		const fn = getFunction(node);
 		// e.g. `v.map((item) => item.a)`. The built-in method gets it, and its result is checked.
 		if (fn != null && fn === callback) {
 			returningCallbacks.add(callback);
 			return false;
-		}
-		// e.g. `$derived.by(() => v.a)`
-		const call = fn?.parent;
-		if (
-			isInlineFunction(fn) &&
-			call?.type === 'CallExpression' &&
-			call.arguments[0] === fn &&
-			getGlobalName(call.callee) === '$derived.by'
-		) {
-			return isUseMutated(call, callback);
 		}
 		return fn == null || !isResultUnused(fn);
 	}
@@ -1325,31 +1510,16 @@ function createMutationChecker(context: RuleContext) {
 				node = parent;
 				continue;
 			}
-			if (
-				isPrimitivePart &&
-				parent.type !== 'MemberExpression' &&
-				parent.type !== 'ChainExpression'
-			) {
-				return false;
+			if (isPrimitivePart && parent.type !== 'ChainExpression') return false;
+			if (isRead(node, parent)) return false;
+			const result = getSameValue(node, parent);
+			if (result) {
+				node = result;
+				continue;
 			}
 			switch (parent.type) {
 				case 'ArrayExpression':
-				case 'AwaitExpression':
-				case 'ChainExpression':
 					// e.g. `[v]`. The result has it.
-					node = parent;
-					continue;
-				case 'LogicalExpression':
-					// e.g. `v ?? x`. An object is truthy, so the left of `v && x` is only tested.
-					if (parent.operator === '&&' && parent.left === node) return false;
-					node = parent;
-					continue;
-				case 'ConditionalExpression':
-					if (parent.test === node) return false;
-					node = parent;
-					continue;
-				case 'SequenceExpression':
-					if (parent.expressions[parent.expressions.length - 1] !== node) return false;
 					node = parent;
 					continue;
 				case 'SpreadElement': {
@@ -1366,38 +1536,22 @@ function createMutationChecker(context: RuleContext) {
 					continue;
 				}
 				case 'Property':
-					// e.g. `{ [v.key]: x }`. The key becomes a string.
-					if (parent.computed && parent.key === node) return false;
 					if (parent.parent.type !== 'ObjectExpression') return true;
 					return isObjectMutated(parent.parent, parent, callback);
 				case 'MemberExpression': {
-					// e.g. `x[v.id]`
-					if (parent.object !== node) return false;
 					const call = parent.parent;
 					if (call?.type === 'CallExpression' && call.callee === parent) {
 						return isMethodCallMutated(call, parent, callback);
 					}
-					isPrimitivePart = isPrimitiveMember(parent.object, getPropertyName(parent));
+					isPrimitivePart = (getKind(parent) & PRIMITIVE) !== 0;
 					node = parent;
 					continue;
-				}
-				case 'NewExpression': {
-					const name = getGlobalName(parent.callee);
-					return parent.callee === node || name == null || !READ_CONSTRUCTORS.has(name);
 				}
 				case 'CallExpression':
 					// e.g. `v.fn()`
 					if (parent.callee === node) return true;
 					return isArgumentMutated(parent, node, callback);
-				case 'BinaryExpression': {
-					// e.g. `v instanceof C` passes it to `C[Symbol.hasInstance]`.
-					// Global classes use the built-in one.
-					if (parent.operator !== 'instanceof' || parent.right === node) return false;
-					const right = unwrapTS(parent.right);
-					return right.type !== 'Identifier' || getGlobalName(right) == null;
-				}
 				case 'AssignmentExpression':
-					if (!['=', '||=', '&&=', '??='].includes(parent.operator)) return false;
 					// e.g. `a = v`. The result has it, too.
 					if (isTargetMutated(parent.left, node, callback)) return true;
 					node = parent;
@@ -1425,47 +1579,8 @@ function createMutationChecker(context: RuleContext) {
 					return isReturnMutated(parent, callback);
 				case 'ArrowFunctionExpression':
 					return parent.body !== node || isReturnMutated(parent, callback);
-				case 'TemplateLiteral':
-					// e.g. tag`${v}`. The tag gets the value.
-					return parent.parent?.type === 'TaggedTemplateExpression';
-				case 'ForInStatement':
-				case 'ExpressionStatement':
-				case 'IfStatement':
-				case 'WhileStatement':
-				case 'DoWhileStatement':
-				case 'ForStatement':
-				case 'SwitchStatement':
-				case 'SwitchCase':
-				case 'UnaryExpression':
-				case 'ImportExpression':
-				case 'TSTypePredicate':
-				case 'TSTypeQuery':
-				case 'TSQualifiedName':
-				case 'SvelteIfBlock':
-				case 'SvelteKeyBlock':
-				case 'SvelteDebugTag':
-				case 'SvelteElement':
-				case 'SvelteMemberExpressionName':
-				case 'SvelteSpecialDirective':
-					// The last ones are e.g. `<Icon />`, `<v.Icon />` and `<svelte:element this={v.tag}>`.
-					return false;
-				case 'SvelteDirectiveKey':
-					// e.g. `<div style:color>`. The others, e.g. `use:v`, are functions that get called.
-					return parent.parent.type !== 'SvelteStyleDirective';
-				case 'SvelteMustacheTag': {
-					if (isOptionValue(parent)) return true;
-					const owner = parent.parent as AnyNode | null;
-					return owner?.type === 'SvelteAttribute' && isAttributeEscaping(owner);
-				}
-				case 'SvelteShorthandAttribute':
-				case 'SvelteSpreadAttribute':
-					return isAttributeEscaping(parent);
-				case 'SvelteDirective':
-					// Bindings are checked above. The others, e.g. `use:fn={v}`, call functions.
-					return parent.kind !== 'Class';
 				case 'SvelteEachBlock':
-					// e.g. `{#each v as item}`. The key is only read.
-					if (parent.expression !== node) return false;
+					// e.g. `{#each v as item}`
 					return parent.context != null && isElementMutated(parent.context, node, null);
 				case 'SvelteAwaitBlock':
 					// e.g. `{#await v then value}`. The value is `v` when `v` isn't a promise.
@@ -1473,57 +1588,6 @@ function createMutationChecker(context: RuleContext) {
 				default:
 					return true;
 			}
-		}
-	}
-
-	/** Checks whether the expression always has a primitive value, which can't be mutated. */
-	function isPrimitive(
-		expression: TSESTree.Node,
-		variables = new FindVariableContext(context)
-	): boolean {
-		const node = unwrapTS(expression);
-		switch (node.type) {
-			case 'Literal':
-				return !('regex' in node && node.regex);
-			case 'TemplateLiteral':
-			case 'BinaryExpression':
-			case 'UnaryExpression':
-			case 'UpdateExpression':
-				return true;
-			case 'LogicalExpression':
-				// The left of `a && b` is the result only when it is falsy.
-				return (
-					(node.operator === '&&' || isPrimitive(node.left, variables)) &&
-					isPrimitive(node.right, variables)
-				);
-			case 'ConditionalExpression':
-				return isPrimitive(node.consequent, variables) && isPrimitive(node.alternate, variables);
-			case 'SequenceExpression':
-				return isPrimitive(node.expressions[node.expressions.length - 1], variables);
-			case 'Identifier':
-				return node.name === 'undefined' && getGlobalName(node) != null;
-			case 'CallExpression': {
-				const name = getGlobalName(node.callee);
-				if (name != null && (name === 'JSON.stringify' || isPrimitiveFunction(name))) return true;
-				// e.g. `String(v).trim()` or `[a, b].join()`. Other objects may have own methods.
-				const callee = unwrapTS(node.callee);
-				if (callee.type !== 'MemberExpression') return false;
-				const method = getPropertyName(callee) ?? '';
-				return (
-					READ_METHODS.has(method) &&
-					!READ_OBJECT_METHODS.has(method) &&
-					isBuiltIn(callee.object, variables)
-				);
-			}
-			case 'ChainExpression':
-				return isPrimitive(node.expression, variables);
-			case 'MemberExpression':
-				return (
-					getPropertyName(node) === 'length' &&
-					(isPrimitive(node.object, variables) || isNewArray(resolveAlias(node.object), variables))
-				);
-			default:
-				return false;
 		}
 	}
 
@@ -1580,9 +1644,11 @@ function createMutationChecker(context: RuleContext) {
 		visited.clear();
 		stateVariable = variable;
 		returningCallbacks.clear();
+		kinds.clear();
+		keptArrays.clear();
 		const values = getAssignedValues(variable);
 		// e.g. `v = count * 2`. A primitive can't be mutated.
-		if (values?.every((value) => isPrimitive(value))) return false;
+		if (values?.every((value) => getKind(value) & PRIMITIVE)) return false;
 		// e.g. `v = { get a() { ... } }`. The rule assumes the object is data.
 		if (values?.some(hasCode)) return true;
 		return isVariableMutated(variable, null);
