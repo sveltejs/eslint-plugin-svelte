@@ -20,6 +20,8 @@ interface Text {
 	text: string;
 	// Whether the text is written directly in the attribute, not in an expression.
 	inAttribute: boolean;
+	// Set if the value is not a string yet, but `null` or another falsy value.
+	falsy?: 'nullish' | 'other';
 }
 interface Unknown {
 	type: 'unknown';
@@ -30,12 +32,20 @@ interface Choice {
 	values: Part[][];
 }
 type Part = Text | Unknown | Choice;
+/** A value without choices. */
+type Value = (Text | Unknown)[];
 
 const UNKNOWN: Unknown = { type: 'unknown' };
-/** Text of every falsy value. The text depends on where the value is used. */
+const NULLISH: Text[] = ['null', 'undefined'].map((text) => ({
+	...toText(text),
+	falsy: 'nullish'
+}));
 const FALSY: Choice = {
 	type: 'choice',
-	values: ['', 'false', 'null', 'undefined', '0', 'NaN'].map((text) => [toText(text)])
+	values: [
+		...NULLISH.map((text) => [text]),
+		...['', 'false', '0', 'NaN'].map((text): Text[] => [{ ...toText(text), falsy: 'other' }])
+	]
 };
 /** The most combinations of choices to check in a name. */
 const MAX_COMBINATIONS = 256;
@@ -62,16 +72,26 @@ class PartsExtractor {
 				if (typeof expression.value === 'string') {
 					return [toText(expression.value)];
 				}
-				return expression.raw === 'null' || expression.value === false ? [FALSY] : [UNKNOWN];
+				if (expression.raw === 'null') {
+					return [NULLISH[0]];
+				}
+				return expression.value === false ? [{ ...toText('false'), falsy: 'other' }] : [UNKNOWN];
 			case 'TemplateLiteral':
 				return expression.quasis.flatMap((quasi, index) => [
 					toText(quasi.value.cooked),
-					...expression.expressions.slice(index, index + 1).flatMap((node) => this.extract(node))
+					...expression.expressions
+						.slice(index, index + 1)
+						.flatMap((node) => toStringParts(this.extract(node)))
 				]);
-			case 'BinaryExpression':
-				return expression.operator === '+'
-					? [...this.extract(expression.left), ...this.extract(expression.right)]
-					: [UNKNOWN];
+			case 'BinaryExpression': {
+				if (expression.operator !== '+') {
+					return [UNKNOWN];
+				}
+				const left = this.extract(expression.left);
+				const right = this.extract(expression.right);
+				// Without a string, `+` adds numbers.
+				return isString(left) || isString(right) ? toStringParts([...left, ...right]) : [UNKNOWN];
+			}
 			case 'ConditionalExpression':
 				return [
 					{
@@ -80,16 +100,7 @@ class PartsExtractor {
 					}
 				];
 			case 'LogicalExpression':
-				return [
-					{
-						type: 'choice',
-						values: [
-							// The left side of `&&` is used only when it is falsy.
-							expression.operator === '&&' ? [FALSY] : this.extract(expression.left),
-							this.extract(expression.right)
-						]
-					}
-				];
+				return [{ type: 'choice', values: this.extractLogical(expression) }];
 			case 'TSAsExpression':
 			case 'TSSatisfiesExpression':
 			case 'TSNonNullExpression':
@@ -103,6 +114,26 @@ class PartsExtractor {
 			default:
 				return [UNKNOWN];
 		}
+	}
+
+	/**
+	 * Lists the values that the logical expression may result in.
+	 */
+	private extractLogical({ operator, left, right }: TSESTree.LogicalExpression): Part[][] {
+		if (operator === '&&') {
+			return [[FALSY], this.extract(right)];
+		}
+		const leftParts = this.extract(left);
+		const leftValues = combine(leftParts);
+		if (leftValues === null) {
+			return [leftParts, this.extract(right)];
+		}
+		const mayBeSkipped = operator === '??' ? mayBeNullish : mayBeFalsy;
+		const mayBeUsed = operator === '??' ? mayBeNonNullish : mayBeTruthy;
+		return [
+			...leftValues.filter(mayBeUsed),
+			...(leftValues.some(mayBeSkipped) ? [this.extract(right)] : [])
+		];
 	}
 
 	private extractWrapped(expression: TSESTree.Node): Part[] {
@@ -120,7 +151,7 @@ class PartsExtractor {
 		}
 		const variable = this.variables.findVariable(node);
 		if (node.name === 'undefined' && !variable?.identifiers.length) {
-			return [FALSY];
+			return [NULLISH[1]];
 		}
 		const init = variable === null ? null : findConstantInit(variable);
 		const parts: Part[] = init === null ? [UNKNOWN] : this.extract(init);
@@ -151,7 +182,8 @@ export function extractAttributeNames(
 		if (!isId && (extractor.mayBeAnyList || mayBeUnknown(expressionParts))) {
 			result.hasUnknown = true;
 		}
-		parts.push(...expressionParts);
+		// Svelte writes `null` and `undefined` as an empty text.
+		parts.push(...toStringParts(expressionParts, ''));
 	}
 
 	for (const section of isId ? [parts] : splitByWhitespace(parts)) {
@@ -166,7 +198,7 @@ export function extractAttributeNames(
 				.map(toName)
 		);
 		for (const [index, names] of namesByCombination.entries()) {
-			for (const { name, prefix, suffix, inAttribute } of names) {
+			for (const { name, prefix, suffix } of names) {
 				if (name === null) {
 					if (prefix === '' && suffix === '') {
 						result.hasUnknown = true;
@@ -178,7 +210,12 @@ export function extractAttributeNames(
 				) {
 					result.conditional.push(name);
 				} else if (index === 0) {
-					result.exact.push({ name, inAttribute });
+					result.exact.push({
+						name,
+						inAttribute: namesByCombination.some((others) =>
+							others.some((other) => other.name === name && other.inAttribute)
+						)
+					});
 				}
 			}
 		}
@@ -190,7 +227,7 @@ function toText(text: string, inAttribute = false): Text {
 	return { type: 'text', text, inAttribute };
 }
 
-function toName(parts: (Text | Unknown)[]): {
+function toName(parts: Value): {
 	// null if a part of the name is unknown.
 	name: string | null;
 	prefix: string;
@@ -208,16 +245,64 @@ function toName(parts: (Text | Unknown)[]): {
 }
 
 /**
- * Checks whether the value may start and end with an unknown part, so nothing is known about its names.
+ * Checks whether the value is always a string.
+ */
+function isString(parts: Part[]): boolean {
+	return (
+		// Only strings have several parts.
+		parts.length > 1 ||
+		(parts[0].type === 'text' && parts[0].falsy === undefined) ||
+		(parts[0].type === 'choice' && parts[0].values.every(isString))
+	);
+}
+
+function mayBeNullish([first]: Value): boolean {
+	return first?.type === 'unknown' || first?.falsy === 'nullish';
+}
+
+function mayBeNonNullish([first]: Value): boolean {
+	return first?.type !== 'text' || first.falsy !== 'nullish';
+}
+
+function mayBeFalsy(value: Value): boolean {
+	return value.every(
+		(part) => part.type === 'unknown' || part.falsy !== undefined || part.text === ''
+	);
+}
+
+function mayBeTruthy(value: Value): boolean {
+	return value.some(
+		(part) => part.type === 'unknown' || (part.falsy === undefined && part.text !== '')
+	);
+}
+
+/**
+ * Converts the values to strings. `null` and `undefined` become the given text, or their names by default.
+ */
+function toStringParts(parts: Part[], nullishText?: string): Part[] {
+	return parts.map((part) => {
+		if (part.type === 'choice') {
+			return { ...part, values: part.values.map((value) => toStringParts(value, nullishText)) };
+		}
+		if (part.type === 'unknown') {
+			return part;
+		}
+		return toText(
+			part.falsy === 'nullish' ? (nullishText ?? part.text) : part.text,
+			part.inAttribute
+		);
+	});
+}
+
+/**
+ * Checks whether nothing is known about the start and the end of the value, so it may be any list of names.
  */
 function mayBeUnknown(parts: Part[]): boolean {
 	const visible = parts.filter((part) => part.type !== 'text' || part.text.trim() !== '');
 	return (
-		visible.length > 0 &&
-		[visible[0], visible[visible.length - 1]].every(
-			(part) =>
-				part.type === 'unknown' || (part.type === 'choice' && part.values.some(mayBeUnknown))
-		)
+		hasUnknownPart(parts) &&
+		visible[0].type !== 'text' &&
+		visible[visible.length - 1].type !== 'text'
 	);
 }
 
@@ -253,10 +338,10 @@ function splitByWhitespace<T extends Part>(parts: T[]): (T | Text)[][] {
 /**
  * Lists all combinations of the choices. Returns null if there are too many.
  */
-function combine(parts: Part[]): (Text | Unknown)[][] | null {
-	let combinations: (Text | Unknown)[][] = [[]];
+function combine(parts: Part[]): Value[] | null {
+	let combinations: Value[] = [[]];
 	for (const part of parts) {
-		let values: (Text | Unknown)[][] = [];
+		let values: Value[] = [];
 		if (part.type === 'choice') {
 			for (const value of part.values) {
 				const combined = combine(value);
