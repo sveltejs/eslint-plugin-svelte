@@ -41,6 +41,8 @@ The rule gives a suggestion that uses event attributes. Svelte does not allow mi
 
 Event attributes are not the same as `on:` directives, so check the handlers before you apply the suggestion. Svelte [delegates](https://svelte.dev/docs/svelte/basic-markup#Events-Event-delegation) common events such as `click` and `input`. The handler runs on the root of the app, after the listeners that actions and other libraries add to elements. `stopPropagation()` in such a listener also stops the handler, and events that do not bubble do not reach it.
 
+Some versions of Svelte 5, such as 5.56, do not count attributes such as `onfocuscapture` in their accessibility checks. If you see a new `a11y_mouse_events_have_key_events` or `a11y_click_events_have_key_events` warning, keep the attribute and update Svelte.
+
 There is no suggestion for the elements of a file if one of them has one of these. The message says what to change:
 
 - A forwarded event (`on:click` without a value).
