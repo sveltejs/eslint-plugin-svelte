@@ -54,7 +54,13 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 
 	if (
 		// `svelte-preprocess` ignores `src` if the script has content.
-		scripts.some((script) => findAttribute(script, 'src')) ||
+		programBody.some(
+			(node) =>
+				(node.type === 'SvelteScriptElement' ||
+					// The parser reads `<script src="..." />` as an HTML element.
+					(node.type === 'SvelteElement' && node.kind === 'html' && node.name.name === 'script')) &&
+				findAttribute(node, 'src')
+		) ||
 		isNameUsed(context, request.local)
 	) {
 		return null;

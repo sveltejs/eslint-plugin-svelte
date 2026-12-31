@@ -1,4 +1,17 @@
 - message: "`<svelte:self>` is deprecated. Import the component into itself instead."
   line: 7
   column: 2
-  suggestions: null
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: |
+        <script>
+        	import SpreadOtherInput from './spread-other-input.svelte';
+        	export let depth;
+        	$: childProps = { depth: depth - 1 };
+        </script>
+
+        {#if depth > 0}
+        	<SpreadOtherInput {...childProps} on:select={() => {}} />
+        {/if}

@@ -1,8 +1,36 @@
 - message: "`<svelte:self>` is deprecated. Import the component into itself instead."
   line: 7
   column: 2
-  suggestions: null
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: |
+        <script>
+        	import { foo } from './foo.js';
+        	import BasicInput from './basic-input.svelte';
+        	let { depth } = $props();
+        </script>
+
+        {#if depth > 0}
+        	<BasicInput depth={depth - 1} {foo} />
+        	<svelte:self depth={depth - 1}>text</svelte:self>
+        {/if}
 - message: "`<svelte:self>` is deprecated. Import the component into itself instead."
   line: 8
   column: 2
-  suggestions: null
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: |
+        <script>
+        	import { foo } from './foo.js';
+        	import BasicInput from './basic-input.svelte';
+        	let { depth } = $props();
+        </script>
+
+        {#if depth > 0}
+        	<svelte:self depth={depth - 1} {foo} />
+        	<BasicInput depth={depth - 1}>text</BasicInput>
+        {/if}

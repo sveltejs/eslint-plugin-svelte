@@ -1,7 +1,6 @@
 import path from 'path';
 import type { AST } from 'svelte-eslint-parser';
 import { createRule } from '../utils/index.js';
-import { getLangValue } from '../utils/ast-utils.js';
 import { prepareImport } from '../utils/import-fixer.js';
 import type { RuleFixer } from '../types.js';
 
@@ -12,7 +11,6 @@ export default createRule('no-svelte-self', {
 			category: 'Best Practices',
 			recommended: false
 		},
-		fixable: 'code',
 		hasSuggestions: true,
 		schema: [],
 		messages: {
@@ -23,19 +21,12 @@ export default createRule('no-svelte-self', {
 		conditions: [{ svelteVersions: ['5'] }]
 	},
 	create(context) {
-		// The fix would leave an unused `svelte-ignore` comment.
+		// The suggestion would leave an unused `svelte-ignore` comment.
 		const isIgnored = /\bsvelte[-_]self[-_]deprecated\b/u.test(context.sourceCode.text);
 		const usesLegacyProps = context.sourceCode.scopeManager.scopes.some((scope) =>
 			scope.references.some((reference) =>
 				['$$props', '$$restProps'].includes(reference.identifier.name)
 			)
-		);
-
-		// Svelte does not check the props of `<svelte:self>`, so the fix can cause new type errors.
-		const isTypeScript = context.sourceCode.ast.body.some(
-			(node) =>
-				node.type === 'SvelteScriptElement' &&
-				['ts', 'typescript'].includes(getLangValue(node)?.toLowerCase() ?? '')
 		);
 
 		/** Replaces the element with the imported component. Yields nothing if this is not safe. */
@@ -84,10 +75,7 @@ export default createRule('no-svelte-self', {
 				context.report({
 					node: node.startTag,
 					messageId: 'unexpected',
-					fix: isTypeScript ? null : (fixer) => fix(fixer, node),
-					suggest: isTypeScript
-						? [{ messageId: 'useImport', fix: (fixer) => fix(fixer, node) }]
-						: []
+					suggest: [{ messageId: 'useImport', fix: (fixer) => fix(fixer, node) }]
 				});
 			}
 		};

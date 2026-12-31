@@ -1,4 +1,21 @@
 - message: "`<svelte:self>` is deprecated. Import the component into itself instead."
   line: 11
   column: 2
-  suggestions: null
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: |
+        <script>
+        	// @ts-check
+        	// Header
+
+        	import JsdocBlankLineInput from './jsdoc-blank-line-input.svelte';
+        	/** @type {number} */
+
+        	export let depth;
+        </script>
+
+        {#if depth > 0}
+        	<JsdocBlankLineInput depth={depth - 1} />
+        {/if}
