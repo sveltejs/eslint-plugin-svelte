@@ -58,6 +58,7 @@ import noScriptContextModule from '../rules/no-script-context-module.js';
 import noShorthandStylePropertyOverrides from '../rules/no-shorthand-style-property-overrides.js';
 import noSpacesAroundEqualSignsInAttribute from '../rules/no-spaces-around-equal-signs-in-attribute.js';
 import noStoreAsync from '../rules/no-store-async.js';
+import noSvelteComponent from '../rules/no-svelte-component.js';
 import noSvelteInternal from '../rules/no-svelte-internal.js';
 import noSvelteSelf from '../rules/no-svelte-self.js';
 import noTargetBlank from '../rules/no-target-blank.js';
@@ -153,6 +154,7 @@ export const rules = [
 	noShorthandStylePropertyOverrides,
 	noSpacesAroundEqualSignsInAttribute,
 	noStoreAsync,
+	noSvelteComponent,
 	noSvelteInternal,
 	noSvelteSelf,
 	noTargetBlank,
