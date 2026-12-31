@@ -13,6 +13,7 @@ import {
 } from '../utils/expression-affixes.js';
 import { createRule } from '../utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
+import { stripVendorPrefix } from '../utils/css-utils/index.js';
 
 interface Selections {
 	exact: Map<string, AST.SvelteHTMLElement[]>;
@@ -103,7 +104,7 @@ export default createRule('consistent-selector-style', {
 			if (
 				(node.type === 'root' ||
 					(node.type === 'rule' && (node.selector !== ':global' || checkGlobal)) ||
-					node.type === 'atrule') &&
+					(node.type === 'atrule' && !isKeyframesAtRule(node.name))) &&
 				node.nodes !== undefined
 			) {
 				node.nodes.flatMap((node) => checkSelectorsInPostCSSNode(node));
@@ -271,6 +272,13 @@ export default createRule('consistent-selector-style', {
 		};
 	}
 });
+
+/**
+ * Checks whether an at-rule is `@keyframes` (also with a vendor prefix). Keyframe selectors such as `from` or `50%` don't select elements.
+ */
+function isKeyframesAtRule(name: string): boolean {
+	return stripVendorPrefix(name).toLowerCase() === 'keyframes';
+}
 
 /**
  * Helper function to add a value to a Map of arrays
