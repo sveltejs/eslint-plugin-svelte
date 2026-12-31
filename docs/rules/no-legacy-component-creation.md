@@ -3,13 +3,12 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/no-legacy-component-creation'
 description: 'disallow creating components with `new` in favor of `mount` or `hydrate`'
+since: 'v3.26.0'
 ---
 
 # svelte/no-legacy-component-creation
 
 > disallow creating components with `new` in favor of `mount` or `hydrate`
-
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 
 ## :book: Rule Details
 
@@ -49,6 +48,10 @@ Nothing.
 
 - [Svelte - Imperative component API](https://svelte.dev/docs/svelte/imperative-component-api)
 - [Svelte 5 migration guide - Components are no longer classes](https://svelte.dev/docs/svelte/v5-migration-guide#Components-are-no-longer-classes)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.26.0
 
 ## :mag: Implementation
 

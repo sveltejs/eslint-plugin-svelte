@@ -3,13 +3,12 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/no-event-directive'
 description: 'disallow `on:` directives in favor of event attributes and callback props'
+since: 'v3.26.0'
 ---
 
 # svelte/no-event-directive
 
 > disallow `on:` directives in favor of event attributes and callback props
-
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 
 ## :book: Rule Details
 
@@ -47,6 +46,10 @@ Nothing.
 - [Svelte - Events](https://svelte.dev/docs/svelte/basic-markup#Events)
 - [Svelte 5 migration guide - Event changes](https://svelte.dev/docs/svelte/v5-migration-guide#Event-changes)
 - [Svelte - `event_directive_deprecated`](https://svelte.dev/docs/svelte/compiler-warnings#event_directive_deprecated)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.26.0
 
 ## :mag: Implementation
 

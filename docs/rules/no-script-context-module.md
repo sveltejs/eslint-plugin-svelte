@@ -3,13 +3,13 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/no-script-context-module'
 description: 'disallow `<script context="module">` in favor of `<script module>`'
+since: 'v3.26.0'
 ---
 
 # svelte/no-script-context-module
 
 > disallow `<script context="module">` in favor of `<script module>`
 
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 - :wrench: The `--fix` option on the [command line](https://eslint.org/docs/user-guide/command-line-interface#fixing-problems) can automatically fix some of the problems reported by this rule.
 
 ## :book: Rule Details
@@ -39,6 +39,10 @@ Nothing.
 
 - [Svelte - `<script module>`](https://svelte.dev/docs/svelte/svelte-files#script-module)
 - [Svelte - `script_context_deprecated`](https://svelte.dev/docs/svelte/compiler-warnings#script_context_deprecated)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.26.0
 
 ## :mag: Implementation
 

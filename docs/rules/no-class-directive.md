@@ -3,13 +3,13 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/no-class-directive'
 description: 'disallow `class:` directives in favor of the `class` attribute'
+since: 'v3.26.0'
 ---
 
 # svelte/no-class-directive
 
 > disallow `class:` directives in favor of the `class` attribute
 
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 - :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
@@ -56,6 +56,10 @@ Nothing.
 
 - [Svelte - class](https://svelte.dev/docs/svelte/class)
 - [Svelte - `class_directive_deprecated`](https://svelte.dev/docs/svelte/compiler-warnings#class_directive_deprecated)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.26.0
 
 ## :mag: Implementation
 

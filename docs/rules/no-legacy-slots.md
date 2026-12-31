@@ -3,13 +3,13 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/no-legacy-slots'
 description: 'disallow slots in favor of snippets'
+since: 'v3.26.0'
 ---
 
 # svelte/no-legacy-slots
 
 > disallow slots in favor of snippets
 
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 - :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
@@ -70,6 +70,10 @@ Nothing.
 
 - [Svelte - `{#snippet ...}`](https://svelte.dev/docs/svelte/snippet)
 - [Svelte 5 migration guide - Snippets instead of slots](https://svelte.dev/docs/svelte/v5-migration-guide#Snippets-instead-of-slots)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.26.0
 
 ## :mag: Implementation
 

@@ -3,13 +3,13 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/no-svelte-self'
 description: 'disallow `<svelte:self>` in favor of importing the component itself'
+since: 'v3.26.0'
 ---
 
 # svelte/no-svelte-self
 
 > disallow `<svelte:self>` in favor of importing the component itself
 
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 - :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
@@ -53,6 +53,10 @@ Nothing.
 
 - [Svelte - `<svelte:self>`](https://svelte.dev/docs/svelte/legacy-svelte-self)
 - [Svelte - `svelte_self_deprecated`](https://svelte.dev/docs/svelte/compiler-warnings#svelte_self_deprecated)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.26.0
 
 ## :mag: Implementation
 

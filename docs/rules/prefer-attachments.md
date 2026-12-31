@@ -3,13 +3,13 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/prefer-attachments'
 description: 'require attachments (`{@attach}`) instead of actions (`use:`)'
+since: 'v3.26.0'
 ---
 
 # svelte/prefer-attachments
 
 > require attachments (`{@attach}`) instead of actions (`use:`)
 
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 - :bulb: Some problems reported by this rule are manually fixable by editor [suggestions](https://eslint.org/docs/developer-guide/working-with-rules#providing-suggestions).
 
 ## :book: Rule Details
@@ -60,6 +60,10 @@ Nothing.
 - [Svelte - `{@attach ...}`](https://svelte.dev/docs/svelte/@attach)
 - [Svelte - `fromAction`](https://svelte.dev/docs/svelte/svelte-attachments#fromAction)
 - [Svelte - `action_deprecated`](https://svelte.dev/docs/svelte/compiler-warnings#action_deprecated)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.26.0
 
 ## :mag: Implementation
 
