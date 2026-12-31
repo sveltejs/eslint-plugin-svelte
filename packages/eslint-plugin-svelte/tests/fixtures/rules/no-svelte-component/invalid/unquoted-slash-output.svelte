@@ -4,8 +4,9 @@
 	import Link from './Link.svelte';
 </script>
 
-<Link href=/docs/ >Docs</Link>
-<Link href=/docs/ class="a">Docs</Link>
-<Link href=/docs/ />
-<Link href=/docs/ />
+<svelte:component href=/docs/ this={Link}>Docs</svelte:component>
+<svelte:component href=/docs/ this={Link} class="a">Docs</svelte:component>
+<svelte:component href=/docs/ this={Link} />
+<svelte:component href=/docs/ this={Link}/>
 <Link href=/docs>Docs</Link>
+<Link href="/docs/">Docs</Link>

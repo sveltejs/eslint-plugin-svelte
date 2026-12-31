@@ -9,3 +9,4 @@
 <svelte:component href=/docs/ this={Link} />
 <svelte:component href=/docs/ this={Link}/>
 <svelte:component href=/docs this={Link}>Docs</svelte:component>
+<svelte:component href="/docs/" this={Link}>Docs</svelte:component>

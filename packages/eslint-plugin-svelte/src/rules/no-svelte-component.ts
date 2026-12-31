@@ -77,7 +77,8 @@ export default createRule('no-svelte-component', {
 
 /**
  * Gets the range of the directive and the space before it.
- * Returns null if there are comments, or if the parser included other text in the directive.
+ * Returns null if there are comments, if the parser included other text in the directive, or if the
+ * tag may not be valid without the directive.
  */
 function getRemovalRange(
 	context: RuleContext,
@@ -89,13 +90,14 @@ function getRemovalRange(
 	const [start, directiveEnd] = directive.range;
 	// The parser includes the `/` of `this={X}/>` in the directive.
 	const end = text[directiveEnd - 1] === '/' ? directiveEnd - 1 : directiveEnd;
+	const others = node.startTag.attributes.filter((attr) => attr !== directive);
 	const previousEnd = Math.max(
 		node.name.range[1],
-		...node.startTag.attributes
-			.filter((attr) => attr !== directive && attr.range[0] < start)
-			.map((attr) => attr.range[1])
+		...others.filter((attr) => attr.range[0] < start).map((attr) => attr.range[1])
 	);
 	if (
+		// If `href=/docs/` becomes the last attribute, its `/` can become a part of `/>`.
+		others.some((attr) => text[attr.range[1] - 1] === '/') ||
 		previousEnd > start ||
 		text.slice(previousEnd, start).trim() ||
 		// Only quotes, parentheses and spaces can be removed without losing anything.
@@ -103,11 +105,7 @@ function getRemovalRange(
 	) {
 		return null;
 	}
-	// The `/` of `href=/docs/` must not become a part of `/>`.
-	return [
-		text[previousEnd - 1] === '/' && ['/', '>'].includes(text[end]) ? start : previousEnd,
-		end
-	];
+	return [previousEnd, end];
 }
 
 /** Svelte allows this for `<svelte:component>`, but not for `<X>`. */

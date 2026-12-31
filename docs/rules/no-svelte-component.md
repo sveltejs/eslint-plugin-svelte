@@ -41,6 +41,8 @@ Before Svelte 5.48.3, only these default imports are fixed, because `<X>` throws
 
 The auto-fix does nothing if the file has a `svelte-ignore svelte_component_deprecated` comment. Remove the comment first.
 
+A tag with an unquoted value that ends with `/`, such as `href=/docs/`, is also not fixed. Add quotes first.
+
 ## :wrench: Options
 
 Nothing.
