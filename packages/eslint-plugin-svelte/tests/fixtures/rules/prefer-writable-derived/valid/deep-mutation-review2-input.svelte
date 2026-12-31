@@ -43,7 +43,7 @@
 	getDraft().name = 'foo';
 	Object.assign(draft, e);
 	f.reduce((previous, current) => {
-		if (previous) previous.end = current.start;
+		if (previous) previous.end = current.start - 1;
 		return current;
 	}, null);
 	edit(g);

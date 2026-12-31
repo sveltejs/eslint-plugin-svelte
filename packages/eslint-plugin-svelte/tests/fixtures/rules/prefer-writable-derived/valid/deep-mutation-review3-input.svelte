@@ -36,7 +36,7 @@
 	const form = $state({ draft: {} });
 	Object.assign(form.draft, a);
 	b.reduce((previous, current) => {
-		if (previous) previous.end = current.start;
+		if (previous) previous.end = current.start - 1;
 		return current;
 	}, undefined);
 	const visible = $derived(f.values().drop(1).take(5).toArray());

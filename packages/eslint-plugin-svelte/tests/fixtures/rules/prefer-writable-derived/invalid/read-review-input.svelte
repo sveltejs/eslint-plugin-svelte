@@ -13,6 +13,11 @@
 		isList = Array.isArray(data.list);
 	});
 
+	let count = $state(Number.parseInt(data.count, 10));
+	$effect(() => {
+		count = Number.parseInt(data.count, 10);
+	});
+
 	let rows = $state(data.rows);
 	$effect(() => {
 		rows = data.rows;
@@ -53,3 +58,4 @@
 {labels.join()}{sorted.length}
 <button onclick={rows.onclick ?? (() => {})}>Click</button>
 <Child {isList} />
+<Child {count} label={rows[0].name ?? data.fallback} />

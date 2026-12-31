@@ -148,7 +148,7 @@ function isPrimitive(context: RuleContext, node: TSESTree.Node): boolean {
 				isPrimitive(context, node.right)
 			);
 		case 'CallExpression':
-			return /^(?:Array\.isArray|Boolean|JSON\.stringify|Math\.\w+|Number(?:\.is\w+)?|String|parseFloat|parseInt)$/u.test(
+			return /^(?:Array\.isArray|Boolean|JSON\.stringify|Math\.\w+|Number(?:\.\w+)?|Object\.(?:hasOwn|is)|String|is(?:Finite|NaN)|parse(?:Float|Int))$/u.test(
 				getGlobalName(context, node.callee) ?? ''
 			);
 		default:
@@ -176,25 +176,6 @@ function hasOnlyPrimitives(context: RuleContext, variable: Variable): boolean {
 		}
 		return reference.init || !reference.isWrite() || parent.type === 'UpdateExpression';
 	});
-}
-
-/** Checks whether the value may be a whole variable, and not only a property, e.g. `v.a ?? ''`. */
-function isWholeValue(context: RuleContext, node: TSESTree.Node): boolean {
-	if (node.type === 'LogicalExpression') {
-		// `a && b` is `a` only when `a` is falsy.
-		return (
-			(node.operator !== '&&' && isWholeValue(context, node.left)) ||
-			isWholeValue(context, node.right)
-		);
-	}
-	if (node.type === 'ConditionalExpression') {
-		return isWholeValue(context, node.consequent) || isWholeValue(context, node.alternate);
-	}
-	// `expression` of a function is a boolean.
-	if ('expression' in node && typeof node.expression === 'object') {
-		return isWholeValue(context, node.expression as TSESTree.Node);
-	}
-	return node.type !== 'MemberExpression' && !isPrimitive(context, node);
 }
 
 /** Checks whether the function is given to the DOM, which doesn't give the returned value to others. */
@@ -286,9 +267,10 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			} else {
 				// The first parameter of `reduce()` is the result.
 				const initial = name.startsWith('reduce') ? call.arguments[1] : null;
-				// Without a value, the callback may return an element as the first result.
-				const skip =
-					initial && !/^(?:null|undefined)$/u.test(context.sourceCode.getText(initial)) ? 1 : 0;
+				// The callback may get an element as the result, unless the initial value is new.
+				const isNew =
+					initial && /^(?:[\d"'\-[`{]|false|new |true)/u.test(context.sourceCode.getText(initial));
+				const skip = isNew ? 1 : 0;
 				if (callback.params.slice(skip).some((param) => isTargetChanged(param, false))) return true;
 			}
 		}
@@ -332,7 +314,10 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : undefined;
 			// e.g. `a.concat(v)`
 			if (/^(?:concat|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
-			return isWhole && !SEARCH_METHODS.has(method ?? '');
+			// `get(v, 'a')` of a library returns a part of `v`.
+			const isSearch =
+				SEARCH_METHODS.has(method ?? '') && (method !== 'get' || call.arguments.length === 1);
+			return isWhole && !isSearch;
 		}
 		// Unknown globals may change the object, but built-in ones don't.
 		if (
@@ -364,7 +349,7 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			return false;
 		}
 		// e.g. `Object.values(v)` has parts of `v`.
-		return isChanged(call, isCopy || !/^\$(?:derived|state)/u.test(name));
+		return isChanged(call, isCopy || !/^(?:\$derived|\$state|Reflect\.get)/u.test(name));
 	}
 
 	/** Checks a value that is returned by a function. */
@@ -384,9 +369,13 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		return isWhole && !CALLBACK_METHODS.has(method);
 	}
 
-	function isChanged(node: TSESTree.Node, isCopy: boolean): boolean {
+	/** `isWhole` means that the value is a whole variable, and not only a property, e.g. `v.a ?? ''`. */
+	function isChanged(
+		node: TSESTree.Node,
+		isCopy: boolean,
+		isWhole = node.type !== 'MemberExpression'
+	): boolean {
 		const parent = node.parent as AnyNode;
-		const isWhole = isWholeValue(context, node);
 		// e.g. `v.a` in `v.a = 1`. A property of a copy is not a part of the original object.
 		const isPart = !isWhole && !isCopy;
 		switch (parent.type) {
@@ -396,15 +385,19 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			case 'TSTypeAssertion':
 			case 'AwaitExpression':
 			case 'ChainExpression':
-				return isChanged(parent, isCopy);
+				return isChanged(parent, isCopy, isWhole);
+			case 'SequenceExpression':
+				return parent.expressions.at(-1) === node && isChanged(parent, isCopy, isWhole);
 			case 'ConditionalExpression':
-				return parent.test !== node && isChanged(parent, isCopy);
+				return parent.test !== node && isChanged(parent, isCopy, isWhole);
 			case 'LogicalExpression':
-				return (parent.operator !== '&&' || parent.right === node) && isChanged(parent, isCopy);
+				return (
+					(parent.operator !== '&&' || parent.right === node) && isChanged(parent, isCopy, isWhole)
+				);
 			case 'ArrayExpression':
 				return isChanged(parent, true);
 			case 'SpreadElement':
-				return parent.parent.type === 'CallExpression'
+				return parent.parent.type === 'CallExpression' || parent.parent.type === 'NewExpression'
 					? isArgumentChanged(parent.parent, parent, true, isWhole)
 					: isChanged(parent.parent, true);
 			case 'PropertyDefinition':
@@ -433,6 +426,8 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			case 'CallExpression':
 			case 'NewExpression':
 				return parent.callee !== node && isArgumentChanged(parent, node, isCopy, isWhole);
+			case 'YieldExpression':
+				return isWhole;
 			case 'ArrowFunctionExpression':
 			case 'ReturnStatement':
 				return isReturnChanged(parent, isCopy, isWhole);
