@@ -10,7 +10,7 @@
 	} else {
 		getContext('mode');
 	}
-	// The next statement runs in another step, even if the `await` is not reached.
+	await Promise.resolve();
 	setContext('mode', 'local'); // error
 	getContext('mode');
 </script>

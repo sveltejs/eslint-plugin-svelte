@@ -4,7 +4,7 @@
   suggestions: null
 - message: Do not call getContext except during component initialization.
   line: 7
-  column: 18
+  column: 53
   suggestions: null
 - message: Do not call getContext except during component initialization.
   line: 10

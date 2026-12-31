@@ -7,23 +7,66 @@
 	})();
 
 	async function notCalled() {
-		await Promise.resolve();
+		const data = await Promise.resolve();
 		getContext('a'); // error
+		return data;
 	}
 
-	async function argument() {
+	async function sameExpression(target) {
 		setContext('a', await Promise.resolve()); // error
 	}
 
-	async function maybeAwaited(cond) {
-		if (cond) await Promise.resolve();
-		getContext('a'); // error
+	async function operand() {
+		return (await Promise.resolve(null)) ?? getContext('a'); // error
 	}
 
-	async function loop(items) {
-		for (const item of items) {
-			getContext(item); // error
+	async function declarations() {
+		const a = await Promise.resolve(1),
+			b = getContext('b'); // error
+		return [a, b];
+	}
+
+	async function sameBranch(cond) {
+		if (cond) {
 			await Promise.resolve();
+			getContext('a'); // error
+		}
+	}
+
+	async function sameIteration(items) {
+		for (const item of items) {
+			await Promise.resolve();
+			getContext(item); // error
+		}
+	}
+
+	async function sameBlock(promise) {
+		try {
+			await promise;
+			getContext('a'); // error
+		} catch {
+			await promise;
+			getContext('b'); // error
+		}
+	}
+
+	async function sameCase(kind) {
+		switch (kind) {
+			case 'a':
+				await Promise.resolve();
+				getContext('a'); // error
+		}
+	}
+
+	async function heads() {
+		if (await Promise.resolve(true)) getContext('a'); // error
+		for (const item of await Promise.resolve([])) getContext(item); // error
+	}
+
+	async function outerBlock(cond) {
+		await Promise.resolve();
+		if (cond) {
+			getContext('a'); // error
 		}
 	}
 
@@ -31,32 +74,13 @@
 		for await (const item of stream) {
 			getContext(item); // error
 		}
-	}
-
-	async function afterForAwait(stream) {
-		for await (const item of stream);
 		getContext('a'); // error
-	}
-
-	async function caught(promise) {
-		try {
-			await promise;
-		} catch {
-			getContext('a'); // error
-		}
 	}
 
 	async function nested(items) {
 		await Promise.resolve();
 		items.forEach((item) => getContext(item)); // error
 		(() => getContext('b'))(); // error
-	}
-
-	async function patterns(promise) {
-		const { a = getContext('a') } = await promise; // error
-		let b;
-		({ b = getContext('b') } = await promise); // error
-		for (const { c = getContext('c') } of await promise) console.log(a, b, c); // error
 	}
 
 	const handlers = {

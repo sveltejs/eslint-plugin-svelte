@@ -15,14 +15,14 @@ description: 'require context functions to be called during component initializa
 
 `setContext`, `getContext`, `hasContext` and `getAllContexts` must be called during component initialization. This rule reports calls of these functions in places that never run during initialization:
 
-- after an `await`
+- after an `await` that is always executed before the call
 - in event handlers of elements, e.g. `onclick={...}` and `on:click={...}`
 - in callbacks of `onMount`, `afterUpdate` and `onDestroy`, and for `setContext` also of `$effect`
 - in the cleanup function that a callback of `onMount`, `$effect` or `$effect.pre` returns
 - in callbacks of timers, `queueMicrotask`, `requestAnimationFrame`, `requestIdleCallback`, `addEventListener`, `on` of `svelte/events`, and `then`, `catch` and `finally` of promises
 - at the top level of `<script module>`
 
-It checks functions that are written directly in these places, and functions of the same file that are used there by their name.
+It checks functions that are written directly in these places, and functions of the same file that are used there by their name, also with `call`, `apply` and `bind`.
 
 After a top-level `await`, only `setContext` is reported in the next statements, because Svelte restores the component for the other functions.
 
@@ -70,9 +70,10 @@ After a top-level `await`, only `setContext` is reported in the next statements,
 This rule only reports calls that certainly run after initialization, or before it in `<script module>`. It ignores everything else, even if it can fail:
 
 - Functions in objects, arrays, classes and stores, functions that another function returns, and functions in variables that are assigned again.
-- Functions that are passed to other functions than the ones above. Only `untrack`, `flushSync`, `new Promise` and the methods of arrays, such as `forEach`, are known to call the callback immediately.
+- Functions that are passed to other functions than the ones above. Only `untrack`, `flushSync`, `new Promise`, `Array.from` and the methods of arrays, such as `forEach`, are known to call the callback immediately.
+- Calls after an `await` that is not always executed, such as an `await` in an `if`, a loop, `try` or a default value, unless the call is after it in the same block.
 - Default values of parameters.
-- Props and events of components, and event handlers with a spread attribute after them.
+- Props and events of components, props of `<slot>`, and event handlers with a spread attribute after them.
 - Bindings, actions, attachments, transitions and animations.
 - `setContext` in the template, in `$:`, `$derived`, `$effect.pre` and `beforeUpdate`, and in the default values of `$props`. It works there during initialization, unless the compiler option `experimental.async` is set.
 - Calls in `$derived(...)` and in the template, also after an `await`. Svelte restores the component after some of these `await`s, but not after others, such as in `$derived(getContext(await key))`.

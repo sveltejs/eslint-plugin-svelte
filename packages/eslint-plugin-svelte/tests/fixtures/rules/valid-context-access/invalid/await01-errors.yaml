@@ -7,54 +7,70 @@
   column: 3
   suggestions: null
 - message: Do not call setContext except during component initialization.
-  line: 15
+  line: 16
   column: 3
   suggestions: null
 - message: Do not call getContext except during component initialization.
   line: 20
-  column: 3
+  column: 43
   suggestions: null
 - message: Do not call getContext except during component initialization.
   line: 25
-  column: 4
+  column: 8
   suggestions: null
 - message: Do not call getContext except during component initialization.
   line: 32
   column: 4
   suggestions: null
 - message: Do not call getContext except during component initialization.
-  line: 38
+  line: 39
+  column: 4
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 46
+  column: 4
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 49
+  column: 4
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 57
+  column: 5
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 62
+  column: 36
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 63
+  column: 49
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 69
+  column: 4
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 75
+  column: 4
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 77
   column: 3
   suggestions: null
 - message: Do not call getContext except during component initialization.
-  line: 45
-  column: 4
-  suggestions: null
-- message: Do not call getContext except during component initialization.
-  line: 51
+  line: 82
   column: 27
   suggestions: null
 - message: Do not call getContext except during component initialization.
-  line: 52
+  line: 83
   column: 10
   suggestions: null
 - message: Do not call getContext except during component initialization.
-  line: 56
-  column: 15
-  suggestions: null
-- message: Do not call getContext except during component initialization.
-  line: 58
-  column: 10
-  suggestions: null
-- message: Do not call getContext except during component initialization.
-  line: 59
-  column: 20
-  suggestions: null
-- message: Do not call getContext except during component initialization.
-  line: 65
+  line: 89
   column: 4
   suggestions: null
 - message: Do not call getContext except during component initialization.
-  line: 70
+  line: 94
   column: 3
   suggestions: null

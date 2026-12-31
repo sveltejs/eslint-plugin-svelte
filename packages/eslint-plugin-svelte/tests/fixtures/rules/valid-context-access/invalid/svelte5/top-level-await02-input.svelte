@@ -4,7 +4,7 @@
 	let { denied = false } = $props();
 	setContext('before', 1);
 	const data = (await Promise.resolve(null)) ?? getContext('a'); // error
-	const { value = getContext('b') } = await Promise.resolve({}); // error
+	const { value } = (await Promise.resolve(null)) ?? getContext('b'); // error
 	if (denied) {
 		await Promise.resolve();
 		getContext('c'); // error

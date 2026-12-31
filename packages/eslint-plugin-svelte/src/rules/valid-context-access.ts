@@ -3,7 +3,6 @@ import type { AST } from 'svelte-eslint-parser';
 import { ReferenceTracker, getPropertyName } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
 import { FindVariableContext, findVariable, isModuleScript } from '../utils/ast-utils.js';
-import { createAwaitTracker } from './reference-helpers/await-tracker.js';
 
 type Variable = NonNullable<ReturnType<typeof findVariable>>;
 type AnyNode = TSESTree.Node | AST.SvelteNode;
@@ -67,6 +66,37 @@ const IMMEDIATE_CALLBACKS = new Map([
 /** The known functions that are methods of a global object. */
 const GLOBAL_METHODS = new Set(['$effect.pre', 'Array.from']);
 
+/**
+ * The nodes that do not always evaluate all of their children, and the child that is always evaluated first.
+ * Nodes without such a child can be left early, or are patterns, which are evaluated after their value.
+ */
+const FIRST_CHILDREN = new Map<string, string | null>([
+	['AssignmentExpression', 'right'],
+	['AssignmentPattern', null],
+	['ChainExpression', null],
+	['ConditionalExpression', 'test'],
+	['DoWhileStatement', null],
+	['ForInStatement', 'right'],
+	['ForOfStatement', 'right'],
+	['ForStatement', 'init'],
+	['IfStatement', 'test'],
+	['LabeledStatement', null],
+	['LogicalExpression', 'left'],
+	['SwitchStatement', 'discriminant'],
+	['TryStatement', null],
+	['VariableDeclarator', 'init'],
+	['WhileStatement', 'test']
+]);
+
+const TYPE_WRAPPERS = new Set([
+	'TSAsExpression',
+	'TSNonNullExpression',
+	'TSSatisfiesExpression',
+	'TSTypeAssertion',
+	'TSInstantiationExpression',
+	'ChainExpression'
+]);
+
 /** Prevents a stack overflow for very long chains of functions. */
 const MAX_STEPS = 1000;
 
@@ -97,10 +127,16 @@ export default createRule('valid-context-access', {
 			return {};
 		}
 
-		const awaitTracker = createAwaitTracker();
+		/** The expressions that are evaluated right before the code continues asynchronously. */
+		const awaits: TSESTree.Expression[] = [];
 
 		return {
-			...awaitTracker.visitor,
+			AwaitExpression(node: TSESTree.AwaitExpression) {
+				awaits.push(node);
+			},
+			'ForOfStatement[await=true]'(node: TSESTree.ForOfStatement) {
+				awaits.push(node.right);
+			},
 			'Program:exit'() {
 				const svelteCalls = new Map([
 					...extractCalls('svelte', [
@@ -185,11 +221,12 @@ export default createRule('valid-context-access', {
 			function isInvalidCall(call: Call): boolean {
 				if (!visit(call)) return false;
 
+				const ancestors = new Set<AnyNode>([call]);
 				let child: AnyNode = call;
 				let node = call.parent as AnyNode | null;
 				for (; node; child = node, node = node.parent as AnyNode | null) {
 					if (isFunction(node)) {
-						if (node.async && awaitTracker.isAfterAwait(call)) return true;
+						if (isAfterAwait(call, ancestors)) return true;
 						// Default values of parameters are not always evaluated.
 						return child === node.body && !node.generator && isInvalidFunction(node);
 					}
@@ -203,17 +240,35 @@ export default createRule('valid-context-access', {
 							break;
 						case 'SvelteScriptElement':
 							// Svelte restores the component for the next statement, but it is too late for `setContext`.
-							return (
-								isModuleScript(node) ||
-								awaitTracker.isAfterAwait(call) ||
-								(isWrite && awaitTracker.isAfterAsyncStatement(call))
-							);
+							if (isWrite) ancestors.add(node);
+							return isModuleScript(node) || isAfterAwait(call, ancestors);
+						case 'VariableDeclaration':
+						case 'ExportNamedDeclaration':
+							// Svelte handles top-level declarations like separate statements.
+							continue;
 						default:
 							break;
 					}
+					ancestors.add(node);
 				}
 				// In the template
 				return false;
+			}
+
+			/**
+			 * Checks whether an `await` is always executed before the call.
+			 * @param ancestors the parents of the call in the same function, and the call
+			 */
+			function isAfterAwait(call: Call, ancestors: Set<AnyNode>): boolean {
+				return awaits.some((node) => {
+					if (node.range[1] >= call.range[1]) return false;
+					let child: TSESTree.Node = node;
+					while (child.parent && !isFunction(child.parent) && isAlwaysEvaluated(child)) {
+						child = child.parent;
+						if (ancestors.has(child)) return true;
+					}
+					return false;
+				});
 			}
 
 			/**
@@ -258,6 +313,8 @@ export default createRule('valid-context-access', {
 							parent.id.type === 'Identifier' &&
 							isInvalidVariable(parent, isReturned)
 						);
+					case 'MemberExpression':
+						return parent.object === node && isInvalidMethod(parent, isReturned);
 					case 'ArrowFunctionExpression':
 						return !isReturned && parent.body === node && isInvalidCleanup(parent);
 					case 'ReturnStatement':
@@ -265,6 +322,16 @@ export default createRule('valid-context-access', {
 					default:
 						return !isReturned && isEventHandler(parent);
 				}
+			}
+
+			/** Checks `call`, `apply` and `bind` of the function. */
+			function isInvalidMethod(member: TSESTree.MemberExpression, isReturned: boolean): boolean {
+				const callee = getOutermostExpression(member);
+				const call = callee.parent;
+				if (call?.type !== 'CallExpression' || call.callee !== callee) return false;
+				const name = getPropertyName(member);
+				if (name === 'bind') return isInvalidValue(call, isReturned);
+				return !isReturned && (name === 'call' || name === 'apply') && isInvalidCall(call);
 			}
 
 			function isInvalidArgument(
@@ -381,9 +448,36 @@ function isEventHandler(node: AnyNode): boolean {
 function hasEvents({ parent }: AST.SvelteStartTag): boolean {
 	return (
 		parent.type === 'SvelteElement' &&
-		(parent.kind === 'html' ||
+		((parent.kind === 'html' && (parent.name.name !== 'slot' || isInShadowRoot(parent))) ||
 			(parent.kind === 'special' && ELEMENTS_WITH_EVENTS.has(parent.name.name)))
 	);
+}
+
+/** Checks whether Svelte renders a `<slot>` as an element, instead of the content of the component. */
+function isInShadowRoot(element: AST.SvelteElement): boolean {
+	let node: AnyNode | null = element;
+	while (node) {
+		if (
+			node.type === 'SvelteElement' &&
+			node.startTag.attributes.some(
+				(e) => e.type === 'SvelteAttribute' && e.key.name === 'shadowrootmode'
+			)
+		) {
+			return true;
+		}
+		node = node.parent as AnyNode | null;
+	}
+	return false;
+}
+
+/** Checks whether the node is always evaluated, and before the other children of its parent. */
+function isAlwaysEvaluated(node: TSESTree.Node): boolean {
+	const parent = node.parent!;
+	if (parent.type === 'AssignmentExpression' && /^(?:&&|\|\||\?\?)=$/u.test(parent.operator)) {
+		return false;
+	}
+	const key = FIRST_CHILDREN.get(parent.type);
+	return key === undefined || (key != null && parent[key as keyof typeof parent] === node);
 }
 
 /** Gets the function that contains the given statement. */
@@ -405,37 +499,20 @@ function isFunction(node: AnyNode): node is FunctionNode {
 
 /** Gets the outermost expression that can have the value of the given expression. */
 function getOutermostExpression(node: TSESTree.Expression): TSESTree.Expression {
-	const { parent } = node;
-	switch (parent?.type) {
-		case 'TSAsExpression':
-		case 'TSNonNullExpression':
-		case 'TSSatisfiesExpression':
-		case 'TSTypeAssertion':
-		case 'TSInstantiationExpression':
-		case 'ChainExpression':
-			return getOutermostExpression(parent);
-		case 'ConditionalExpression':
-			return parent.test === node ? node : getOutermostExpression(parent);
-		case 'LogicalExpression':
-			return parent.left === node && parent.operator === '&&'
-				? node
-				: getOutermostExpression(parent);
-		default:
-			return node;
+	const parent = node.parent;
+	if (
+		TYPE_WRAPPERS.has(parent.type) ||
+		(parent.type === 'ConditionalExpression' && parent.test !== node) ||
+		(parent.type === 'LogicalExpression' && (parent.right === node || parent.operator !== '&&'))
+	) {
+		return getOutermostExpression(parent as TSESTree.Expression);
 	}
+	return node;
 }
 
 /** Removes the type assertions around the given expression. */
 function getInnermostExpression(node: TSESTree.Expression): TSESTree.Expression {
-	switch (node.type) {
-		case 'TSAsExpression':
-		case 'TSNonNullExpression':
-		case 'TSSatisfiesExpression':
-		case 'TSTypeAssertion':
-		case 'TSInstantiationExpression':
-		case 'ChainExpression':
-			return getInnermostExpression(node.expression);
-		default:
-			return node;
-	}
+	return TYPE_WRAPPERS.has(node.type)
+		? getInnermostExpression((node as TSESTree.TSAsExpression).expression)
+		: node;
 }
