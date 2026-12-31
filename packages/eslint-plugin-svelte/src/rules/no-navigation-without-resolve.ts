@@ -455,10 +455,9 @@ class UrlEvaluator {
 				return this.propertiesOf([parent.expression], ITEMS, purpose);
 			case 'Property':
 			case 'ArrayPattern': {
-				const isItem = parent.type === 'ArrayPattern';
-				const key = isItem ? String(parent.elements.indexOf(pattern as never)) : this.keyOf(parent);
-				const object = isItem ? parent : parent.parent;
-				return this.propertiesOf(this.sourcesOfPattern(object, purpose), key, purpose);
+				const object = parent.type === 'ArrayPattern' ? parent : parent.parent;
+				const sources = this.sourcesOfPattern(object, purpose);
+				return this.propertiesOf(sources, this.keyInPattern(pattern), purpose);
 			}
 			case 'AssignmentPattern': {
 				return this.sourcesOfPattern(parent, purpose).flatMap((source) => {
@@ -477,6 +476,13 @@ class UrlEvaluator {
 
 	private keyOf(node: TSESTree.MemberExpression | TSESTree.Property): string | null {
 		return getPropertyName(node, node.computed ? getScope(this.context, node) : undefined);
+	}
+
+	/** The property or the index of a part of a pattern. */
+	private keyInPattern(part: TSESTree.Node): string | null {
+		const pattern = part.parent!;
+		if (pattern.type === 'Property') return this.keyOf(pattern);
+		return pattern.type === 'ArrayPattern' ? String(pattern.elements.indexOf(part as never)) : null;
 	}
 
 	private propertiesOf(objects: Source[], key: Key, purpose: Purpose): Source[] {
@@ -631,11 +637,10 @@ class UrlEvaluator {
 			this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
 		const falsy = this.falsyOf(type);
-		const isUnchecked = isMember
-			? this.isUnchecked(node, symbol)
-			: this.isUncheckedPart(node, symbol);
+		const isUnchecked = key === null && this.isUnchecked(node, symbol);
 		// Without `strictNullChecks`, types do not show null.
 		const isLoose = checker.isTypeAssignableTo(checker.getNullType(), checker.getStringType());
+		const isInferred = node.type === 'LogicalExpression' && !isLoose;
 		const missing = isNullable ? [null] : isUnchecked || isLoose ? [MISSING] : [];
 		return urls.flatMap((url): Url[] => {
 			switch (url) {
@@ -648,7 +653,8 @@ class UrlEvaluator {
 				case FALSY:
 					return [...falsy, ...missing];
 				case FALSY_TEXT:
-					return isNullable && falsy.length === 0 ? [FALSY_TEXT] : falsy;
+					// `(count && '?a') as string` can still be 0.
+					return isInferred || falsy.length === 0 ? falsy : [FALSY_TEXT];
 				default:
 					return [isWritten && isTruthyUrl(url) && !String(url).startsWith(OPEN) ? RESOLVED : url];
 			}
@@ -664,10 +670,8 @@ class UrlEvaluator {
 		let declaration = symbol?.valueDeclaration;
 		// `nav.home` can be a destructured export of another file.
 		if (declaration && ts.isBindingElement(declaration) && node.type === 'Identifier') {
-			const source = this.keyInPattern(node);
 			// The items of an array and of a record have no declaration.
-			if (source !== null)
-				declaration = this.propertyOf(declaration.parent, source)?.valueDeclaration;
+			declaration = this.propertyOfPart(node, declaration)?.valueDeclaration;
 		}
 		if (!declaration) {
 			const isAssertion = /^(?:TSAsExpression|TSTypeAssertion|MemberExpression)$/u.test(node.type);
@@ -686,32 +690,35 @@ class UrlEvaluator {
 		return this.checker!.getPropertyOfType(this.objectTypeOf(object), name);
 	}
 
-	/** Whether it is like `links[0]` or `links[0]?.href`: the type does not show that it can be missing. */
-	private isUnchecked(node: TSESTree.MemberExpression, symbol: TS.Symbol | undefined): boolean {
-		if (symbol) {
+	/** The property that a destructured variable gets its value from. */
+	private propertyOfPart(
+		node: TSESTree.Identifier,
+		{ parent }: TS.BindingElement
+	): TS.Symbol | undefined {
+		const name = this.definitionsOf(node)[0].name as TSESTree.Node;
+		const key = this.keyInPattern(name.parent!.type === 'AssignmentPattern' ? name.parent! : name);
+		return key === null ? undefined : this.propertyOf(parent, key);
+	}
+
+	/**
+	 * Whether it is like `links[0]`, `links[0]?.href` or `first` of `const [first] = links`: the type
+	 * does not show that it can be missing.
+	 */
+	private isUnchecked(node: TSESTree.Node, symbol: TS.Symbol | undefined): boolean {
+		if (node.type === 'MemberExpression') {
+			if (!symbol) return this.hasIndexType(this.tsNodeOf(node.object)!);
 			const isOptional = this.context.sourceCode.getText(node).includes('?.');
 			return isOptional && this.evaluate(node.object).includes(MISSING);
 		}
-		return hasIndexType(this.objectTypeOf(this.tsNodeOf(node.object)!));
-	}
-
-	/** The same for `first` of `const [first] = links`. */
-	private isUncheckedPart(node: TSESTree.Node, symbol: TS.Symbol | undefined): boolean {
 		const declaration = symbol?.valueDeclaration;
 		if (!declaration || !this.tsTools!.ts.isBindingElement(declaration)) return false;
 		if (node.type !== 'Identifier' || declaration.initializer) return false;
-		const key = this.keyInPattern(node);
-		const isDeclared = key !== null && this.propertyOf(declaration.parent, key);
-		return !isDeclared && hasIndexType(this.objectTypeOf(declaration.parent));
+		return !this.propertyOfPart(node, declaration) && this.hasIndexType(declaration.parent);
 	}
 
-	/** The property or the index that a destructured variable gets its value from. */
-	private keyInPattern(node: TSESTree.Identifier): string | null {
-		const name = this.definitionsOf(node)[0].name as TSESTree.Node;
-		const value = name.parent!.type === 'AssignmentPattern' ? name.parent! : name;
-		const pattern = value.parent!;
-		if (pattern.type === 'Property') return this.keyOf(pattern);
-		return pattern.type === 'ArrayPattern' ? String(pattern.elements.indexOf(value as never)) : '';
+	private hasIndexType(node: TS.Node): boolean {
+		const type = this.objectTypeOf(node);
+		return Boolean(type.getNumberIndexType() ?? type.getStringIndexType());
 	}
 
 	/** Whether the type is like `search?q=${string}`. */
@@ -731,7 +738,7 @@ class UrlEvaluator {
 			if (typeof it.value === 'object') return 'bigint';
 			return it.value ? undefined : typeof it.value;
 		});
-		const others = ['number', 'bigint', 'false', 'any', 'unknown'];
+		const others = ['number', 'bigint', 'false', 'any', 'unknown', 'error'];
 		if (names.some((name) => others.includes(name ?? ''))) return [FALSY_TEXT];
 		return names.includes('string') ? [''] : [];
 	}
@@ -787,22 +794,19 @@ function isLiteralObject(value: Source): value is LiteralObject {
 	return typeof value === 'object' && /^(?:Array|Object)Expression$/u.test(value?.type ?? '');
 }
 
+/** Components, `<slot>` and custom elements can give an object to other code. */
 function isHtmlElement(node: AST.SvelteNode): boolean {
-	return node.type === 'SvelteElement' && node.kind === 'html';
-}
-
-/** Whether it is an attribute of an HTML element that cannot give the object to other code. */
-function isTextAttribute(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): boolean {
-	const element = attribute.parent.parent;
-	return (
-		isHtmlElement(element) &&
-		!(element as AST.SvelteHTMLElement).name.name.includes('-') &&
-		!/^(?:on.*|value|srcobject)$/iu.test(attribute.key.name)
+	if (node.type !== 'SvelteElement' || node.kind !== 'html') return false;
+	const isCustom = node.startTag.attributes.some(
+		(it) => it.type === 'SvelteAttribute' && it.key.name === 'is'
 	);
+	return !isCustom && !/-|^slot$/u.test(node.name.name);
 }
 
-function hasIndexType(type: TS.Type): boolean {
-	return Boolean(type.getNumberIndexType() ?? type.getStringIndexType());
+/** Whether it is an attribute of an HTML element that does not keep the object. */
+function isTextAttribute(attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute): boolean {
+	const keepsObject = /^(?:on.*|(?:__)?value|srcobject)$/iu.test(attribute.key.name);
+	return !keepsObject && isHtmlElement(attribute.parent.parent);
 }
 
 function pathsExportOf({ parent, node }: Definition): string {
