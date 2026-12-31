@@ -76,6 +76,9 @@ const EVALUATED_CHILDREN = new Map([
 	['ForStatement', ['init', 'test']],
 	['IfStatement', ['test']],
 	['LogicalExpression', ['left']],
+	['SwitchCase', ['consequent']],
+	['SwitchStatement', ['discriminant']],
+	['TryStatement', ['finalizer']],
 	['WhileStatement', ['test']]
 ]);
 
@@ -129,8 +132,7 @@ export default createRule('valid-context-access', {
 
 		return {
 			'AwaitExpression, ForOfStatement[await=true]'(node: TSESTree.Node) {
-				const statement = getAsyncStatement(node);
-				if (statement) asyncStatements.add(statement);
+				addAsyncStatements(node);
 			},
 			'Program:exit'() {
 				const svelteCalls = new Map([
@@ -358,34 +360,46 @@ export default createRule('valid-context-access', {
 			}
 		}
 
-		/** Gets the statement that contains the `await`, if it always executes the `await`. */
-		function getAsyncStatement(node: TSESTree.Node): TSESTree.Node | null {
+		/** Adds the statements that contain the `await` and always execute it. */
+		function addAsyncStatements(node: TSESTree.Node): void {
 			let child = node;
 			while (child.parent && !isFunction(child.parent)) {
 				const { parent } = child;
-				if (STATEMENT_LISTS.has(parent.type)) return child;
 				const keys = EVALUATED_CHILDREN.get(parent.type);
-				const evaluated: unknown[] | undefined = keys?.map(
-					(key) => parent[key as keyof typeof parent]
+				const evaluated: unknown[] | undefined = keys?.flatMap(
+					(key) => parent[key as keyof typeof parent] as unknown
 				);
-				if (evaluated?.includes(child) === false) return null;
+				if (evaluated?.includes(child) === false) return;
+				if (STATEMENT_LISTS.has(parent.type)) {
+					asyncStatements.add(child);
+					if (parent.type !== 'BlockStatement' || hasJump(parent, child)) return;
+				}
 				if (
 					parent.type === 'AssignmentExpression' &&
 					parent.right === child &&
 					/^(?:&&|\|\||\?\?)=$/u.test(parent.operator)
 				) {
-					return null;
+					return;
 				}
 				if (
 					((parent.type === 'CallExpression' && parent.callee !== child) ||
 						(parent.type === 'MemberExpression' && parent.object !== child)) &&
 					isOptional(parent)
 				) {
-					return null;
+					return;
 				}
 				child = parent;
 			}
-			return null;
+		}
+
+		/** Checks whether a `break` or `continue` may leave the block before the statement. */
+		function hasJump(block: TSESTree.BlockStatement, statement: TSESTree.Node): boolean {
+			return context.sourceCode
+				.getTokens(block)
+				.some(
+					(token) =>
+						token.range[1] <= statement.range[0] && /^(?:break|continue)$/u.test(token.value)
+				);
 		}
 
 		/** Checks whether the object has methods of this file or of a package, e.g. another `then`. */

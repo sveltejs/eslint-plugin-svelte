@@ -67,6 +67,28 @@
 		getContext('a');
 	}
 
+	async function jumps(kind) {
+		do {
+			if (kind) continue;
+			{
+				await Promise.resolve();
+			}
+		} while (remote);
+		outer: {
+			{
+				if (kind) break outer;
+			}
+			{
+				await Promise.resolve();
+			}
+		}
+		switch (kind) {
+			case 'a':
+			case await Promise.resolve('b'):
+				getContext('a');
+		}
+	}
+
 	async function hoisted() {
 		read();
 		await Promise.resolve();
@@ -82,5 +104,6 @@
 	loops();
 	rejected(() => {});
 	labeled();
+	jumps('a');
 	hoisted();
 </script>
