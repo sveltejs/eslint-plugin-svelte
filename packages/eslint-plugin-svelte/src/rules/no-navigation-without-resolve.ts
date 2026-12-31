@@ -110,6 +110,8 @@ function based(label: string): Value {
 }
 
 const MAX_ALTS = 64;
+/** The number of items or candidates of an expression, such as the links of a long list. */
+const MAX_SOURCES = 1000;
 /** The number of steps to evaluate one URL, to stop on code that is too complex. */
 const MAX_COMPUTATIONS = 5000;
 const OUT_OF_BUDGET = new Error('out of budget');
@@ -837,7 +839,7 @@ function uniqueSources(sources: SourceRef[]): SourceRef[] {
 		let kinds = seen.get(key);
 		if (!kinds) seen.set(key, (kinds = new Set()));
 		if (kinds.has(kind)) continue;
-		if (result.length >= MAX_ALTS) return [...result, UNKNOWN_SOURCE];
+		if (result.length >= MAX_SOURCES) return [...result, UNKNOWN_SOURCE];
 		kinds.add(kind);
 		result.push(source);
 	}
@@ -1903,13 +1905,12 @@ class UrlEvaluator {
 				const spread = this.arrayItems(element.argument);
 				if (spread === null) return { items, complete: false };
 				for (const item of spread.items) {
-					if (items.length >= MAX_ALTS) return { items, complete: false };
+					if (items.length >= MAX_SOURCES) return { items, complete: false };
 					items.push(item);
 				}
 				if (!spread.complete) return { items, complete: false };
 			} else {
-				// Only the first items matter: alternatives are capped anyway.
-				if (items.length >= MAX_ALTS) return { items, complete: false };
+				if (items.length >= MAX_SOURCES) return { items, complete: false };
 				items.push(element);
 			}
 		}
