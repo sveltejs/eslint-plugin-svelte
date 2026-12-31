@@ -1,13 +1,3 @@
-- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
-    a query or a hash can follow it.
-  line: 9
-  column: 4
-  suggestions: null
-- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
-    static file, or add rel="external" if the URL is not part of this app.
-  line: 10
-  column: 4
-  suggestions: null
 - message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
     static file, or add rel="external" if the URL is not part of this app.
   line: 12
