@@ -1,0 +1,8 @@
+- message: Selector should select by class instead of ID
+  line: 10
+  column: 3
+  suggestions: null
+- message: Selector should select by class instead of ID
+  line: 14
+  column: 3
+  suggestions: null

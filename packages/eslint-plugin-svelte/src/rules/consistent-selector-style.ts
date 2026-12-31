@@ -1,5 +1,6 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
+import type { Variable } from '@typescript-eslint/scope-manager';
 import type { AnyNode } from 'postcss';
 import type {
 	ClassName as SelectorClass,
@@ -7,22 +8,37 @@ import type {
 	Node as SelectorNode,
 	Tag as SelectorTag
 } from 'postcss-selector-parser';
-import { findClassesInAttribute } from '../utils/ast-utils.js';
-import {
-	extractExpressionPrefixLiteral,
-	extractExpressionSuffixLiteral
-} from '../utils/expression-affixes.js';
+import { FindVariableContext, isHTMLElementLike } from '../utils/ast-utils.js';
 import { createRule } from '../utils/index.js';
-import { parseSelector } from '../utils/css-utils/index.js';
+import { parseSelector, stripVendorPrefix } from '../utils/css-utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
-import { stripVendorPrefix } from '../utils/css-utils/index.js';
 
-interface Selections {
-	exact: Map<string, AST.SvelteHTMLElement[]>;
-	// [prefix, suffix]
-	affixes: Map<[string | null, string | null], AST.SvelteHTMLElement[]>;
-	universalSelector: boolean;
+/** Whether an element matches a class, ID or type selector */
+enum Match {
+	Never,
+	/** Only because a part of the text is not known, e.g. `class={name}` or `{...props}` */
+	Unknown,
+	/** The known part of the text fits, e.g. `.state-error` and `class={'state-' + status}` */
+	Maybe,
+	Always
 }
+
+interface RenderedElement {
+	node: AST.SvelteElement;
+	/**
+	 * All the texts that the attribute or the tag name can have. Each text is a list of tokens, and
+	 * only `class` can have more than one token.
+	 */
+	tokens: { class: string[][]; id: string[][]; type: string[][] };
+}
+
+interface SelectorMatch {
+	element: RenderedElement;
+	match: Match;
+}
+
+/** Stands for text that is not known. A selector can't have this character. */
+const UNKNOWN = '\0';
 
 export default createRule('consistent-selector-style', {
 	meta: {
@@ -78,40 +94,10 @@ export default createRule('consistent-selector-style', {
 
 		const whitelistedClasses: string[] = [];
 
-		const selections: {
-			class: Selections;
-			id: Selections;
-			type: Map<string, AST.SvelteHTMLElement[]>;
-		} = {
-			class: {
-				exact: new Map(),
-				affixes: new Map(),
-				universalSelector: false
-			},
-			id: {
-				exact: new Map(),
-				affixes: new Map(),
-				universalSelector: false
-			},
-			type: new Map()
-		};
+		const elements: RenderedElement[] = [];
 
-		/**
-		 * Adds an element whose class or ID is set by an expression
-		 */
-		function addDynamicSelection(
-			target: Selections,
-			expression: TSESTree.Expression,
-			element: AST.SvelteHTMLElement
-		): void {
-			const prefix = extractExpressionPrefixLiteral(context, expression);
-			const suffix = extractExpressionSuffixLiteral(context, expression);
-			if (prefix === null && suffix === null) {
-				target.universalSelector = true;
-			} else {
-				addToArrayMap(target.affixes, [prefix, suffix], element);
-			}
-		}
+		/** The values of the constant variables, by declaration */
+		const variableValues = new Map<TSESTree.VariableDeclarator, number | string>();
 
 		/**
 		 * Checks selectors in a given PostCSS node
@@ -156,25 +142,192 @@ export default createRule('consistent-selector-style', {
 		}
 
 		/**
+		 * Returns all the texts that an attribute can have. Unknown parts are replaced with `UNKNOWN`.
+		 */
+		function getAttributeTexts(
+			element: AST.SvelteElement,
+			attributeName: 'class' | 'id'
+		): string[] {
+			let texts = [''];
+			for (const attribute of element.startTag.attributes) {
+				if (
+					attribute.type === 'SvelteAttribute' &&
+					attribute.key.name.toLowerCase() === attributeName
+				) {
+					texts = [
+						attribute.value
+							.map((part) =>
+								part.type === 'SvelteLiteral' ? part.value : getKnownValue(part.expression)
+							)
+							.join('')
+					];
+				} else if (
+					attribute.type === 'SvelteShorthandAttribute' &&
+					attribute.key.name.toLowerCase() === attributeName
+				) {
+					texts = [String(getKnownValue(attribute.value))];
+				} else if (attribute.type === 'SvelteSpreadAttribute') {
+					// It may or may not replace the attributes before it.
+					texts = [...texts, UNKNOWN];
+				}
+			}
+			return texts;
+		}
+
+		/**
+		 * Returns the tag name of an element. It is `UNKNOWN` for `<svelte:element this={tag}>`.
+		 */
+		function getTagName(element: AST.SvelteElement): string {
+			if (element.kind === 'html') {
+				return element.name.name.toLowerCase();
+			}
+			for (const attribute of element.startTag.attributes) {
+				if (attribute.type === 'SvelteSpecialDirective' && attribute.kind === 'this') {
+					return String(getKnownValue(attribute.expression)).toLowerCase();
+				}
+				if (attribute.type === 'SvelteAttribute' && attribute.key.name === 'this') {
+					return attribute.value
+						.map((part) => sourceCode.getText(part))
+						.join('')
+						.toLowerCase();
+				}
+			}
+			return UNKNOWN;
+		}
+
+		/**
+		 * Returns the string or the number of an expression. Parts that can change are replaced with
+		 * `UNKNOWN`.
+		 */
+		function getKnownValue(expression: TSESTree.Expression): number | string {
+			if (
+				expression.type === 'TSAsExpression' ||
+				expression.type === 'TSSatisfiesExpression' ||
+				expression.type === 'TSNonNullExpression' ||
+				expression.type === 'TSTypeAssertion'
+			) {
+				return getKnownValue(expression.expression);
+			}
+			if (
+				expression.type === 'Literal' &&
+				(typeof expression.value === 'string' || typeof expression.value === 'number')
+			) {
+				return expression.value;
+			}
+			if (expression.type === 'TemplateLiteral') {
+				return expression.quasis
+					.map((quasi, index) => {
+						const next = expression.expressions[index];
+						return quasi.value.cooked + (next ? getKnownValue(next) : '');
+					})
+					.join('');
+			}
+			if (expression.type === 'BinaryExpression' && expression.operator === '+') {
+				const left = getKnownValue(expression.left);
+				const right = getKnownValue(expression.right);
+				if (typeof left === 'number' && typeof right === 'number') {
+					return left + right;
+				}
+				// An unknown value can also be a number, e.g. `offset + index + 1`.
+				return [left, right].every((value) => typeof value === 'number' || value === UNKNOWN)
+					? UNKNOWN
+					: `${left}${right}`;
+			}
+			if (expression.type === 'Identifier') {
+				return getVariableValue(new FindVariableContext(context).findVariable(expression));
+			}
+			return UNKNOWN;
+		}
+
+		/**
+		 * Returns the value of a variable. It is `UNKNOWN` if the value can change. The parser also adds a
+		 * write reference for `bind:` and for `export let`, which the parent component can change.
+		 */
+		function getVariableValue(variable: Variable | null): number | string {
+			const definition = variable?.defs[0];
+			if (
+				definition?.type !== 'Variable' ||
+				definition.node.id.type !== 'Identifier' ||
+				!definition.node.init ||
+				variable!.defs.length > 1 ||
+				// The parser also adds a write reference for `export const`.
+				(definition.parent.kind !== 'const' &&
+					variable!.references.some((reference) => reference.isWrite() && !reference.init))
+			) {
+				return UNKNOWN;
+			}
+			let value = variableValues.get(definition.node);
+			if (value === undefined) {
+				// The variable is unknown in its own initial value, e.g. `const a = () => a`.
+				variableValues.set(definition.node, UNKNOWN);
+				value = getKnownValue(definition.node.init);
+				variableValues.set(definition.node, value);
+			}
+			return value;
+		}
+
+		/**
+		 * Returns the elements that a selector can match
+		 */
+		function findMatches(kind: 'class' | 'id' | 'type', value: string): SelectorMatch[] {
+			return elements
+				.map((element) => ({ element, match: getMatch(element.tokens[kind], value) }))
+				.filter(({ match }) => match !== Match.Never);
+		}
+
+		/**
+		 * Checks whether a selector can be replaced with an ID selector
+		 */
+		function canUseIdSelector(matches: SelectorMatch[]): boolean {
+			return (
+				matches.length === 0 ||
+				(matches.length === 1 &&
+					matches[0].match !== Match.Unknown &&
+					elementOccurrenceCount(matches[0].element.node) !== ElementOccurenceCount.ZeroToInf)
+			);
+		}
+
+		/**
+		 * Checks whether a selector can be replaced with a type selector
+		 */
+		function canUseTypeSelector(matches: SelectorMatch[]): boolean {
+			if (matches.length === 0) {
+				return true;
+			}
+			if (matches.some(({ match }) => match !== Match.Always)) {
+				return false;
+			}
+			const [[type]] = matches[0].element.tokens.type;
+			const typeMatches = findMatches('type', type);
+			return (
+				typeMatches.length === matches.length &&
+				typeMatches.every(
+					({ element, match }) =>
+						match === Match.Always && matches.some((other) => other.element === element)
+				)
+			);
+		}
+
+		/**
 		 * Checks a class selector
 		 */
 		function checkClassSelector(node: SelectorClass): void {
-			if (selections.class.universalSelector || whitelistedClasses.includes(node.value)) {
+			if (style[0] === 'class' || whitelistedClasses.includes(node.value)) {
 				return;
 			}
-			const selection = matchSelection(selections.class, node.value);
+			const matches = findMatches('class', node.value);
 			for (const styleValue of style) {
 				if (styleValue === 'class') {
 					return;
 				}
-				if (styleValue === 'id' && canUseIdSelector(selection.map(([elem]) => elem))) {
+				if (styleValue === 'id' && canUseIdSelector(matches)) {
 					context.report({
 						messageId: 'classShouldBeId',
 						loc: styleSelectorNodeLoc(node) as AST.SourceLocation
 					});
 					return;
 				}
-				if (styleValue === 'type' && canUseTypeSelector(selection, selections.type)) {
+				if (styleValue === 'type' && canUseTypeSelector(matches)) {
 					context.report({
 						messageId: 'classShouldBeType',
 						loc: styleSelectorNodeLoc(node) as AST.SourceLocation
@@ -188,10 +341,14 @@ export default createRule('consistent-selector-style', {
 		 * Checks an ID selector
 		 */
 		function checkIdSelector(node: SelectorIdentifier): void {
-			if (selections.id.universalSelector) {
+			if (
+				elements.some(({ tokens }) =>
+					tokens.id.every(([text]) => getTokenMatch(text, node.value) === Match.Unknown)
+				)
+			) {
+				// The ID can come from another place, e.g. `id={id}`.
 				return;
 			}
-			const selection = matchSelection(selections.id, node.value);
 			for (const styleValue of style) {
 				if (styleValue === 'class') {
 					context.report({
@@ -203,7 +360,7 @@ export default createRule('consistent-selector-style', {
 				if (styleValue === 'id') {
 					return;
 				}
-				if (styleValue === 'type' && canUseTypeSelector(selection, selections.type)) {
+				if (styleValue === 'type' && canUseTypeSelector(findMatches('id', node.value))) {
 					context.report({
 						messageId: 'idShouldBeType',
 						loc: styleSelectorNodeLoc(node) as AST.SourceLocation
@@ -217,7 +374,6 @@ export default createRule('consistent-selector-style', {
 		 * Checks a type selector
 		 */
 		function checkTypeSelector(node: SelectorTag): void {
-			const selection = selections.type.get(node.value) ?? [];
 			for (const styleValue of style) {
 				if (styleValue === 'class') {
 					context.report({
@@ -226,7 +382,10 @@ export default createRule('consistent-selector-style', {
 					});
 					return;
 				}
-				if (styleValue === 'id' && canUseIdSelector(selection)) {
+				if (
+					styleValue === 'id' &&
+					canUseIdSelector(findMatches('type', node.value.toLowerCase()))
+				) {
 					context.report({
 						messageId: 'typeShouldBeId',
 						loc: styleSelectorNodeLoc(node) as AST.SourceLocation
@@ -241,37 +400,22 @@ export default createRule('consistent-selector-style', {
 
 		return {
 			SvelteElement(node) {
-				if (node.kind !== 'html') {
+				if (!isHTMLElementLike(node)) {
 					return;
 				}
-				addToArrayMap(selections.type, node.name.name, node);
 				for (const attribute of node.startTag.attributes) {
 					if (attribute.type === 'SvelteDirective' && attribute.kind === 'Class') {
 						whitelistedClasses.push(attribute.key.name.name);
 					}
-					for (const className of findClassesInAttribute(attribute)) {
-						addToArrayMap(selections.class.exact, className, node);
-					}
-					if (attribute.type === 'SvelteShorthandAttribute' && attribute.key.name === 'id') {
-						addDynamicSelection(selections.id, attribute.value, node);
-						continue;
-					}
-					if (attribute.type !== 'SvelteAttribute') {
-						continue;
-					}
-					for (const value of attribute.value) {
-						if (attribute.key.name === 'class' && value.type === 'SvelteMustacheTag') {
-							addDynamicSelection(selections.class, value.expression, node);
-						}
-						if (attribute.key.name === 'id') {
-							if (value.type === 'SvelteLiteral') {
-								addToArrayMap(selections.id.exact, value.value, node);
-							} else if (value.type === 'SvelteMustacheTag') {
-								addDynamicSelection(selections.id, value.expression, node);
-							}
-						}
-					}
 				}
+				elements.push({
+					node,
+					tokens: {
+						class: getAttributeTexts(node, 'class').map(getClassTokens),
+						id: getAttributeTexts(node, 'id').map((text) => [text]),
+						type: [[getTagName(node)]]
+					}
+				});
 			},
 			'Program:exit'() {
 				const styleContext = sourceCode.parserServices.getStyleContext!();
@@ -288,6 +432,15 @@ export default createRule('consistent-selector-style', {
 });
 
 /**
+ * Splits the text of a class attribute
+ */
+function getClassTokens(text: string): string[] {
+	const tokens = text.split(/\s+/u);
+	// An unknown part can have spaces, so it can also add any class.
+	return text.includes(UNKNOWN) ? [...tokens, UNKNOWN] : tokens;
+}
+
+/**
  * Checks whether an at-rule is `@keyframes` (also with a vendor prefix). Keyframe selectors such as `from` or `50%` don't select elements.
  */
 function isKeyframesAtRule(name: string): boolean {
@@ -295,77 +448,32 @@ function isKeyframesAtRule(name: string): boolean {
 }
 
 /**
- * Helper function to add a value to a Map of arrays
+ * Checks whether a class, ID or tag name with one of the given texts matches a selector
  */
-function addToArrayMap<T>(
-	map: Map<T, AST.SvelteHTMLElement[]>,
-	key: T,
-	value: AST.SvelteHTMLElement
-): void {
-	map.set(key, (map.get(key) ?? []).concat(value));
-}
-
-/**
- * Finds all nodes in selections that could be matched by key
- */
-function matchSelection(selections: Selections, key: string): [AST.SvelteHTMLElement, boolean][] {
-	const selection = (selections.exact.get(key) ?? []).map<[AST.SvelteHTMLElement, boolean]>(
-		(elem) => [elem, true]
+function getMatch(texts: string[][], value: string): Match {
+	const matches = texts.map((tokens) =>
+		tokens.reduce((match, token) => Math.max(match, getTokenMatch(token, value)), Match.Never)
 	);
-	selections.affixes.forEach((nodes, [prefix, suffix]) => {
-		if ((prefix === null || key.startsWith(prefix)) && (suffix === null || key.endsWith(suffix))) {
-			selection.push(...nodes.map<[AST.SvelteHTMLElement, boolean]>((elem) => [elem, false]));
-		}
-	});
-	return selection;
+	return matches.every((match) => match === Match.Always)
+		? Match.Always
+		: Math.min(Math.max(...matches), Match.Maybe);
 }
 
 /**
- * Checks whether a given selection could be obtained using an ID selector
+ * Checks whether a text with unknown parts can be equal to a given value
  */
-function canUseIdSelector(selection: AST.SvelteHTMLElement[]): boolean {
-	return (
-		selection.length === 0 ||
-		(selection.length === 1 &&
-			elementOccurrenceCount(selection[0]) !== ElementOccurenceCount.ZeroToInf)
-	);
-}
-
-/**
- * Checks whether a given selection could be obtained using a type selector
- */
-function canUseTypeSelector(
-	selection: [AST.SvelteHTMLElement, boolean][],
-	typeSelections: Map<string, AST.SvelteHTMLElement[]>
-): boolean {
-	const types = new Set(selection.map(([node]) => node.name.name));
-	if (types.size > 1) {
-		return false;
+function getTokenMatch(token: string, value: string): Match {
+	if (!token.includes(UNKNOWN)) {
+		return token === value ? Match.Always : Match.Never;
 	}
-	if (types.size < 1) {
-		return true;
+	const prefix = token.slice(0, token.indexOf(UNKNOWN));
+	const suffix = token.slice(token.lastIndexOf(UNKNOWN) + 1);
+	if (!prefix && !suffix) {
+		return Match.Unknown;
 	}
-	if (
-		selection.some(
-			([elem, exact]) => !exact && elementOccurrenceCount(elem) === ElementOccurenceCount.ZeroToInf
-		)
-	) {
-		return false;
-	}
-	const type = [...types][0];
-	const typeSelection = typeSelections.get(type);
-	return (
-		typeSelection !== undefined &&
-		arrayEquals(
-			typeSelection,
-			selection.map(([elem]) => elem)
-		)
-	);
-}
-
-/**
- * Compares two arrays for item equality
- */
-function arrayEquals(array1: AST.SvelteHTMLElement[], array2: AST.SvelteHTMLElement[]): boolean {
-	return array1.length === array2.length && array1.every((e) => array2.includes(e));
+	return value.length >= prefix.length + suffix.length &&
+		value.startsWith(prefix) &&
+		value.endsWith(suffix)
+		? Match.Maybe
+		: Match.Never;
 }

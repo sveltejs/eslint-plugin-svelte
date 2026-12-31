@@ -1,0 +1,16 @@
+- message: Selector should select by element type instead of class
+  line: 17
+  column: 3
+  suggestions: null
+- message: Selector should select by element type instead of class
+  line: 21
+  column: 3
+  suggestions: null
+- message: Selector should select by element type instead of class
+  line: 25
+  column: 3
+  suggestions: null
+- message: Selector should select by element type instead of class
+  line: 29
+  column: 3
+  suggestions: null
