@@ -32,9 +32,9 @@ The rule only reports what the code clearly shows. It follows:
 - variables that are never reassigned, also with `$state()` and `$derived()`
 - items of array and object literals that the file only reads, also in `{#each}`
 
-With type information, a value of the type `ResolvedPathname` from `$app/types` counts as resolved.
+With type information, a value of the type `ResolvedPathname` from `$app/types` counts as resolved. For a path without a route, you can write `'/path' as ResolvedPathname`.
 
-Everything else is unknown, for example props, `data`, function results, reassigned variables, and arrays or objects that may be changed or are passed to a function. A link is also unknown if its `rel` is unknown or if it has a spread attribute that can set `rel`. The rule does not report unknown values, unless the `strict` option is on.
+Everything else is unknown, for example props, `data`, function results, reassigned variables, and arrays or objects that may be changed or are passed to a function. A link is also unknown if its `rel` is unknown or if it has a spread attribute that can set `rel`. If a list has both external and internal URLs, its items are also unknown inside a condition, like `link.external ? link.href : resolve(link.href)`. The rule does not report unknown values, unless the `strict` option is on.
 
 <!--eslint-skip-->
 
@@ -71,7 +71,10 @@ Everything else is unknown, for example props, `data`, function results, reassig
 
 <a href={resolve('/foo/')}>Click me!</a>
 <a href="{resolve('/foo/')}?page=2">Click me!</a>
+<!-- SvelteKit 2 -->
 <a href={asset('/manual.pdf')}>Click me!</a>
+<!-- SvelteKit 3 -->
+<a href={asset('manual.pdf')}>Click me!</a>
 <a href="?page=2">Click me!</a>
 <a href="https://svelte.dev">Click me!</a>
 <a href={someURL} rel="external">Click me!</a>
@@ -129,7 +132,7 @@ Everything else is unknown, for example props, `data`, function results, reassig
 - `ignoreLinks` ... Whether to ignore all `<a>` tags. Default `false`.
 - `ignorePushState` ... Whether to ignore all `pushState()` calls. Default `false`.
 - `ignoreReplaceState` ... Whether to ignore all `replaceState()` calls. Default `false`.
-- `strict` ... Whether to also report URLs that the rule cannot verify: unknown values, relative URLs (like `about`), and absolute URLs in `goto()`, `pushState()` and `replaceState()`. Default `false`.
+- `strict` ... Whether to also report URLs that the rule cannot verify: unknown values, null and undefined in `goto()`, `pushState()` and `replaceState()`, relative URLs (like `about`), and absolute URLs in the same functions. Default `false`.
 
 ## :books: Further Reading
 

@@ -1,0 +1,34 @@
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 13
+  column: 8
+  suggestions: null
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 18
+  column: 5
+  suggestions: null
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 20
+  column: 4
+  suggestions: null
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 21
+  column: 4
+  suggestions: null
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 22
+  column: 4
+  suggestions: null
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 24
+  column: 5
+  suggestions: null
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 27
+  column: 4
+  suggestions: null
