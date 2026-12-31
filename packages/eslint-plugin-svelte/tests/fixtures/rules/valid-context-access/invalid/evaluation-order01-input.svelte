@@ -36,4 +36,29 @@
 		}
 	}
 	repeated();
+
+	async function innerDefault(options) {
+		const { preferences: { theme = getContext('a') } = await Promise.resolve({}) } = options; // error
+		console.log(theme);
+	}
+	innerDefault({});
+
+	async function innerTarget(values) {
+		[values[await Promise.resolve('a')] = getContext('b')] = []; // error
+	}
+	innerTarget({});
+
+	async function innerKey(options) {
+		const { [await Promise.resolve('a')]: a = getContext('c') } = options; // error
+		console.log(a);
+	}
+	innerKey({});
+
+	async function innerLoop(items) {
+		// It is after the `await` of the previous item.
+		for (const { a: { b = await Promise.resolve(1) } = getContext('d') ?? {} } of items) {
+			console.log(b);
+		}
+	}
+	innerLoop([]);
 </script>

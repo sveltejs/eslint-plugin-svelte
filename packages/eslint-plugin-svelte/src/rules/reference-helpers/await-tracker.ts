@@ -9,14 +9,6 @@ const TOP_LEVEL_STATEMENTS = [
 	'SvelteScriptElement > ExportNamedDeclaration > VariableDeclaration > *'
 ].join();
 
-const TYPE_WRAPPERS = new Set<string>([
-	'TSAsExpression',
-	'TSNonNullExpression',
-	'TSSatisfiesExpression',
-	'TSTypeAssertion',
-	'TSInstantiationExpression'
-]);
-
 type Call = TSESTree.CallExpression | TSESTree.NewExpression;
 
 /**
@@ -28,10 +20,8 @@ export function createAwaitTracker(): {
 	/**
 	 * Whether the call may be executed after an `await` of the same function.
 	 * Outside of functions, only an `await` of the same statement counts.
-	 * @param reactive the `$derived` call or the expression in the template that contains the call.
-	 * Svelte restores the component after most `await`s in it.
 	 */
-	isAfterAwait: (node: Call, reactive: TSESTree.Node | null) => boolean;
+	isAfterAwait: (node: Call) => boolean;
 	/** Whether a top-level statement with an `await` is before the call. */
 	isAfterAsyncStatement: (node: Call) => boolean;
 } {
@@ -79,9 +69,6 @@ export function createAwaitTracker(): {
 			if (previous) segments.get(to)?.previous.add(previous);
 		},
 		SvelteScriptElement() {
-			add({ type: 'reset' });
-		},
-		'SvelteScriptElement:exit'() {
 			add({ type: 'reset' });
 		},
 		// Svelte runs the top-level statements and declarations separately, if there is an `await`.
@@ -168,16 +155,9 @@ export function createAwaitTracker(): {
 	}
 
 	/** Follows the code path back from the call, and searches for an `await`. */
-	function isAfterAwait(call: Call, reactive: TSESTree.Node | null): boolean {
-		function isRelevant(node: TSESTree.Node) {
-			if (reactive && contains(reactive, node)) return isLastEvaluated(node, reactive);
-			// Svelte runs the expressions in the template separately.
-			if (reactive && !getScript(call)) return false;
-			return !isEvaluatedBefore(call, node);
-		}
-
+	function isAfterAwait(call: Call): boolean {
 		for (const [parent] of iterateParents(call)) {
-			if (nodesAfterAwait.get(parent)?.some(isRelevant)) return true;
+			if (nodesAfterAwait.get(parent)?.some((node) => !isEvaluatedBefore(call, node))) return true;
 		}
 		const visited = new Set<Segment>();
 		const queue = (segmentsOfCalls.get(call) ?? []).map((segment) => ({
@@ -187,7 +167,7 @@ export function createAwaitTracker(): {
 		for (const { segment, end } of queue) {
 			const events = segment.events.slice(0, end).reverse();
 			const event = events.find(
-				(e) => e.type === 'reset' || (e.type === 'await' && isRelevant(e.node))
+				(e) => e.type === 'reset' || (e.type === 'await' && !isEvaluatedBefore(call, e.node))
 			);
 			if (event?.type === 'await') return true;
 			if (event) continue;
@@ -225,47 +205,6 @@ function isEvaluatedBefore(call: Call, awaitNode: TSESTree.Node): boolean {
 	return false;
 }
 
-/**
- * Checks whether the `await` is the last operand in the reactive expression.
- * Svelte does not restore the component after such an `await`, e.g. in `$derived(fn(await value))`.
- * This has the same result as `is_last_evaluated_expression` of the Svelte compiler.
- */
-function isLastEvaluated(awaitNode: TSESTree.Node, reactive: TSESTree.Node): boolean {
-	let child = awaitNode;
-	while (child !== reactive && child.parent) {
-		const { parent } = child;
-		// The compiler removes the types first.
-		if (!TYPE_WRAPPERS.has(parent.type) && !isLastOperand(parent, child)) return false;
-		child = parent;
-	}
-	return true;
-}
-
-function isLastOperand(parent: TSESTree.Node, child: TSESTree.Node): boolean {
-	switch (parent.type) {
-		case 'ArrayExpression':
-			return child === parent.elements[parent.elements.length - 1];
-		case 'AssignmentExpression':
-		case 'BinaryExpression':
-		case 'LogicalExpression':
-			return child !== parent.left;
-		case 'CallExpression':
-		case 'NewExpression':
-			return child === parent.arguments[parent.arguments.length - 1];
-		case 'ConditionalExpression':
-			return child !== parent.test;
-		case 'ObjectExpression':
-			return child === parent.properties[parent.properties.length - 1];
-		case 'Property':
-			return child !== parent.key;
-		case 'SequenceExpression':
-		case 'TemplateLiteral':
-			return child === parent.expressions[parent.expressions.length - 1];
-		default:
-			return false;
-	}
-}
-
 /** Checks whether the node can be executed again in the same function. */
 function isInLoop(node: TSESTree.Node): boolean {
 	for (const [parent, child] of iterateParents(node)) {
@@ -297,6 +236,7 @@ function getTarget(parent: TSESTree.Node, child: TSESTree.Node): TSESTree.Node |
 		case 'VariableDeclarator':
 			return child === parent.init ? parent.id : null;
 		case 'AssignmentExpression':
+		case 'AssignmentPattern':
 			return child === parent.right && parent.left.type !== 'MemberExpression' ? parent.left : null;
 		case 'ForInStatement':
 			return child === parent.right ? parent.left : null;

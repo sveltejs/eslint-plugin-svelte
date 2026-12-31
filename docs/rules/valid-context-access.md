@@ -24,7 +24,7 @@ description: 'require context functions to be called during component initializa
 
 It checks functions that are written directly in these places, and functions of the same file that are used there by their name.
 
-After a top-level `await`, only `setContext` is reported in the next statements, because Svelte restores the component for the other functions. In `$derived` and in the template, Svelte does not restore the component if the `await` is the last operand. So the rule reports `$derived(getContext(await key))`, but not `$derived((await user) ?? getContext('user'))`.
+After a top-level `await`, only `setContext` is reported in the next statements, because Svelte restores the component for the other functions.
 
 <!--eslint-skip-->
 
@@ -75,7 +75,7 @@ This rule only reports calls that certainly run after initialization, or before 
 - Props and events of components, and event handlers with a spread attribute after them.
 - Bindings, actions, attachments, transitions and animations.
 - `setContext` in the template, in `$:`, `$derived`, `$effect.pre` and `beforeUpdate`, and in the default values of `$props`. It works there during initialization, unless the compiler option `experimental.async` is set.
-- Expressions that Svelte evaluates together with an `await` in another expression of the template, such as `{await user} {getContext('user')}`.
+- Calls in `$derived(...)` and in the template, also after an `await`. Svelte restores the component after some of these `await`s, but not after others, such as in `$derived(getContext(await key))`.
 - Imported functions in a variable that can have another value, such as `(read = getContext) => read('theme')`.
 - Other names of global functions, such as `const later = setTimeout`, and context functions that are passed as a callback, such as `promise.then(getContext)`.
 

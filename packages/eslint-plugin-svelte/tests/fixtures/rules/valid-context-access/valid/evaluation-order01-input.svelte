@@ -48,4 +48,24 @@
 		}
 	}
 	init();
+
+	async function innerDefault(options) {
+		const { preferences: { theme = await Promise.resolve(1) } = getContext('a') ?? {} } = options;
+		const [[first = theme] = []] = [];
+		console.log(first);
+	}
+	innerDefault({});
+
+	async function innerAssignment(options) {
+		let theme;
+		({ preferences: [theme = await Promise.resolve(1)] = getContext('b') ?? [] } = options);
+		console.log(theme);
+	}
+	innerAssignment({});
+
+	async function innerTarget(values) {
+		// The target is evaluated before the default value.
+		[values[getContext('d')] = await Promise.resolve(1)] = [];
+	}
+	innerTarget({});
 </script>

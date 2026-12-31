@@ -40,26 +40,32 @@ const LATER_CALLBACKS = new Map([
 /** The functions that call the function which their callback returns after the initialization. */
 const CLEANUP_CALLBACKS = new Set(['svelte:onMount', '$effect', '$effect.pre']);
 
-/** The functions that call the first argument immediately. */
-const IMMEDIATE_CALLBACKS = new Set([
-	'svelte:flushSync',
-	'svelte:untrack',
-	'new Promise',
-	'.every',
-	'.filter',
-	'.find',
-	'.findIndex',
-	'.findLast',
-	'.findLastIndex',
-	'.flatMap',
-	'.forEach',
-	'.map',
-	'.reduce',
-	'.reduceRight',
-	'.some',
-	'.sort',
-	'.toSorted'
+/** The functions that call a callback immediately, and the index of the callback. */
+const IMMEDIATE_CALLBACKS = new Map([
+	['svelte:flushSync', 0],
+	['svelte:untrack', 0],
+	['new Promise', 0],
+	['Array.from', 1],
+	...[
+		'.every',
+		'.filter',
+		'.find',
+		'.findIndex',
+		'.findLast',
+		'.findLastIndex',
+		'.flatMap',
+		'.forEach',
+		'.map',
+		'.reduce',
+		'.reduceRight',
+		'.some',
+		'.sort',
+		'.toSorted'
+	].map((name) => [name, 0] as const)
 ]);
+
+/** The known functions that are methods of a global object. */
+const GLOBAL_METHODS = new Set(['$effect.pre', 'Array.from']);
 
 /** Prevents a stack overflow for very long chains of functions. */
 const MAX_STEPS = 1000;
@@ -179,13 +185,11 @@ export default createRule('valid-context-access', {
 			function isInvalidCall(call: Call): boolean {
 				if (!visit(call)) return false;
 
-				/** The `$derived` call or the expression in the template that contains the call. */
-				let reactive: TSESTree.Node | null = null;
 				let child: AnyNode = call;
 				let node = call.parent as AnyNode | null;
 				for (; node; child = node, node = node.parent as AnyNode | null) {
 					if (isFunction(node)) {
-						if (node.async && awaitTracker.isAfterAwait(call, reactive)) return true;
+						if (node.async && awaitTracker.isAfterAwait(call)) return true;
 						// Default values of parameters are not always evaluated.
 						return child === node.body && !node.generator && isInvalidFunction(node);
 					}
@@ -193,27 +197,23 @@ export default createRule('valid-context-access', {
 						case 'PropertyDefinition':
 						case 'StaticBlock':
 							return false;
-						case 'SvelteConstTag':
-							// Svelte restores the component after every `await` in it.
-							return false;
 						case 'CallExpression':
-							if (getName(node) === '$derived') reactive = node;
+							// Svelte can restore the component after an `await` in it.
+							if (getName(node) === '$derived') return false;
 							break;
 						case 'SvelteScriptElement':
 							// Svelte restores the component for the next statement, but it is too late for `setContext`.
 							return (
 								isModuleScript(node) ||
-								awaitTracker.isAfterAwait(call, reactive) ||
+								awaitTracker.isAfterAwait(call) ||
 								(isWrite && awaitTracker.isAfterAsyncStatement(call))
 							);
 						default:
-							if (node.type.startsWith('Svelte') && !child.type.startsWith('Svelte')) {
-								reactive = child as TSESTree.Node;
-							}
 							break;
 					}
 				}
-				return awaitTracker.isAfterAwait(call, reactive);
+				// In the template
+				return false;
 			}
 
 			/**
@@ -277,9 +277,8 @@ export default createRule('valid-context-access', {
 				const name = getName(call);
 				if (isReturned) return index === 0 && CLEANUP_CALLBACKS.has(name);
 				if (LATER_CALLBACKS.get(name)?.includes(index)) return true;
-				if (index !== 0) return false;
-				if (name === '$effect') return isWrite;
-				return IMMEDIATE_CALLBACKS.has(name) && isInvalidCall(call);
+				if (name === '$effect') return isWrite && index === 0;
+				return IMMEDIATE_CALLBACKS.get(name) === index && isInvalidCall(call);
 			}
 
 			/** Checks whether the function that the callback returns is called as a cleanup. */
@@ -298,7 +297,7 @@ export default createRule('valid-context-access', {
 				if (svelteName) return svelteName;
 				const globalName = getGlobalName(call.callee);
 				if (call.type === 'NewExpression') return `new ${globalName}`;
-				if (globalName === '$effect.pre' || (globalName && !globalName.includes('.'))) {
+				if (globalName && (!globalName.includes('.') || GLOBAL_METHODS.has(globalName))) {
 					return globalName;
 				}
 				const callee = getInnermostExpression(call.callee);
@@ -340,10 +339,24 @@ export default createRule('valid-context-access', {
 
 /** Checks whether the variable can have another value than in its declaration. */
 function isReassigned(variable: Variable): boolean {
+	return variable.references.some(
+		(reference) =>
+			reference.isWrite() &&
+			!reference.init &&
+			// The parser adds a virtual write to every exported variable.
+			(!(reference as { sveltePropReference?: boolean }).sveltePropReference || isProp(variable))
+	);
+}
+
+/** Checks whether the parent component can set the exported variable. */
+function isProp(variable: Variable): boolean {
 	const [def] = variable.defs;
-	// The parser adds a virtual write to exported variables, because they can be props.
-	if (def?.type === 'Variable' && def.parent.kind === 'const') return false;
-	return variable.references.some((reference) => reference.isWrite() && !reference.init);
+	if (def?.type !== 'Variable' || def.parent.kind === 'const') return false;
+	let node: AnyNode | null = def.node;
+	while (node && node.type !== 'SvelteScriptElement') {
+		node = node.parent as AnyNode | null;
+	}
+	return node != null && !isModuleScript(node);
 }
 
 /** Checks whether the node is an event handler of an element. */
