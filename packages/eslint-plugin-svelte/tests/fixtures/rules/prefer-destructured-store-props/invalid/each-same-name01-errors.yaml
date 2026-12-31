@@ -1,0 +1,28 @@
+- message: Destructure name from $user for better change tracking & fewer redraws
+  line: 14
+  column: 35
+  suggestions: null
+- message: Destructure name from $user for better change tracking & fewer redraws
+  line: 15
+  column: 38
+  suggestions: null
+- message: Destructure name from $user for better change tracking & fewer redraws
+  line: 15
+  column: 50
+  suggestions: null
+- message: Destructure quantity from $cart for better change tracking & fewer redraws
+  line: 20
+  column: 28
+  suggestions: null
+- message: Destructure quantity from $cart for better change tracking & fewer redraws
+  line: 21
+  column: 20
+  suggestions: null
+- message: Destructure filter from $items for better change tracking & fewer redraws
+  line: 24
+  column: 27
+  suggestions: null
+- message: Destructure stock from $inventory for better change tracking & fewer redraws
+  line: 25
+  column: 61
+  suggestions: null
