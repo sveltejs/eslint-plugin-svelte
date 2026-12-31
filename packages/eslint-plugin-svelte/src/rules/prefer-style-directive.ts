@@ -8,6 +8,7 @@ import type {
 } from '../utils/css-utils/index.js';
 import { parseStyleAttributeValue } from '../utils/css-utils/index.js';
 import { isHTMLElementLike } from '../utils/ast-utils.js';
+import type { SourceCode } from '../types.js';
 
 /**
  * A value that has the same meaning in a style directive. Others, such as invalid CSS that browsers and
@@ -18,6 +19,36 @@ const SIMPLE_VALUE = /^(?:[\w #%*+,\-./]|'[\w ,\-.]*'|\([\w #%*+,\-./]*\))+$/u;
 /** Checks wether the given node is string literal or not  */
 function isStringLiteral(node: TSESTree.Expression): node is TSESTree.StringLiteral {
 	return node.type === 'Literal' && typeof node.value === 'string';
+}
+
+/**
+ * Checks whether a selector in `<style>` may use the `style` attribute. The fix changes the text of the
+ * attribute, and Svelte before 5.34.6 removes the CSS rule if there is no `style` attribute.
+ * Returns true if the CSS can't be parsed.
+ */
+function mayUseStyleAttributeSelector(parserServices: SourceCode['parserServices']): boolean {
+	const styleContext = parserServices.getStyleContext!();
+	if (styleContext.status !== 'success') {
+		return styleContext.status !== 'no-style-element';
+	}
+	let found = false;
+	styleContext.sourceAst.walk((node) => {
+		if (node.type === 'atrule') {
+			// The parameters can have a selector, e.g. `@scope ([style])`.
+			found ||= node.params.includes('[');
+		} else if (node.type === 'rule') {
+			try {
+				parserServices.getStyleSelectorAST!(node).walkAttributes((attribute) => {
+					found ||= attribute.attribute.toLowerCase() === 'style';
+				});
+			} catch {
+				// The selector is invalid.
+				found = true;
+			}
+		}
+		return found ? false : undefined;
+	});
+	return found;
 }
 
 export default createRule('prefer-style-directive', {
@@ -38,25 +69,25 @@ export default createRule('prefer-style-directive', {
 	create(context) {
 		const sourceCode = context.sourceCode;
 		const hasDisableComment = sourceCode.text.includes('eslint-disable');
-		// The fix changes the text of the attribute, and Svelte before 5.34.6 removes the CSS rule if there is
-		// no `style` attribute.
-		const hasStyleSelector = /\[\s*(?:[\w*]*\|)?style\s*[$*=\]^|~]/iu.test(
-			(sourceCode.text.match(/<style\b.*?<\/style/gisu) ?? []).join()
-		);
+		const styleAttributes: AST.SvelteAttribute[] = [];
+		let hasNestedStyleElement = false;
 
 		/**
 		 * Get the style directives that replace the whole style attribute. Returns null unless all of
 		 * it is static, because an update with a dynamic value works in another way in a directive.
 		 */
-		function getStyleDirectives(attrNode: AST.SvelteAttribute): string | null {
+		function getStyleDirectives(
+			attrNode: AST.SvelteAttribute,
+			mayHaveStyleSelector: boolean
+		): string | null {
 			if (
+				mayHaveStyleSelector ||
 				attrNode.value.some((value) => value.type !== 'SvelteLiteral') ||
 				attrNode.parent.attributes.some(
 					(attr) => attr.type === 'SvelteStyleDirective' || attr.type === 'SvelteSpreadAttribute'
 				) ||
 				// A comment can disable the rule for some of the lines.
-				(attrNode.loc.start.line !== attrNode.loc.end.line && hasDisableComment) ||
-				hasStyleSelector
+				(attrNode.loc.start.line !== attrNode.loc.end.line && hasDisableComment)
 			) {
 				return null;
 			}
@@ -91,9 +122,10 @@ export default createRule('prefer-style-directive', {
 		 */
 		function processStyleValue(
 			node: AST.SvelteAttribute,
-			root: SvelteStyleRoot<AST.SvelteMustacheTagText>
+			root: SvelteStyleRoot<AST.SvelteMustacheTagText>,
+			mayHaveStyleSelector: boolean
 		) {
-			const directives = getStyleDirectives(node);
+			const directives = getStyleDirectives(node, mayHaveStyleSelector);
 			for (const child of root.nodes) {
 				if (child.type === 'decl') {
 					processDeclaration(node, child, directives);
@@ -189,9 +221,23 @@ export default createRule('prefer-style-directive', {
 				) {
 					return;
 				}
-				const root = parseStyleAttributeValue(node, context);
-				if (root) {
-					processStyleValue(node, root);
+				styleAttributes.push(node);
+			},
+			SvelteElement(node: AST.SvelteElement) {
+				if (node.kind === 'html' && node.name.name === 'style') {
+					hasNestedStyleElement = true;
+				}
+			},
+			'Program:exit'() {
+				if (!styleAttributes.length) return;
+				// The parser gives no CSS AST for a `<style>` in another element.
+				const mayHaveStyleSelector =
+					hasNestedStyleElement || mayUseStyleAttributeSelector(sourceCode.parserServices);
+				for (const node of styleAttributes) {
+					const root = parseStyleAttributeValue(node, context);
+					if (root) {
+						processStyleValue(node, root, mayHaveStyleSelector);
+					}
 				}
 			}
 		};
