@@ -1,21 +1,16 @@
 <script lang="ts">
 	import type { Row } from './types.js';
 
-	const { data }: { data: any } = $props();
+	const { data }: { data: { row: any } } = $props();
 
-	let a = $state(data.a);
+	let row = $state(data.row);
 	$effect(() => {
-		a = data.a;
+		row = data.row;
 	});
-
-	let b = $state(data.b);
-	$effect(() => {
-		b = data.b;
-	});
-
-	const rows = $derived((a as Row[]).filter((row): row is Row => row !== null));
-	type B = typeof b;
-	const name = b!.name satisfies B;
+	type Name = typeof row.name;
+	const rows = $derived([row as Row | null].filter((item): item is Row => item !== null));
+	const name = row!.name satisfies Name;
 </script>
 
+<input bind:value={row!} />
 {rows.length}{name}

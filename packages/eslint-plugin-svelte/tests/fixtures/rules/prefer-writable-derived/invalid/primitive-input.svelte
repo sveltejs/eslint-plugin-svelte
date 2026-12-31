@@ -3,27 +3,15 @@
 
 	const { data } = $props();
 
-	let a = $state(data.count * 2);
+	let open = $state(data.count > 0);
 	$effect(() => {
-		a = data.count * 2;
+		open = data.count > 0;
 	});
-
-	let b = $state(data.count > 1);
-	$effect(() => {
-		b = data.count > 1;
-	});
-
-	let c = $state(`${data.name}`);
-	$effect(() => {
-		c = `${data.name}`;
-	});
-
-	function reset() {
-		a = 0;
-		b = false;
-		c = '';
+	function close() {
+		open = false;
 	}
-	data.save(a, b, c, reset);
+	data.save(open, close);
 </script>
 
-<Child {a} {b} {c} />
+<input type="checkbox" bind:checked={open} />
+<Child {open} />

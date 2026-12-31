@@ -8,47 +8,16 @@
         <script lang="ts">
         	import type { Row } from './types.js';
 
-        	const { data }: { data: any } = $props();
+        	const { data }: { data: { row: any } } = $props();
 
-        	let a = $derived(data.a);
+        	let row = $derived(data.row);
         	;
-
-        	let b = $state(data.b);
-        	$effect(() => {
-        		b = data.b;
-        	});
-
-        	const rows = $derived((a as Row[]).filter((row): row is Row => row !== null));
-        	type B = typeof b;
-        	const name = b!.name satisfies B;
+        	type Name = typeof row.name;
+        	const rows = $derived([row as Row | null].filter((item): item is Row => item !== null));
+        	const name = row!.name satisfies Name;
         </script>
 
 
-        {rows.length}{name}
-- message: Prefer using writable $derived instead of $state and $effect
-  line: 11
-  column: 6
-  suggestions:
-    - desc: Rewrite $state and $effect to $derived
-      messageId: suggestRewrite
-      output: >
-        <script lang="ts">
-        	import type { Row } from './types.js';
-
-        	const { data }: { data: any } = $props();
-
-        	let a = $state(data.a);
-        	$effect(() => {
-        		a = data.a;
-        	});
-
-        	let b = $derived(data.b);
-        	;
-
-        	const rows = $derived((a as Row[]).filter((row): row is Row => row !== null));
-        	type B = typeof b;
-        	const name = b!.name satisfies B;
-        </script>
-
+        <input bind:value={row!} />
 
         {rows.length}{name}

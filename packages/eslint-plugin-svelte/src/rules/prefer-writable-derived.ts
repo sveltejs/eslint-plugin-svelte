@@ -4,7 +4,13 @@ import type { AST } from 'svelte-eslint-parser';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
 import type { RuleContext } from '../types.js';
-import { findAttribute, findBindDirective, findVariable, getScope } from '../utils/ast-utils.js';
+import {
+	findAttribute,
+	findBindDirective,
+	findShorthandAttribute,
+	findVariable,
+	getScope
+} from '../utils/ast-utils.js';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
 
@@ -85,7 +91,7 @@ type AnyNode = TSESTree.Node | AST.SvelteNode;
 const READ_PARENTS = new Set(
 	(
 		'DoWhileStatement ExpressionStatement ForStatement IfStatement SwitchCase SwitchStatement ' +
-		'WhileStatement TSTypePredicate TSTypeQuery SvelteDebugTag SvelteElement SvelteIfBlock SvelteKeyBlock ' +
+		'WhileStatement TSQualifiedName TSTypePredicate TSTypeQuery SvelteDebugTag SvelteElement SvelteIfBlock SvelteKeyBlock ' +
 		'SvelteMemberExpressionName SvelteSpecialDirective'
 	).split(' ')
 );
@@ -159,15 +165,32 @@ function getGlobalName(context: RuleContext, callee: TSESTree.Node): string {
 		: root.name;
 }
 
-/** Checks whether the element is a plain HTML element, which gives its attributes to nobody. */
-function isPlainElement(element: AST.SvelteNode): boolean {
+/** Checks whether the element is a plain HTML element, which only reads its attributes. */
+function isPlainElement(element: AST.SvelteNode): element is AST.SvelteHTMLElement {
 	return (
 		element.type === 'SvelteElement' &&
 		element.kind === 'html' &&
-		!/^(?:option|slot)$|-/u.test(element.name.name) &&
-		!findAttribute(element, 'is') &&
-		// `value` of the others is given to the variable of `bind:group`.
-		!findBindDirective(element.startTag, 'group')
+		!/^slot$|-/u.test(element.name.name) &&
+		!findAttribute(element, 'is')
+	);
+}
+
+/** Checks whether nobody but the element gets the value of the attribute. */
+function isAttributeOnlyRead(
+	attribute: AST.SvelteAttribute | AST.SvelteShorthandAttribute | AST.SvelteSpreadAttribute
+): boolean {
+	const element = attribute.parent.parent;
+	const name = attribute.type === 'SvelteSpreadAttribute' ? 'value' : attribute.key.name;
+	if (!isPlainElement(element)) {
+		// e.g. `<Child --color={v} />` sets a CSS property.
+		return (
+			element.type === 'SvelteElement' && element.kind === 'component' && name.startsWith('--')
+		);
+	}
+	// `bind:group` and `bind:value` of `<select>` give `value` to another variable.
+	return (
+		name !== 'value' ||
+		(element.name.name !== 'option' && !findBindDirective(element.startTag, 'group'))
 	);
 }
 
@@ -182,18 +205,31 @@ function isEventHandler(fn: AnyNode): boolean {
 	);
 }
 
+/** Removes type wrappers, e.g. `a as T`. */
+function unwrapTS(node: TSESTree.Node): TSESTree.Node {
+	return node.type.startsWith('TS') && 'expression' in node
+		? unwrapTS(node.expression as TSESTree.Node)
+		: node;
+}
+
 /**
  * Checks whether the object literal is data, e.g. `{ ...v, a }`. It must not have getters or own methods
  * that look like built-in ones, e.g. `{ ...helper, v }` or `{ map: helper, v }`.
  */
 function isPlainObject(object: TSESTree.ObjectExpression, member?: TSESTree.Node): boolean {
-	return object.properties.every((property) =>
-		property.type === 'SpreadElement'
-			? !member || property === member
-			: property.kind === 'init' &&
-				!/^(?:__proto__|toJSON|toString|valueOf)$/u.test(getPropertyName(property) ?? '') &&
-				!isMethod(getPropertyName(property))
-	);
+	return object.properties.every((property) => {
+		if (property.type === 'SpreadElement') return !member || property === member;
+		const name = getPropertyName(property) ?? '';
+		const { type } = unwrapTS(property.value);
+		return (
+			property.kind === 'init' &&
+			name !== '__proto__' &&
+			// Data can't be called, e.g. `{ filter: 'all' }`.
+			(PRIMITIVES.has(type) ||
+				/^(?:Array|Object)Expression$/u.test(type) ||
+				!(isMethod(name) || name === 'toJSON' || name === 'valueOf'))
+		);
+	});
 }
 
 function isMethod(name: string | null): boolean {
@@ -224,7 +260,12 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				if (reference.init) return true;
 				// e.g. `$a`, which calls the methods of the store `a`
 				if (reference.identifier.name !== variable.name) return false;
-				return !reference.isRead() || isOnlyRead(reference.identifier as TSESTree.Identifier);
+				const identifier = reference.identifier as TSESTree.Identifier;
+				// A pattern and a loop only write. Others also have a value, e.g. `a = v = {}`.
+				return (
+					(!reference.isRead() && /Pattern|Property|^For|^Rest/u.test(identifier.parent.type)) ||
+					isOnlyRead(identifier)
+				);
 			})
 		);
 	}
@@ -294,7 +335,12 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			(name !== '$inspect' || call.parent.type !== 'MemberExpression') &&
 			// The replacer of `JSON.stringify()` gets parts of the object.
 			(name !== 'JSON.stringify' ||
-				call.arguments.every((argument) => argument === node || argument.type === 'Literal'))
+				call.arguments.every(
+					(argument) =>
+						argument === node ||
+						argument.type === 'Literal' ||
+						getGlobalName(context, argument) === 'undefined'
+				))
 		);
 	}
 
@@ -329,7 +375,7 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			case 'UnaryExpression':
 				return parent.operator !== 'delete';
 			case 'UpdateExpression':
-				return node.type === 'Identifier';
+				return unwrapTS(node).type === 'Identifier';
 			case 'TemplateLiteral':
 				return parent.parent.type !== 'TaggedTemplateExpression';
 
@@ -366,7 +412,12 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			// Variables get the value.
 			case 'AssignmentExpression':
 				// e.g. `v ??= x`. The result may be the old value.
-				if (parent.left === node) return node.type === 'Identifier' && isOnlyRead(parent);
+				if (parent.left === node) {
+					return (
+						unwrapTS(node).type === 'Identifier' &&
+						((parent.operator === '=' && PRIMITIVES.has(parent.right.type)) || isOnlyRead(parent))
+					);
+				}
 				if (!/^(?:\|\||&&|\?\?)?=$/u.test(parent.operator)) return true;
 				return isTargetOnlyRead(parent.left) && isOnlyRead(parent);
 			case 'VariableDeclarator':
@@ -385,19 +436,26 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			// The template
 			case 'SvelteMustacheTag': {
 				const owner = parent.parent;
-				if (owner.type === 'SvelteAttribute') return isPlainElement(owner.parent.parent);
+				if (owner.type === 'SvelteAttribute') return isAttributeOnlyRead(owner);
+				// The text of `<option>` is its value when it has no `value`.
 				return (
-					owner.type !== 'SvelteElement' || owner.kind !== 'html' || owner.name.name !== 'option'
+					owner.type !== 'SvelteElement' ||
+					owner.kind !== 'html' ||
+					owner.name.name !== 'option' ||
+					(findAttribute(owner, 'value') ?? findShorthandAttribute(owner, 'value')) != null
 				);
 			}
 			case 'SvelteShorthandAttribute':
 			case 'SvelteSpreadAttribute':
-				return isPlainElement(parent.parent.parent);
+				return isAttributeOnlyRead(parent);
+			case 'SvelteDirectiveKey':
+				// e.g. `<div style:color>`
+				return parent.parent.type === 'SvelteStyleDirective';
 			case 'SvelteDirective':
 				return (
 					parent.kind === 'Class' ||
 					(parent.kind === 'Binding' &&
-						node.type === 'Identifier' &&
+						unwrapTS(node).type === 'Identifier' &&
 						isPlainElement(parent.parent.parent))
 				);
 			default:
@@ -411,11 +469,20 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 		// The values after the declaration. An update such as `v++` is a value, too.
 		const values = variable.references
 			.filter((reference) => !reference.init && reference.isWrite())
-			.map(({ identifier: { parent } }) =>
-				parent.type === 'AssignmentExpression' ? parent.right : parent
+			.map(
+				({ identifier: { parent } }) =>
+					(parent.type === 'AssignmentExpression' ? parent.right : parent) as AnyNode
 			);
 		return (
-			values.every((value) => PRIMITIVES.has(value.type)) ||
+			values.every(
+				(value) =>
+					PRIMITIVES.has(value.type) ||
+					// e.g. `bind:checked={v}`, which sets a boolean
+					(value.type === 'SvelteDirective' &&
+						value.kind === 'Binding' &&
+						/^(?:checked|indeterminate|open)$/u.test(value.key.name.name) &&
+						isPlainElement(value.parent.parent))
+			) ||
 			// e.g. `v = { get a() { ... } }`
 			(values.every((value) => value.type !== 'ObjectExpression' || isPlainObject(value)) &&
 				isVariableOnlyRead(variable))

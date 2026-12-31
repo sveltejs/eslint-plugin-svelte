@@ -1,64 +1,22 @@
 <script>
 	const { data } = $props();
 
-	let a = $state(data.a);
+	let model = $state(data.model);
 	$effect(() => {
-		a = data.a;
+		model = data.model;
 	});
-
-	let b = $state(data.b);
-	$effect(() => {
-		b = data.b;
+	const { user, rows } = $derived(model);
+	const done = $derived(rows.filter((row) => row.done).map((row) => ({ label: row.name })));
+	const sorted = $derived([...rows].sort((x, y) => x.count - y.count));
+	const total = $derived(rows.reduce((sum, row) => sum + row.count, 0));
+	const found = $derived.by(() => {
+		const { id } = user;
+		return rows.find((row) => row.id === id);
 	});
-
-	let c = $state(data.c);
-	$effect(() => {
-		c = data.c;
-	});
-
-	let d = $state(data.d);
-	$effect(() => {
-		d = data.d;
-	});
-
-	let e = $state(data.e);
-	$effect(() => {
-		e = data.e;
-	});
-
-	let f = $state(data.f);
-	$effect(() => {
-		f = data.f;
-	});
-
-	let g = $state(data.g);
-	$effect(() => {
-		g = data.g;
-	});
-
-	let h = $state(data.h);
-	$effect(() => {
-		h = data.h;
-	});
-
-	let i = $state(data.i);
-	$effect(() => {
-		i = data.i;
-	});
-
-	const done = $derived(a.filter((row) => row.done).map((row) => row.name));
-	const sorted = $derived([...b].sort((x, y) => x.count - y.count));
-	const total = $derived(c.reduce((sum, row) => sum + row.count, 0));
-	const found = $derived(d.find((row) => row.id === data.id));
-	const { owner } = e;
-	const year = $derived(new Date(f.date).getTime());
-	console.log(JSON.stringify(g, null, 2), owner.name);
-	for (const row of h) console.log(row.name.trim());
-	const labels = $derived.by(() => {
-		const active = i.filter(Boolean);
-		return active.map((row) => ({ label: row.name }));
-	});
+	let last;
+	last = model = data.next;
+	console.log(JSON.stringify(last, undefined, 2), new Date(user.date).getTime());
+	for (const row of rows) console.log(row.name.trim());
 </script>
 
-{done.join(', ')}{sorted[0].name}{total}{found?.name}{year}
-{#each labels as { label }}{label}{/each}
+{#each done as { label }}{label}{/each}{sorted[0].name}{total}{found?.name}
