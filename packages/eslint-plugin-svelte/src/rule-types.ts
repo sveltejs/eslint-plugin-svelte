@@ -223,6 +223,11 @@ export interface RuleOptions {
    */
   'svelte/no-legacy-component-creation'?: Linter.RuleEntry<[]>
   /**
+   * disallow slots in favor of snippets
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-slots/
+   */
+  'svelte/no-legacy-slots'?: Linter.RuleEntry<[]>
+  /**
    * disallow using navigation (links, goto, pushState, replaceState) without the base path
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-navigation-without-base/
    * @deprecated

@@ -1,0 +1,15 @@
+- message: "`$$slots` is deprecated. Check whether the corresponding snippet prop
+    was passed instead."
+  line: 2
+  column: 29
+  suggestions: null
+- message: "`$$slots` is deprecated. Check whether the corresponding snippet prop
+    was passed instead."
+  line: 3
+  column: 17
+  suggestions: null
+- message: "`$$slots` is deprecated. Check whether the corresponding snippet prop
+    was passed instead."
+  line: 6
+  column: 6
+  suggestions: null
