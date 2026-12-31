@@ -97,6 +97,7 @@ npm install --save-dev typescript-eslint
 ```js
 // eslint.config.js
 import { defineConfig } from 'eslint/config';
+import globals from 'globals';
 import js from '@eslint/js';
 import ts from 'typescript-eslint';
 import svelte from 'eslint-plugin-svelte';
@@ -105,7 +106,16 @@ export default defineConfig(
   js.configs.recommended,
   ts.configs.recommended,
   svelte.configs.recommended,
-  svelte.configs.typescript
+  svelte.configs.typescript,
+  {
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        // for Sveltekit in non-SPA mode
+        ...globals.node
+      }
+    }
+  }
 );
 ```
 
