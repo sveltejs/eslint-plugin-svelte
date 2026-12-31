@@ -41,7 +41,7 @@ export default createRule('prefer-style-directive', {
 		// The fix changes the text of the attribute, and Svelte before 5.34.6 removes the CSS rule if there is
 		// no `style` attribute.
 		const hasStyleSelector = /\[\s*(?:[\w*]*\|)?style\s*[$*=\]^|~]/iu.test(
-			sourceCode.text.split('<style').slice(1).join()
+			(sourceCode.text.match(/<style\b.*?<\/style/gisu) ?? []).join()
 		);
 
 		/**
@@ -66,9 +66,9 @@ export default createRule('prefer-style-directive', {
 			const declarations = text.trim().replace(/;$/u, '').split(';');
 			const directives = new Map<string, string>();
 			for (const declaration of declarations) {
-				const colon = declaration.indexOf(':');
-				const name = declaration.slice(0, colon).trim();
-				const value = declaration.slice(colon + 1).trim();
+				const parts = declaration.split(':');
+				if (parts.length !== 2) return null;
+				const [name, value] = parts.map((part) => part.trim());
 				if (
 					!/^-{0,2}[a-z][\w-]*$/iu.test(name) ||
 					!SIMPLE_VALUE.test(value) ||

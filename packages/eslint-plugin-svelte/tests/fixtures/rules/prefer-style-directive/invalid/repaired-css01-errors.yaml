@@ -58,3 +58,11 @@
   line: 12
   column: 13
   suggestions: null
+- message: Can use style directives instead.
+  line: 13
+  column: 22
+  suggestions: null
+- message: Can use style directives instead.
+  line: 14
+  column: 22
+  suggestions: null

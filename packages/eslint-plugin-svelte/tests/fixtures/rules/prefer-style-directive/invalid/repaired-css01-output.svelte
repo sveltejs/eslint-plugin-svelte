@@ -10,3 +10,5 @@
 <div style="padding: 4px 8px">7</div>
 <div style="background: url('Blue  Sky.png')">8</div>
 <div style="color: red">9</div>
+<div style="--gap 0; padding: var(--gap, 8px)">10</div>
+<div style="padding; color: red">11</div>
