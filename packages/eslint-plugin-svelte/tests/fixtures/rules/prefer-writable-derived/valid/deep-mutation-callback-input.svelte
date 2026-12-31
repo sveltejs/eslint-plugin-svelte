@@ -36,6 +36,16 @@
 		g = data.g;
 	});
 
+	let h = $state(data.h);
+	$effect(() => {
+		h = data.h;
+	});
+
+	let i = $state(data.i);
+	$effect(() => {
+		i = data.i;
+	});
+
 	a.forEach((row) => {
 		row.name = 'foo';
 	});
@@ -48,4 +58,10 @@
 	e.reduce((all, row) => [...all, row], [])[0].name = 'foo';
 	f.forEach(data.callback);
 	data.cache.map(() => g);
+	const weights = $derived(new Map(h.map((row) => [row, row.weight])));
+	new Set(i).forEach((value, key) => {
+		key.name = 'foo';
+	});
 </script>
+
+{#each weights.keys() as row}<input bind:value={row.name} />{/each}

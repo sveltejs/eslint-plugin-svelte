@@ -41,6 +41,16 @@
 		h = data.h;
 	});
 
+	let i = $state(data.i);
+	$effect(() => {
+		i = data.i;
+	});
+
+	let j = $state(data.j);
+	$effect(() => {
+		j = data.j;
+	});
+
 	const item = a.items[0];
 	item.name = 'foo';
 	const {
@@ -60,4 +70,9 @@
 	(g ?? {}).name = 'foo';
 	const box = { h };
 	box.h.name = 'foo';
+	const { owner = i } = data;
+	owner.name = 'foo';
+	const copy = [...j];
+	copy.sort();
+	copy[0].name = 'foo';
 </script>

@@ -4,14 +4,14 @@
   suggestions:
     - desc: Rewrite $state and $effect to $derived
       messageId: suggestRewrite
-      output: >
+      output: |
         <script>
         	const { data } = $props();
 
         	let model = $derived(data.model);
         	;
         	const { user, rows } = $derived(model);
-        	const done = $derived(rows.filter((row) => row.done).map((row) => ({ label: row.name })));
+        	const done = $derived(rows.filter((row) => row.done).map((row) => ({ ...row, label: row.name })));
         	const sorted = $derived([...rows].sort((x, y) => x.count - y.count));
         	const names = $derived(
         		Object.values(rows)
@@ -20,6 +20,12 @@
         	);
         	const ids = $derived(new Set(rows.map((row) => row.id)));
         	const max = $derived(Math.max(...rows.map((row) => row.count)));
+        	const reversed = $derived.by(() => {
+        		const copy = [...rows];
+        		copy.reverse();
+        		return copy;
+        	});
+        	const { title = user.name, [user.id]: role } = $derived(data.overrides);
         	const total = $derived(rows.reduce((sum, row) => sum + row.count, 0));
         	const found = $derived.by(() => {
         		const { id } = user;
@@ -31,8 +37,5 @@
         	for (const row of rows) console.log(row.name.trim());
         </script>
 
-
-        {#each done as { label
-        }}{label}{/each}{sorted[0].name}{names[0].name}{ids.has(
-        	1
-        )}{max}{total}{found?.name}
+        {#each done as { label }}{label}{/each}{sorted[0].name}{names[0].name}{ids.has(1)}{max}{reversed[0]
+        	.name}{title}{role}{total}{found?.name}

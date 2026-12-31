@@ -16,8 +16,20 @@
 		c = data.c;
 	});
 
+	let d = $state(data.d);
+	$effect(() => {
+		d = data.d;
+	});
+
 	(a as { name: string }).name = 'foo';
 	b!.items!.push(1);
 	const row = c satisfies unknown;
 	row.name = 'foo';
+	class Box {
+		constructor(private value: any = d) {}
+		rename() {
+			this.value.name = 'foo';
+		}
+	}
+	new Box().rename();
 </script>

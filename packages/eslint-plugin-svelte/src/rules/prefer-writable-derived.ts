@@ -107,7 +107,7 @@ const SHARE_PARENTS = new Set(
 /** Methods whose result shares nothing with the object. */
 const READ_METHODS = new Set(
 	(
-		'every findIndex findLastIndex forEach has includes indexOf join keys lastIndexOf some ' +
+		'every findIndex findLastIndex forEach has includes indexOf join lastIndexOf some ' +
 		'charAt endsWith localeCompare match padEnd padStart repeat replace replaceAll split startsWith ' +
 		'substring toFixed toLocaleLowerCase toLocaleUpperCase toLowerCase toUpperCase trim trimEnd trimStart ' +
 		'getTime toISOString toLocaleDateString toLocaleString toLocaleTimeString toString'
@@ -119,9 +119,9 @@ const COPY_METHODS = new Set(
 	'concat filter flat flatMap map slice toReversed toSorted toSpliced with'.split(' ')
 );
 
-/** Methods that return an element or a result of the callback. */
+/** Methods that return an element, an iterator of elements or a result of the callback. */
 const ELEMENT_METHODS = new Set(
-	'at entries find findLast get reduce reduceRight values'.split(' ')
+	'at entries find findLast get keys reduce reduceRight values'.split(' ')
 );
 
 /** Methods that call the first argument with parts of the object. */
@@ -137,9 +137,14 @@ const PRIMITIVES = new Set(
 	'BinaryExpression Literal TemplateLiteral UnaryExpression UpdateExpression'.split(' ')
 );
 
-/** Bindings of HTML elements that set a primitive. `value` is one only for some elements. */
+/** Bindings of the DOM that set a primitive. `value` is one only for some elements. */
 const PRIMITIVE_BINDINGS = new Set(
-	'checked indeterminate innerHTML open textContent volume'.split(' ')
+	(
+		'checked clientHeight clientWidth currentTime devicePixelRatio duration ended focused indeterminate ' +
+		'innerHTML innerHeight innerText innerWidth muted naturalHeight naturalWidth offsetHeight offsetWidth ' +
+		'online open outerHeight outerWidth paused playbackRate readyState scrollX scrollY seeking textContent ' +
+		'videoHeight videoWidth visibilityState volume'
+	).split(' ')
 );
 
 /** Global functions that return a primitive and only read their arguments. */
@@ -256,12 +261,29 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			case 'ConditionalExpression':
 				return isPrimitive(node.consequent) && isPrimitive(node.alternate);
 			case 'LogicalExpression':
-				return isPrimitive(node.left) && isPrimitive(node.right);
+				// `a && b` is `a` only when `a` is falsy.
+				return (node.operator === '&&' || isPrimitive(node.left)) && isPrimitive(node.right);
+			case 'AssignmentExpression':
+				// e.g. `a += b`. But the result of `a ||= b` may be the old value.
+				return node.operator === '='
+					? isPrimitive(node.right)
+					: !/^(?:\|\||&&|\?\?)=$/u.test(node.operator);
 			case 'CallExpression':
 				return PRIMITIVE_FUNCTIONS.includes(getGlobalName(context, node.callee));
 			default:
 				return PRIMITIVES.has(node.type);
 		}
+	}
+
+	/** Checks whether the expression is a variable that only ever has the object or a part of it. */
+	function hasPart(node: TSESTree.Node): boolean {
+		const variable = node.type === 'Identifier' ? findVariable(context, node) : null;
+		const [root] = visited;
+		return (
+			variable != null &&
+			visited.has(variable) &&
+			(variable === root || variable.references.every((ref) => ref.init || !ref.isWrite()))
+		);
 	}
 
 	/**
@@ -270,7 +292,9 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 	 */
 	function isPlainObject(object: TSESTree.ObjectExpression, member?: TSESTree.Node): boolean {
 		return object.properties.every((property) => {
-			if (property.type === 'SpreadElement') return !member || property === member;
+			if (property.type === 'SpreadElement') {
+				return !member || property === member || hasPart(property.argument);
+			}
 			const name = getPropertyName(property) ?? '';
 			return (
 				property.kind === 'init' &&
@@ -333,18 +357,28 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 		}
 	}
 
+	/** Checks whether the expression is a new array, e.g. `[...v]` or `copy` for `const copy = [...v]`. */
+	function isCopy(node: TSESTree.Node): boolean {
+		const def = node.type === 'Identifier' ? findVariable(context, node)?.defs[0] : null;
+		const isConstant =
+			def?.type === 'Variable' && def.parent.kind === 'const' && def.node.id.type === 'Identifier';
+		const array = unwrapTS((isConstant && def.node.init) || node);
+		if (array.type !== 'CallExpression') return array.type === 'ArrayExpression';
+		const name = getMethodName(array.callee);
+		return (
+			COPY_METHODS.has(name) ||
+			// They return the same array, which is a copy when we get here.
+			/^(?:reverse|sort)$/u.test(name) ||
+			/^(?:Array|Object)\./u.test(getGlobalName(context, array.callee))
+		);
+	}
+
 	/** Checks `v.method(...)`. */
 	function isMethodCallOnlyRead(call: TSESTree.CallExpression, member: TSESTree.MemberExpression) {
 		const name = getMethodName(member);
-		const object = unwrapTS(member.object);
-		// `sort()` and `reverse()` may change a copy, e.g. `[...v].sort()`. They return the same copy.
-		const isCopy =
-			object.type === 'ArrayExpression' ||
-			(object.type === 'CallExpression' &&
-				(/^(?:reverse|sort)$/u.test(getMethodName(object.callee)) ||
-					COPY_METHODS.has(getMethodName(object.callee)) ||
-					/^(?:Array|Object)\./u.test(getGlobalName(context, object.callee))));
-		if (!isMethod(name) && !(isCopy && /^(?:reverse|sort)$/u.test(name))) return false;
+		// e.g. `[...v].sort()`, which only changes the copy
+		if (!isMethod(name) && !(/^(?:reverse|sort)$/u.test(name) && isCopy(member.object)))
+			return false;
 		const [callback] = call.arguments;
 		if (CALLBACK_METHODS.has(name) && callback) {
 			if (callback.type !== 'ArrowFunctionExpression') {
@@ -427,9 +461,11 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				);
 			case 'Property':
 				return (
-					parent.parent.type === 'ObjectExpression' &&
-					(parent.value !== node ||
-						(isPlainObject(parent.parent, parent) && isOnlyRead(parent.parent)))
+					// e.g. `{ [v]: a }`
+					parent.value !== node ||
+					(parent.parent.type === 'ObjectExpression' &&
+						isPlainObject(parent.parent, parent) &&
+						isOnlyRead(parent.parent))
 				);
 			case 'MemberExpression':
 				// e.g. `a[v]`
@@ -449,12 +485,17 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				// e.g. `v ??= x`. The result may be the old value.
 				if (parent.left === node) {
 					return (
-						unwrapTS(node).type === 'Identifier' &&
-						((parent.operator === '=' && isPrimitive(parent.right)) || isOnlyRead(parent))
+						unwrapTS(node).type === 'Identifier' && (isPrimitive(parent) || isOnlyRead(parent))
 					);
 				}
-				if (!/^(?:\|\||&&|\?\?)?=$/u.test(parent.operator)) return true;
-				return isTargetOnlyRead(parent.left) && isOnlyRead(parent);
+				return isPrimitive(parent) || (isTargetOnlyRead(parent.left) && isOnlyRead(parent));
+			case 'AssignmentPattern':
+				// e.g. `{ a = v }`. The target also becomes a property in `constructor(private a = v)`.
+				return (
+					parent.right === node &&
+					parent.parent.type !== 'TSParameterProperty' &&
+					isTargetOnlyRead(parent.left)
+				);
 			case 'VariableDeclarator':
 				return isTargetOnlyRead(parent.id);
 			case 'ForOfStatement':
@@ -507,7 +548,9 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			.filter((reference) => !reference.init && reference.isWrite())
 			.map(
 				({ identifier: { parent } }) =>
-					(parent.type === 'AssignmentExpression' ? parent.right : parent) as AnyNode
+					(parent.type === 'AssignmentExpression' && !isPrimitive(parent)
+						? parent.right
+						: parent) as AnyNode
 			);
 		return (
 			values.every(

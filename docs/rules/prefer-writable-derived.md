@@ -46,7 +46,7 @@ When this pattern is detected, the rule suggests refactoring to use `$derived()`
 `$state` makes arrays and plain objects [deeply reactive](https://svelte.dev/docs/svelte/$state#Deep-state), but [`$derived` does not](https://svelte.dev/docs/svelte/$derived#Deriveds-and-reactivity). So the rule reports a variable only when every use of its object is known to only read it:
 
 - Reads are, for example, `{value.name}`, `{#if value}`, `value.length > 0`, `value.includes(x)`, `<p title={value.name}>` and `JSON.stringify(value)`.
-- Values that share the object are followed until they are read, for example `const { items } = value`, `{#each value as item}`, `value.filter((item) => item.done)` and `[...value]`. Assigning a new value, such as `value = value.filter(fn)`, is fine.
+- Values that share the object are followed until they are read, for example `const { items } = value`, `{#each value as item}`, `value.filter((item) => item.done)` and `[...value]`. Assigning a new value, such as `value = value.filter((item) => item.done)`, is fine.
 - Any other use counts as a change, for example `value.name = 'foo'`, `value.push(x)`, `bind:value={value.name}`, `<Child {value} />` and `save(value)`.
 
 A variable that only gets primitives, such as `count * 2`, is always reported.
