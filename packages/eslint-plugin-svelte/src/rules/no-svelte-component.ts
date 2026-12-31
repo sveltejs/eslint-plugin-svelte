@@ -50,7 +50,12 @@ export default createRule('no-svelte-component', {
 						const thisDirective = attributes.find(
 							(attr): attr is AST.SvelteSpecialDirective => attr.type === 'SvelteSpecialDirective'
 						);
-						if (isIgnored || !thisDirective || hasSnippetWithAttributeName(node)) {
+						if (
+							!supportsNullishComponent ||
+							isIgnored ||
+							!thisDirective ||
+							hasSnippetWithAttributeName(node)
+						) {
 							return;
 						}
 						const name = getDynamicTagName(context, thisDirective.expression);
@@ -125,12 +130,6 @@ function hasSnippetWithAttributeName(node: AST.SvelteElement): boolean {
 
 /** Get the tag name that Svelte renders dynamically for the given expression. */
 function getDynamicTagName(context: RuleContext, node: TSESTree.Expression): string | null {
-	if (node.type === 'Identifier' && isImportedComponent(context, node)) {
-		return /^[A-Z]/u.test(node.name) ? node.name : null;
-	}
-	if (!supportsNullishComponent) {
-		return null;
-	}
 	if (node.type === 'Identifier') {
 		return /^[A-Z]/u.test(node.name) && isDynamic(context, node) ? node.name : null;
 	}
@@ -166,33 +165,17 @@ function isDeclared(context: RuleContext, node: TSESTree.Identifier): boolean {
 /** Gets the variable that both the expression and the tag name refer to. */
 function getVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
 	const variable = findVariable(context, node);
+	if (
+		!variable ||
+		// `let:X` and `{@const X}` of a component do not exist in its named slots, but the parser finds them.
+		(variable.scope.block as TSESTree.Node | AST.SvelteElement).type === 'SvelteElement'
+	) {
+		return null;
+	}
 	// `let:X` or `{@const X}` inside the component may shadow the variable.
-	return variable?.references.some(
-		(reference) => (reference.identifier as TSESTree.Node) === node
-	) && !isOutsideDefaultSlot(node, variable)
+	return variable.references.some((reference) => (reference.identifier as TSESTree.Node) === node)
 		? variable
 		: null;
-}
-
-/**
- * Checks for `<Parent let:X><svelte:component slot="name" this={X} /></Parent>`. In Svelte, `let:X`
- * and `{@const X}` of the default slot do not exist in named slots, but the parser finds them.
- */
-function isOutsideDefaultSlot(node: TSESTree.Identifier, variable: Variable): boolean {
-	const parent = variable.scope.block as TSESTree.Node | AST.SvelteElement;
-	if (parent.type !== 'SvelteElement') {
-		return false;
-	}
-	let child = node as AST.SvelteNode | TSESTree.Node;
-	while (child.parent && child.parent !== parent) {
-		child = child.parent as AST.SvelteNode | TSESTree.Node;
-	}
-	return (
-		child.type === 'SvelteElement' &&
-		child.startTag.attributes.some(
-			(attr) => attr.type === 'SvelteAttribute' && attr.key.name === 'slot'
-		)
-	);
 }
 
 /** Svelte removes types and ambient declarations, so they do not declare a variable for it. */
@@ -216,25 +199,22 @@ function isRuntimeDefinition(definition: Definition): boolean {
 	}
 }
 
-/** Checks for the default import of a `.svelte` file, which is always a component. */
-function isImportedComponent(context: RuleContext, node: TSESTree.Identifier): boolean {
-	const definition = getVariable(context, node)?.defs.find(isRuntimeDefinition);
-	return (
-		definition?.type === 'ImportBinding' &&
-		definition.node.type === 'ImportDefaultSpecifier' &&
-		definition.parent.type === 'ImportDeclaration' &&
-		definition.parent.source.value.endsWith('.svelte')
-	);
-}
-
 /**
  * Checks whether Svelte treats `<X>` as dynamic, like `<svelte:component this={X}>`.
- * It does not do so for plain variables and imports, so `<X>` throws if they are nullish.
+ * It does not do so for plain variables and imports, so `<X>` throws if they are nullish. The default
+ * import of a `.svelte` file is allowed, because it is always a component.
  */
 function isDynamic(context: RuleContext, node: TSESTree.Identifier): boolean {
 	const definition = getVariable(context, node)?.defs.find(isRuntimeDefinition);
 	if (!definition) {
 		return false;
+	}
+	if (definition.type === 'ImportBinding') {
+		return (
+			definition.node.type === 'ImportDefaultSpecifier' &&
+			definition.parent.type === 'ImportDeclaration' &&
+			definition.parent.source.value.endsWith('.svelte')
+		);
 	}
 	if (definition.type !== 'Variable') {
 		return definition.type === 'Parameter';
@@ -251,7 +231,9 @@ function isDynamic(context: RuleContext, node: TSESTree.Identifier): boolean {
 /** Checks for the runes that declare a reactive variable. Others, such as `$state.snapshot`, do not. */
 function isReactiveRune(context: RuleContext, callee: TSESTree.Expression): boolean {
 	if (callee.type === 'Identifier') {
-		return ['$state', '$derived', '$props'].includes(callee.name) && !isStore(context, callee.name);
+		return (
+			['$state', '$derived', '$props'].includes(callee.name) && !mayBeStore(context, callee.name)
+		);
 	}
 	return (
 		callee.type === 'MemberExpression' &&
@@ -260,40 +242,14 @@ function isReactiveRune(context: RuleContext, callee: TSESTree.Expression): bool
 		callee.object.type === 'Identifier' &&
 		callee.property.type === 'Identifier' &&
 		['$state.raw', '$derived.by'].includes(`${callee.object.name}.${callee.property.name}`) &&
-		!isStore(context, callee.object.name)
+		!mayBeStore(context, callee.object.name)
 	);
 }
 
-/**
- * Checks whether the name of a rune reads a store instead, such as `$state` for `const state = writable()`.
- * This follows how Svelte resolves these names.
- */
-function isStore(context: RuleContext, runeName: string): boolean {
-	const definition = context.sourceCode.scopeManager.scopes
-		.filter((scope) => scope.type === 'module' || scope.type === 'global')
-		.flatMap((scope) => scope.set.get(runeName.slice(1))?.defs ?? [])
-		.find(isRuntimeDefinition);
-	if (!definition) {
-		return false;
-	}
-	if (definition.type === 'ImportBinding') {
-		// `import { derived } from 'svelte/store'` does not conflict with `$derived()`.
-		return !(
-			runeName === '$derived' &&
-			definition.parent.type === 'ImportDeclaration' &&
-			definition.parent.source.value === 'svelte/store'
-		);
-	}
-	const init = definition.type === 'Variable' ? definition.node.init : null;
-	if (init?.type !== 'CallExpression') {
-		return true;
-	}
-	const callee = init.callee.type === 'MemberExpression' ? init.callee.object : init.callee;
-	// `const state = $state()` is valid, but `let { state } = $props()` may be a store.
-	return !(
-		callee.type === 'Identifier' &&
-		(callee.name === '$state' ||
-			callee.name === '$derived' ||
-			(callee.name === '$props' && runeName === '$props'))
+/** `$state` reads a store if there is a store named `state`. Any variable with that name counts. */
+function mayBeStore(context: RuleContext, runeName: string): boolean {
+	return context.sourceCode.scopeManager.scopes.some(
+		(scope) =>
+			(scope.type === 'module' || scope.type === 'global') && scope.set.has(runeName.slice(1))
 	);
 }

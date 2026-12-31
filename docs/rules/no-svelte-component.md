@@ -37,7 +37,9 @@ The auto-fix only runs in runes mode, because `<X>` is not dynamic in legacy mod
 
 Svelte does not treat plain variables, named imports and imports from JavaScript modules as dynamic. `<X>` throws an error if such a value is `null` or `undefined`, but `<svelte:component this={X}>` renders nothing. So these are reported but not fixed. The default import of a `.svelte` file is fixed, because it is always a component.
 
-Before Svelte 5.48.3, only these default imports are fixed, because `<X>` throws an error on the server if `X` is `null` or `undefined`.
+Before Svelte 5.48.3, nothing is fixed, because `<X>` throws an error on the server if `X` is `null` or `undefined`.
+
+Variables from `let:X`, or from `{@const X}` directly inside a component, are not fixed. Variables declared with a rune are not fixed if the file also has a variable with the name of the rune, such as `state` for `$state`.
 
 The auto-fix does nothing if the file has a `svelte-ignore svelte_component_deprecated` comment. Remove the comment first.
 

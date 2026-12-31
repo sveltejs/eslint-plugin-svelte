@@ -3,6 +3,6 @@
 	let { X, item } = $props();
 </script>
 
-<A />
+<svelte:component this={A} />
 <svelte:component this={X} />
 <svelte:component this={item.View} />

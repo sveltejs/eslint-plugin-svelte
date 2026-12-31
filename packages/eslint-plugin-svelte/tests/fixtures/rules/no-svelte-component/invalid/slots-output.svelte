@@ -6,16 +6,16 @@
 </script>
 
 <Parent let:Panel>
-	<Panel />
+	<svelte:component this={Panel} />
 	<Widget slot="header" />
 	<Child>
-		<Panel slot="header" />
+		<svelte:component this={Panel} slot="header" />
 	</Child>
 </Parent>
 
 <Parent>
 	<svelte:fragment slot="header" let:Panel>
-		<Panel />
+		<svelte:component this={Panel} />
 	</svelte:fragment>
 </Parent>
 

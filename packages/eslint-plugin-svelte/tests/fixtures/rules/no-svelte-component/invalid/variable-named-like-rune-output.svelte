@@ -6,6 +6,6 @@
 	const Derived = $derived(props.X);
 </script>
 
-<View />
-<Derived />
+<svelte:component this={View} />
+<svelte:component this={Derived} />
 <props.X />
