@@ -1,0 +1,31 @@
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 2
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 3
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 4
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 5
+  column: 2
+  suggestions:
+    - desc: Move the literal out of the reactive statement into an assignment
+      messageId: fixReactiveLiteral
+      output: |
+        <script>
+        	$: [_, _, status = 'idle'] = [];
+        	$: ({ a, b: [a] = [] } = {});
+        	$: [c, ...c] = [];
+        	let { d, e: { f } = {} } = {}
+        </script>
+
+        {status}{a}{c}{d}{f}

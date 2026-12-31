@@ -1,23 +1,6 @@
 import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
-import type { RuleContext } from '../types.js';
-import { findVariable, iterateIdentifiers } from '../utils/ast-utils.js';
-
-/**
- * Checks whether a name on the left side is already declared (e.g. by `let`, `import` or `function`).
- * Names that only come from `$: name = ...` have a `ComputedVariable` def.
- */
-function hasDeclaredName(context: RuleContext, node: TSESTree.AssignmentExpression): boolean {
-	for (const id of iterateIdentifiers(node.left as TSESTree.DestructuringPattern)) {
-		const variable = findVariable(context, id);
-		// A type can have the same name as a variable.
-		if (variable?.isValueVariable === false) continue;
-		if (variable?.defs.some((def) => (def.type as string) !== 'ComputedVariable')) {
-			return true;
-		}
-	}
-	return false;
-}
+import { findVariable } from '../utils/ast-utils.js';
 
 export default createRule('no-reactive-literals', {
 	meta: {
@@ -44,6 +27,63 @@ export default createRule('no-reactive-literals', {
 		]
 	},
 	create(context) {
+		/**
+		 * Checks whether the given node can be the target of a new `let` declaration.
+		 * `names` collects the names in the pattern, because a declaration can only have each name once.
+		 */
+		function isDeclarablePattern(
+			node: TSESTree.Node | null,
+			names: Set<string> = new Set()
+		): boolean {
+			if (!node) {
+				// A hole in an array pattern, e.g. `[, a]`
+				return true;
+			}
+			switch (node.type) {
+				case 'Identifier':
+					if (
+						// Svelte reserves the `$` prefix, e.g. for `$store`.
+						node.name.startsWith('$') ||
+						names.has(node.name) ||
+						// e.g. `$: (a) = 0`
+						context.sourceCode.getTokenAfter(node)?.value === ')' ||
+						isDeclared(node)
+					) {
+						return false;
+					}
+					names.add(node.name);
+					return true;
+				case 'ArrayPattern':
+					return node.elements.every((element) => isDeclarablePattern(element, names));
+				case 'ObjectPattern':
+					return node.properties.every((property) =>
+						property.type === 'RestElement'
+							? isDeclarablePattern(property.argument, names)
+							: isDeclarablePattern(property.value, names)
+					);
+				case 'RestElement':
+					return isDeclarablePattern(node.argument, names);
+				case 'AssignmentPattern':
+					return isDeclarablePattern(node.left, names);
+				default:
+					return false;
+			}
+		}
+
+		/**
+		 * Checks whether the name is already declared (e.g. by `let`, `import` or `function`).
+		 * Names that only come from `$: name = ...` have a `ComputedVariable` def.
+		 */
+		function isDeclared(node: TSESTree.Identifier): boolean {
+			const variable = findVariable(context, node);
+			return Boolean(
+				variable &&
+				// A type can have the same name as a variable.
+				variable.isValueVariable !== false &&
+				variable.defs.some((def) => (def.type as string) !== 'ComputedVariable')
+			);
+		}
+
 		return {
 			[`SvelteReactiveStatement > ExpressionStatement > AssignmentExpression:matches(${[
 				// $: foo = "foo";
@@ -65,33 +105,29 @@ export default createRule('no-reactive-literals', {
 
 				const source = context.sourceCode;
 
-				// `let` would declare the name a second time, so do not give a suggestion.
-				if (hasDeclaredName(context, node)) {
-					return context.report({
-						node: parent,
-						loc: parent.loc,
-						messageId: 'noReactiveLiterals'
-					});
-				}
+				// `let` can only be put before a plain `=` to new names or a destructuring of new names.
+				const canDeclare = node.operator === '=' && isDeclarablePattern(node.left);
 
 				return context.report({
 					node: parent,
 					loc: parent.loc,
 					messageId: 'noReactiveLiterals',
-					suggest: [
-						{
-							messageId: 'fixReactiveLiteral',
-							fix(fixer) {
-								return [
-									// Insert "let" + whatever was in there
-									fixer.insertTextBefore(parent, `let ${source.getText(node)}`),
+					suggest: !canDeclare
+						? []
+						: [
+								{
+									messageId: 'fixReactiveLiteral',
+									fix(fixer) {
+										return [
+											// Insert "let" + whatever was in there
+											fixer.insertTextBefore(parent, `let ${source.getText(node)}`),
 
-									// Remove the original reactive statement
-									fixer.remove(parent)
-								];
-							}
-						}
-					]
+											// Remove the original reactive statement
+											fixer.remove(parent)
+										];
+									}
+								}
+							]
 				});
 			}
 		};
