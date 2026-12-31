@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 
-	let { condition } = $props();
+	const condition = true;
 
 	goto(condition ? resolve('/foo') : '/bar');
 	goto(condition ? '/foo' : resolve('/bar'));

@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
 
-	let { condition } = $props();
+	const condition = true;
 
 	replaceState(condition ? resolve('/foo') : '/bar');
 	replaceState(condition ? '/foo' : resolve('/bar'));

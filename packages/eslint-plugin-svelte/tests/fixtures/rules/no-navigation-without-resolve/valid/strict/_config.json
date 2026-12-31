@@ -1,7 +1,1 @@
-{
-	"options": [
-		{
-			"strict": true
-		}
-	]
-}
+{ "options": [{ "strict": true }] }

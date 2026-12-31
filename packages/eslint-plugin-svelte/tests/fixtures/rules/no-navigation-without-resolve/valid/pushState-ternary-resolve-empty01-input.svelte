@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { pushState } from '$app/navigation';
 
-	let { condition } = $props();
+	const condition = true;
 
 	pushState(condition ? resolve('/foo') : '');
 	pushState(condition ? '' : resolve('/foo'));

@@ -1,8 +1,0 @@
-- message: "'/a' does not include the base path. Use `resolve()` from `$app/paths`."
-  line: 12
-  column: 7
-  suggestions: null
-- message: "'/a' does not include the base path. Use `resolve()` from `$app/paths`."
-  line: 13
-  column: 7
-  suggestions: null

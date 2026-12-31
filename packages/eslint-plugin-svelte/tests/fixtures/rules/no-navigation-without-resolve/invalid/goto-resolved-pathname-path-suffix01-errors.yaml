@@ -1,10 +1,10 @@
-- message: Do not add a path after `resolve()` ('resolve(…)/bar'). Pass the whole
-    path to `resolve()` instead.
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 12
   column: 7
   suggestions: null
-- message: Do not add a path after `resolve()` ('resolve(…)/bar'). Pass the whole
-    path to `resolve()` instead.
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 13
   column: 7
   suggestions: null

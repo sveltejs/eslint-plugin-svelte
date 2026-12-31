@@ -1,7 +1,7 @@
 <script>
 	import { resolve, asset } from '$app/paths';
 
-	let { condition } = $props();
+	const condition = true;
 	const url = condition ? resolve('/foo') : asset('/bar');
 	const assetUrl = asset('/bar');
 </script>

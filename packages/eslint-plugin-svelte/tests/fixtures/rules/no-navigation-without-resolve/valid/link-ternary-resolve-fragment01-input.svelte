@@ -1,7 +1,7 @@
 <script>
 	import { resolve } from '$app/paths';
 
-	let { condition } = $props();
+	const condition = true;
 	const url = condition ? resolve('/foo') : '#section';
 	const fragment = '#section';
 </script>

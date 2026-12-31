@@ -1,38 +1,12 @@
-- message: "'/foo' does not include the base path. Use `resolve()` from `$app/paths`."
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 6
   column: 7
-  suggestions:
-    - desc: Wrap the URL with `resolve()`.
-      messageId: suggestWrap
-      output: |
-        <script>
-        	import { goto } from '$app/navigation';
-        	import { resolve } from '$app/paths';
-
-        	const value = '/foo';
-
-        	goto(resolve('/foo'), { shallow: true });
-        	goto(value, { shallow: true });
-        	goto('/foo', { state: {}, shallow: true, replace: true });
-        </script>
-- message: "'/foo' does not include the base path. Use `resolve()` from `$app/paths`."
+  suggestions: null
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 7
   column: 7
   suggestions: null
-- message: "'/foo' does not include the base path. Use `resolve()` from `$app/paths`."
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 8
   column: 7
-  suggestions:
-    - desc: Wrap the URL with `resolve()`.
-      messageId: suggestWrap
-      output: |
-        <script>
-        	import { goto } from '$app/navigation';
-        	import { resolve } from '$app/paths';
-
-        	const value = '/foo';
-
-        	goto('/foo', { shallow: true });
-        	goto(value, { shallow: true });
-        	goto(resolve('/foo'), { state: {}, shallow: true, replace: true });
-        </script>
+  suggestions: null

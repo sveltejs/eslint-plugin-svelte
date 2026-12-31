@@ -1,7 +1,7 @@
 <script>
 	import { asset } from '$app/paths';
 
-	let { condition } = $props();
+	const condition = true;
 </script>
 
 <a href={condition ? asset('/foo') : '/bar'}>Click me!</a>

@@ -1,5 +1,0 @@
-- message: Do not add a path after `resolve()` ('resolve(…)NaN'). Pass the whole
-    path to `resolve()` instead.
-  line: 15
-  column: 4
-  suggestions: null

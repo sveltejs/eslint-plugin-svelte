@@ -1,5 +1,5 @@
 <script>
-	let { condition } = $props();
+	const condition = true;
 	const url = condition ? 'https://example.com' : '#section';
 	const absUrl = 'https://example.com';
 </script>

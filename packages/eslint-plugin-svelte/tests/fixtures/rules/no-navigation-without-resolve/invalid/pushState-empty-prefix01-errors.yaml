@@ -1,20 +1,16 @@
-- message: "'/some/path' does not include the base path. Use `resolve()` from
-    `$app/paths`."
+- message: Unexpected pushState() call without resolve() from '$app/paths'.
   line: 6
   column: 12
   suggestions: null
-- message: "'/some/path' does not include the base path. Use `resolve()` from
-    `$app/paths`."
+- message: Unexpected pushState() call without resolve() from '$app/paths'.
   line: 7
   column: 12
   suggestions: null
-- message: "'/some/path' does not include the base path. Use `resolve()` from
-    `$app/paths`."
+- message: Unexpected pushState() call without resolve() from '$app/paths'.
   line: 8
   column: 12
   suggestions: null
-- message: "'/some/path' does not include the base path. Use `resolve()` from
-    `$app/paths`."
+- message: Unexpected pushState() call without resolve() from '$app/paths'.
   line: 9
   column: 12
   suggestions: null

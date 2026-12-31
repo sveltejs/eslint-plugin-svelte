@@ -1,9 +1,0 @@
-- message: "'/login' does not include the base path. Use `resolve()` from `$app/paths`."
-  line: 10
-  column: 7
-  suggestions: null
-- message: Do not add a path after `resolve()` ('resolve(…)/suffix'). Pass the
-    whole path to `resolve()` instead.
-  line: 31
-  column: 7
-  suggestions: null
