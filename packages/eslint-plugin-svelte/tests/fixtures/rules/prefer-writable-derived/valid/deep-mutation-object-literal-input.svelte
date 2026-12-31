@@ -26,12 +26,19 @@
 		e = data.e;
 	});
 
+	let f = $state(data.f);
+	$effect(() => {
+		f = data.f;
+	});
+
 	const copy = { ...a };
 	copy.owner.name = 'foo';
 	const own = { map: data.map, b };
 	own.map(1);
 	const mixed = { ...data.helper, c };
 	mixed.map(1);
+	const { owner = data.helper, id } = f;
+	({ ...owner, id }).map(1);
 	let row = e[0];
 	row = data.helper;
 	({ ...row, name: e }).map(1);

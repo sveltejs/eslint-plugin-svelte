@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Child from './Child.svelte';
+
 	const { data }: { data: any } = $props();
 
 	let a = $state(data.a);
@@ -21,6 +23,21 @@
 		d = data.d;
 	});
 
+	let e = $state<any>(null);
+	$effect(() => {
+		e = data.e ? 'all' : null;
+	});
+
+	let f = $state<any>(null);
+	$effect(() => {
+		f = data.f ? 'all' : null;
+	});
+
+	let g = $state<any>(null);
+	$effect(() => {
+		g = data.g ? 'all' : null;
+	});
+
 	(a as { name: string }).name = 'foo';
 	b!.items!.push(1);
 	const row = c satisfies unknown;
@@ -32,4 +49,11 @@
 		}
 	}
 	new Box().rename();
+	(g satisfies unknown) = data.next;
 </script>
+
+<Child bind:value={e as { name: string }} />
+<Child bind:value={f!} />
+<input bind:value={e.name} />
+<input bind:value={f.name} />
+<input bind:value={g.name} />

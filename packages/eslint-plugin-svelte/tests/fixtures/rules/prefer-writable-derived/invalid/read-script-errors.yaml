@@ -20,6 +20,9 @@
         	);
         	const ids = $derived(new Set(rows.map((row) => row.id)));
         	const max = $derived(Math.max(...rows.map((row) => row.count)));
+        	const profiles = $derived(rows.map(({ id, profile }) => ({ ...profile, value: id })));
+        	const labels = $derived(rows.map((row) => row.name));
+        	const text = $derived(labels.sort().join(', '));
         	const reversed = $derived.by(() => {
         		const copy = [...rows];
         		copy.reverse();
@@ -37,5 +40,5 @@
         	for (const row of rows) console.log(row.name.trim());
         </script>
 
-        {#each done as { label }}{label}{/each}{sorted[0].name}{names[0].name}{ids.has(1)}{max}{reversed[0]
-        	.name}{title}{role}{total}{found?.name}
+        {#each done as { label }}{label}{/each}{sorted[0].name}{names[0].name}{ids.has(1)}{max}{profiles[0]
+        	.value}{text}{reversed[0].name}{title}{role}{total}{found?.name}

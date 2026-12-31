@@ -1,5 +1,5 @@
 import type { TSESTree } from '@typescript-eslint/types';
-import type { Variable } from '@typescript-eslint/scope-manager';
+import type { Reference, Variable } from '@typescript-eslint/scope-manager';
 import type { AST } from 'svelte-eslint-parser';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
@@ -31,22 +31,6 @@ type ValidExpressionStatement = TSESTree.ExpressionStatement & {
 	expression: ValidAssignmentExpression;
 };
 
-function isEffectOrEffectPre(node: TSESTree.CallExpression) {
-	if (node.callee.type === 'Identifier') {
-		return node.callee.name === '$effect';
-	}
-	if (node.callee.type === 'MemberExpression') {
-		return (
-			node.callee.object.type === 'Identifier' &&
-			node.callee.object.name === '$effect' &&
-			node.callee.property.type === 'Identifier' &&
-			node.callee.property.name === 'pre'
-		);
-	}
-
-	return false;
-}
-
 function isValidFunctionArgument(argument: TSESTree.Node): argument is ValidFunction {
 	if (
 		(argument.type !== 'FunctionExpression' && argument.type !== 'ArrowFunctionExpression') ||
@@ -76,10 +60,6 @@ function isValidAssignment(statement: TSESTree.Statement): statement is ValidExp
 	);
 }
 
-function isStateVariable(init: TSESTree.Expression | null): init is TSESTree.CallExpression {
-	return isCallOf(init, '$state');
-}
-
 type AnyNode = TSESTree.Node | AST.SvelteNode;
 
 // `$state` is deeply reactive, but `$derived` is not. So the rule reports a variable only when nothing can
@@ -100,7 +80,7 @@ const READ_PARENTS = new Set(
 const SHARE_PARENTS = new Set(
 	(
 		'ArrayExpression AwaitExpression ChainExpression ' +
-		'TSAsExpression TSNonNullExpression TSSatisfiesExpression'
+		'TSAsExpression TSNonNullExpression TSSatisfiesExpression TSTypeAssertion'
 	).split(' ')
 );
 
@@ -123,6 +103,8 @@ const COPY_METHODS = new Set(
 const ELEMENT_METHODS = new Set(
 	'at entries find findLast get keys reduce reduceRight values'.split(' ')
 );
+
+const METHODS = new Set([...READ_METHODS, ...COPY_METHODS, ...ELEMENT_METHODS]);
 
 /** Methods that call the first argument with parts of the object. */
 const CALLBACK_METHODS = new Set(
@@ -222,6 +204,17 @@ function isAttributeOnlyRead(
 	);
 }
 
+/** Checks whether the binding sets a primitive, e.g. `bind:checked={v}`. */
+function isPrimitiveBinding(binding: AST.SvelteBindingDirective): boolean {
+	const element = binding.parent.parent;
+	const name = binding.key.name.name;
+	return (
+		isPlainElement(element) &&
+		(PRIMITIVE_BINDINGS.has(name) ||
+			(name === 'value' && /^(?:input|textarea)$/u.test(element.name.name)))
+	);
+}
+
 /** Checks whether the function is an event handler of the DOM. Nobody uses what it returns. */
 function isEventHandler(fn: AnyNode): boolean {
 	const parent = fn.parent as AnyNode;
@@ -240,19 +233,46 @@ function unwrapTS(node: AnyNode): AnyNode {
 		: node;
 }
 
-function isMethod(name: string): boolean {
-	return READ_METHODS.has(name) || COPY_METHODS.has(name) || ELEMENT_METHODS.has(name);
+/**
+ * Returns the node that writes the variable, e.g. `v = 1`, `v++`, `[v] = a` or `bind:value={v}`.
+ * `isWrite()` alone misses some targets with type wrappers, e.g. `bind:value={v!}`.
+ */
+function getWrite(reference: Reference): AnyNode | null {
+	let node = reference.identifier as AnyNode;
+	let parent = node.parent as AnyNode;
+	while (unwrapTS(parent) !== parent) {
+		node = parent;
+		parent = node.parent as AnyNode;
+	}
+	const isWrite =
+		reference.isWrite() ||
+		/^(?:ArrayPattern|RestElement|UpdateExpression)$/u.test(parent.type) ||
+		(/^(?:Assignment|For)/u.test(parent.type) && 'left' in parent && parent.left === node) ||
+		(parent.type === 'Property' &&
+			parent.parent.type === 'ObjectPattern' &&
+			parent.value === node) ||
+		(parent.type === 'SvelteDirective' && parent.kind === 'Binding');
+	return isWrite && !reference.init ? parent : null;
+}
+
+/** Checks whether the variable keeps its first value, which is not a default like `b` in `{ a = b }`. */
+function isConstant(variable: Variable): boolean {
+	return variable.references.every(
+		(reference) => !getWrite(reference) && reference.writeExpr?.parent?.type !== 'AssignmentPattern'
+	);
 }
 
 /** Creates a function that checks whether the object of the variable is only read. */
 function createReadChecker(context: RuleContext): (variable: Variable) => boolean {
-	// The variables that have the object or a part of it.
-	const visited = new Set<Variable>();
 	// The callbacks of built-in methods whose parameters are being checked. They may return parts of their
 	// parameters, because the result of the method is checked, too.
-	const callbacks = new Set<AnyNode>();
+	let callbacks: ReadonlySet<AnyNode> = new Set();
+	// The variables that have the object or a part of it, with the callbacks that may return them.
+	const reached = new Map<Variable, ReadonlySet<AnyNode>>();
+	// The variables that must be reached at the end, because the checks relied on it.
+	const expected = new Set<Variable>();
 
-	/** Checks whether the expression always makes a primitive. */
+	/** Checks whether the expression or the binding always makes a primitive. */
 	function isPrimitive(wrapped: AnyNode): boolean {
 		const node = unwrapTS(wrapped);
 		switch (node.type) {
@@ -270,6 +290,8 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 					: !/^(?:\|\||&&|\?\?)=$/u.test(node.operator);
 			case 'CallExpression':
 				return PRIMITIVE_FUNCTIONS.includes(getGlobalName(context, node.callee));
+			case 'SvelteDirective':
+				return node.kind === 'Binding' && isPrimitiveBinding(node);
 			default:
 				return PRIMITIVES.has(node.type);
 		}
@@ -278,12 +300,10 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 	/** Checks whether the expression is a variable that only ever has the object or a part of it. */
 	function hasPart(node: TSESTree.Node): boolean {
 		const variable = node.type === 'Identifier' ? findVariable(context, node) : null;
-		const [root] = visited;
-		return (
-			variable != null &&
-			visited.has(variable) &&
-			(variable === root || variable.references.every((ref) => ref.init || !ref.isWrite()))
-		);
+		const [root] = reached.keys();
+		if (!variable || (variable !== root && !isConstant(variable))) return false;
+		expected.add(variable);
+		return true;
 	}
 
 	/**
@@ -302,14 +322,25 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				// Data can't be called, e.g. `{ filter: 'all' }`.
 				(isPrimitive(property.value) ||
 					/^(?:Array|Object)Expression$/u.test(unwrapTS(property.value).type) ||
-					!(isMethod(name) || name === 'toJSON' || name === 'valueOf'))
+					!(METHODS.has(name) || name === 'toJSON' || name === 'valueOf'))
 			);
 		});
 	}
 
+	function withCallbacks(active: ReadonlySet<AnyNode>, check: () => boolean): boolean {
+		const outer = callbacks;
+		callbacks = active;
+		const result = check();
+		callbacks = outer;
+		return result;
+	}
+
 	function isVariableOnlyRead(variable: Variable): boolean {
-		if (visited.has(variable)) return true;
-		visited.add(variable);
+		// Check it again if it is reached from outside of a callback, too.
+		const known = reached.get(variable);
+		const active = known ? new Set([...known].filter((fn) => callbacks.has(fn))) : callbacks;
+		if (known?.size === active.size) return true;
+		reached.set(variable, active);
 		const [def] = variable.defs;
 		return (
 			variable.defs.length === 1 &&
@@ -317,17 +348,18 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			!def.parent?.parent?.type.startsWith('Export') &&
 			// e.g. `prop = v`. A custom element gives its props to others.
 			!(def.type === 'Variable' && isCallOf(def.node.init, '$props')) &&
-			variable.references.every((reference) => {
-				if (reference.init) return true;
-				// e.g. `$a`, which calls the methods of the store `a`
-				if (reference.identifier.name !== variable.name) return false;
-				const identifier = reference.identifier as TSESTree.Identifier;
-				// A pattern and a loop only write. Others also have a value, e.g. `a = v = {}`.
-				return (
-					(!reference.isRead() && /Pattern|Property|^For|^Rest/u.test(identifier.parent.type)) ||
-					isOnlyRead(identifier)
-				);
-			})
+			withCallbacks(active, () =>
+				variable.references.every((reference) => {
+					if (reference.init) return true;
+					// e.g. `$a`, which calls the methods of the store `a`
+					if (reference.identifier.name !== variable.name) return false;
+					// A pattern and a loop only write. Others also have a value, e.g. `a = v = {}`.
+					return (
+						/Pattern|Property|^For|^Rest/u.test(getWrite(reference)?.type ?? '') ||
+						isOnlyRead(reference.identifier as TSESTree.Identifier)
+					);
+				})
+			)
 		);
 	}
 
@@ -337,7 +369,7 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 			case undefined:
 				return true;
 			case 'Identifier': {
-				// eslint-disable-next-line internal/prefer-find-variable-safe -- `visited` stops the recursion.
+				// eslint-disable-next-line internal/prefer-find-variable-safe -- `reached` stops the recursion.
 				const variable = findVariable(context, target);
 				return variable?.name === target.name && isVariableOnlyRead(variable);
 			}
@@ -359,10 +391,15 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 
 	/** Checks whether the expression is a new array, e.g. `[...v]` or `copy` for `const copy = [...v]`. */
 	function isCopy(node: TSESTree.Node): boolean {
-		const def = node.type === 'Identifier' ? findVariable(context, node)?.defs[0] : null;
-		const isConstant =
-			def?.type === 'Variable' && def.parent.kind === 'const' && def.node.id.type === 'Identifier';
-		const array = unwrapTS((isConstant && def.node.init) || node);
+		let array = unwrapTS(node);
+		const variable = array.type === 'Identifier' ? findVariable(context, array) : null;
+		const def = variable && isConstant(variable) ? variable.defs[0] : null;
+		if (def?.type === 'Variable' && def.node.id.type === 'Identifier' && def.node.init) {
+			array = unwrapTS(def.node.init);
+		}
+		if (array.type === 'CallExpression' && getGlobalName(context, array.callee) === '$derived') {
+			array = unwrapTS(array.arguments[0]);
+		}
 		if (array.type !== 'CallExpression') return array.type === 'ArrayExpression';
 		const name = getMethodName(array.callee);
 		return (
@@ -377,7 +414,7 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 	function isMethodCallOnlyRead(call: TSESTree.CallExpression, member: TSESTree.MemberExpression) {
 		const name = getMethodName(member);
 		// e.g. `[...v].sort()`, which only changes the copy
-		if (!isMethod(name) && !(/^(?:reverse|sort)$/u.test(name) && isCopy(member.object)))
+		if (!METHODS.has(name) && !(/^(?:reverse|sort)$/u.test(name) && isCopy(member.object)))
 			return false;
 		const [callback] = call.arguments;
 		if (CALLBACK_METHODS.has(name) && callback) {
@@ -385,10 +422,8 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				// e.g. `v.filter(Boolean)`
 				if (!READ_FUNCTIONS.has(getGlobalName(context, callback))) return false;
 			} else {
-				callbacks.add(callback);
-				const isRead = callback.params.every(isTargetOnlyRead);
-				callbacks.delete(callback);
-				if (!isRead) return false;
+				const active = new Set([...callbacks, callback]);
+				if (!withCallbacks(active, () => callback.params.every(isTargetOnlyRead))) return false;
 			}
 		}
 		return READ_METHODS.has(name) || isOnlyRead(call);
@@ -406,6 +441,14 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				(name !== '$inspect' || call.parent.type !== 'MemberExpression') &&
 				// The replacer of `JSON.stringify()` gets parts of the object.
 				(name !== 'JSON.stringify' || call.arguments.length < 2 || isPrimitive(call.arguments[1])))
+		);
+	}
+
+	/** Checks `{ ...v }` and `{ a: v }`. */
+	function isMemberOnlyRead(member: TSESTree.SpreadElement | TSESTree.Property): boolean {
+		const object = member.parent as TSESTree.Node;
+		return (
+			object.type === 'ObjectExpression' && isPlainObject(object, member) && isOnlyRead(object)
 		);
 	}
 
@@ -454,19 +497,10 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 				if (parent.parent.type === 'CallExpression') {
 					return getGlobalName(context, parent.parent.callee).startsWith('Math.');
 				}
-				return (
-					parent.parent.type === 'ObjectExpression' &&
-					isPlainObject(parent.parent, parent) &&
-					isOnlyRead(parent.parent)
-				);
+				return isMemberOnlyRead(parent);
 			case 'Property':
-				return (
-					// e.g. `{ [v]: a }`
-					parent.value !== node ||
-					(parent.parent.type === 'ObjectExpression' &&
-						isPlainObject(parent.parent, parent) &&
-						isOnlyRead(parent.parent))
-				);
+				// e.g. `{ [v]: a }`
+				return parent.value !== node || isMemberOnlyRead(parent);
 			case 'MemberExpression':
 				// e.g. `a[v]`
 				if (parent.object !== node) return true;
@@ -542,30 +576,20 @@ function createReadChecker(context: RuleContext): (variable: Variable) => boolea
 	}
 
 	return (variable) => {
-		visited.clear();
+		reached.clear();
+		expected.clear();
 		// The values after the declaration. An update such as `v++` is a value, too.
-		const values = variable.references
-			.filter((reference) => !reference.init && reference.isWrite())
-			.map(
-				({ identifier: { parent } }) =>
-					(parent.type === 'AssignmentExpression' && !isPrimitive(parent)
-						? parent.right
-						: parent) as AnyNode
-			);
+		const values = variable.references.flatMap((reference) => {
+			const write = getWrite(reference);
+			if (!write) return [];
+			return write.type === 'AssignmentExpression' && !isPrimitive(write) ? write.right : write;
+		});
 		return (
-			values.every(
-				(value) =>
-					isPrimitive(value) ||
-					(value.type === 'SvelteDirective' &&
-						value.kind === 'Binding' &&
-						isPlainElement(value.parent.parent) &&
-						(PRIMITIVE_BINDINGS.has(value.key.name.name) ||
-							(value.key.name.name === 'value' &&
-								/^(?:input|textarea)$/u.test(value.parent.parent.name.name))))
-			) ||
+			values.every(isPrimitive) ||
 			// e.g. `v = { get a() { ... } }`
 			(values.every((value) => value.type !== 'ObjectExpression' || isPlainObject(value)) &&
-				isVariableOnlyRead(variable))
+				isVariableOnlyRead(variable) &&
+				[...expected].every((item) => reached.has(item)))
 		);
 	};
 }
@@ -598,7 +622,10 @@ export default createRule('prefer-writable-derived', {
 		const isOnlyRead = createReadChecker(context);
 		return {
 			CallExpression: (node: TSESTree.CallExpression) => {
-				if (!isEffectOrEffectPre(node) || node.arguments.length !== 1) {
+				if (
+					!/^\$effect(?:\.pre)?$/u.test(getGlobalName(context, node.callee)) ||
+					node.arguments.length !== 1
+				) {
 					return;
 				}
 
@@ -618,25 +645,19 @@ export default createRule('prefer-writable-derived', {
 					(ref) => ref.identifier.type === 'Identifier' && ref.identifier.name === left.name
 				);
 
-				const def = reference?.resolved?.defs?.[0];
+				const variable = reference?.resolved;
+				const def = variable?.defs[0];
 				if (
-					!def ||
-					def.type !== 'Variable' ||
-					def.node.type !== 'VariableDeclarator' ||
-					def.node.id.type !== 'Identifier'
+					def?.type !== 'Variable' ||
+					def.node.id.type !== 'Identifier' ||
+					!def.node.init ||
+					!isCallOf(def.node.init, '$state') ||
+					!isOnlyRead(variable!)
 				) {
 					return;
 				}
 
 				const { init } = def.node;
-				if (!isStateVariable(init)) {
-					return;
-				}
-
-				if (!isOnlyRead(reference.resolved!)) {
-					return;
-				}
-
 				context.report({
 					node: def.node,
 					messageId: 'unexpected',
