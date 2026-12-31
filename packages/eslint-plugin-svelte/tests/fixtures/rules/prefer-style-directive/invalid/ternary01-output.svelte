@@ -6,4 +6,4 @@
   "
 />
 
-<div style:top={position === "absolute" ? "20px" : null} />
+<div style={position === "absolute" ? "top: 20px;" : ""} />

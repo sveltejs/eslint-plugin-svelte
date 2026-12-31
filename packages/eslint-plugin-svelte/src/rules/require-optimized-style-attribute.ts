@@ -45,13 +45,7 @@ export default createRule('require-optimized-style-attribute', {
 
 				for (const child of root.nodes) {
 					if (child.type === 'decl') {
-						if (
-							child.unknownInterpolations.length ||
-							// The value has a comment, and the text without comments ends before the interpolation.
-							child.value.interpolations.some(
-								(tag) => tag.range[0] >= child.value.range[0] + child.value.value.length
-							)
-						) {
+						if (child.unknownInterpolations.length) {
 							context.report({
 								node,
 								loc: child.loc,

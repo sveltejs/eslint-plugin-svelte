@@ -1,3 +1,5 @@
 <div
-  style:pointer-events={pointerEvents ? null : 'none'}
+  style="
+    {pointerEvents ? '' : 'pointer-events:none'}
+  "
 />

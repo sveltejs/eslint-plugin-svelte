@@ -1,20 +1,28 @@
 - message: Can use style directives instead.
-  line: 7
+  line: 8
   column: 13
-  suggestions: null
-- message: Can use style directives instead.
-  line: 7
-  column: 28
   suggestions: null
 - message: Can use style directives instead.
   line: 8
-  column: 31
+  column: 28
   suggestions: null
 - message: Can use style directives instead.
   line: 9
-  column: 13
+  column: 31
   suggestions: null
 - message: Can use style directives instead.
   line: 10
   column: 13
+  suggestions: null
+- message: Can use style directives instead.
+  line: 11
+  column: 13
+  suggestions: null
+- message: Can use style directives instead.
+  line: 13
+  column: 13
+  suggestions: null
+- message: Can use style directives instead.
+  line: 14
+  column: 24
   suggestions: null

@@ -1,8 +1,0 @@
-- message: It cannot be optimized because too complex.
-  line: 5
-  column: 13
-  suggestions: null
-- message: It cannot be optimized because too complex.
-  line: 6
-  column: 33
-  suggestions: null

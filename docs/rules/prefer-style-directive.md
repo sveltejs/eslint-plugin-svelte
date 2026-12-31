@@ -18,7 +18,7 @@ This rule aims to replace a style attribute with the style directive.
 
 Style directive were added in Svelte v3.46.
 
-The fix replaces the whole `style` attribute with style directives. There is only a fix for simple cases, where the style clearly stays the same: static declarations, or one declaration with a dynamic value like `{width}` or `{width}px`. There is no fix if the element already has a style directive.
+The fix replaces the whole `style` attribute with style directives. There is only a fix if all of the attribute is static, because an update of a dynamic value works in another way in a style directive. There is also no fix if the element already has a style directive, or if a selector in `<style>` uses the `style` attribute.
 
 <!-- prettier-ignore-start -->
 
