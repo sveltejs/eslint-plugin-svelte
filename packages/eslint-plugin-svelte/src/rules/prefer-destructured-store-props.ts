@@ -3,9 +3,16 @@ import type { Scope } from '@typescript-eslint/scope-manager';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import type { AST } from 'svelte-eslint-parser';
 import { keyword } from 'esutils';
+import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import type { SuggestionReportDescriptor } from '../types.js';
 import { createRule } from '../utils/index.js';
-import { findAttribute, isIn, isModuleScript, findVariable } from '../utils/ast-utils.js';
+import {
+	findAttribute,
+	findVariable,
+	getStaticAttributeValue,
+	isIn,
+	isModuleScript
+} from '../utils/ast-utils.js';
 import { getSvelteContext } from '../utils/svelte-context.js';
 import { SVELTE_RUNES } from '../shared/runes.js';
 
@@ -343,6 +350,7 @@ function isLocalScope(scope: Scope): boolean {
 /**
  * Checks whether the scope has the `let:` variables of a component, and the node is in the props or a named slot of that component.
  * The variables are only defined in the default slot, unless the component itself is in a named slot.
+ * In Svelte 3 they are also defined in the named slots.
  */
 function isOutsideLetScope(scope: Scope, node: TSESTree.Node): boolean {
 	const element = scope.block as TSESTree.Node | AST.SvelteElement;
@@ -353,12 +361,21 @@ function isOutsideLetScope(scope: Scope, node: TSESTree.Node): boolean {
 				['svelte:component', 'svelte:self'].includes(element.name.name))) &&
 		!findAttribute(element, 'slot') &&
 		(node.range[1] <= element.startTag.range[1] ||
-			element.children.some(
-				(child) =>
-					child.type === 'SvelteElement' &&
-					findAttribute(child, 'slot') &&
-					child.range[0] <= node.range[0] &&
-					node.range[1] <= child.range[1]
-			))
+			(!SVELTE_VERSION.startsWith('3.') &&
+				element.children.some(
+					(child) =>
+						child.type === 'SvelteElement' &&
+						isInNamedSlot(child) &&
+						child.range[0] <= node.range[0] &&
+						node.range[1] <= child.range[1]
+				)))
+	);
+}
+
+/** Checks whether the element has a `slot` attribute for a slot other than the default one. */
+function isInNamedSlot(element: AST.SvelteElement): boolean {
+	const attribute = findAttribute(element, 'slot');
+	return Boolean(
+		attribute?.type === 'SvelteAttribute' && getStaticAttributeValue(attribute) !== 'default'
 	);
 }
