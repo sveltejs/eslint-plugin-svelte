@@ -28,14 +28,14 @@ The rule checks these places:
 - the URL argument of `goto()`, `pushState()`, `replaceState()` and `preloadData()`
 - the argument of `preloadCode()` on SvelteKit 2 (on SvelteKit 3 it takes a route ID, so a URL or a value that does not start with `/` is reported)
 
-It follows values through string concatenation, template literals, `? :`, `||`, `??`, local variables (every value assigned to them, in any order), `$state()`, `$derived()`, reactive declarations (`$: href = …`), default values of `$props()`, arrays, objects and `{#each}` blocks. With TypeScript type information, it also uses declared string literal types and `ResolvedPathname`.
+It follows values through string concatenation, template literals, `? :`, `||`, `??`, local variables (every value assigned to them, in any order), `$state()`, `$derived()`, reactive declarations (`$: href = …`), default values of `$props()` and of function parameters, arrays, objects, `{#each}` blocks, `for...of` loops and array methods that give out the items (such as `find()`, `filter()` and the callback of `forEach()`). When the key or the index is not known (e.g. `links[name]`), every value of the object or array is checked. With TypeScript type information, it also uses declared string literal types and `ResolvedPathname`.
 
 The rule reports:
 
 - **Root-relative URLs** like `/about`. Use `resolve('/about')`. For links to files in `static`, use `asset()`.
 - **Relative URLs** like `about`, `./about` and `../about`, only with `strict` or `allowRelativePaths: false`. They usually keep the base path, but depend on the current URL (and its trailing slash), so they may point to the wrong page or outside the base path. SvelteKit 2 `preloadCode()` requires a root-relative pathname, so relative URLs are always reported there.
 - **Anything before `resolve()`**, like `` `${page.url.origin}${resolve('/about')}` ``. During server rendering, `resolve()` can return a relative path such as `./about`, so the result breaks. `` `${base}${resolve('/about')}` `` adds the base path twice. An unknown value before `resolve()` (which may be empty) is reported only with `strict`.
-- **A path after `resolve()`**, like `resolve('/blog') + '/' + slug`. It bypasses the route type checks of `resolve()`, and `resolve('/') + '/about'` even becomes `//about` (another host) when there is no base path. Pass the whole path to `resolve()` instead: `resolve('/blog/[slug]', { slug })`. A query (`?…`) or a hash (`#…`) after `resolve()` is fine, and so is any text when the argument already has one (`resolve('/search?q=a') + '&page=2'`). A path after `asset()` is fine too.
+- **A path after `resolve()`**, like `resolve('/blog') + '/' + slug`. It bypasses the route type checks of `resolve()`, and `resolve('/') + '/about'` even becomes `//about` (another host) when there is no base path. Pass the whole path to `resolve()` instead: `resolve('/blog/[slug]', { slug })`. A query (`?…`) or a hash (`#…`) after `resolve()` is fine, and so is any text when the argument already has one (`resolve('/search?q=a') + '&page=2'`). Note that Svelte writes `false` and `0` as text: `{resolve('/about')}{show && '?tab=a'}` gives `/aboutfalse` when `show` is `false`. Use `show ? '?tab=a' : ''`. A path after `asset()` is fine too.
 - **Non-HTTP(S) URLs in navigation calls**, such as `goto('mailto:hello@example.com')`. HTTP(S) and protocol-relative URLs may be same-origin, so they are skipped by default and reported as unverifiable with `strict`. SvelteKit 2 `preloadCode()` requires a pathname, so absolute URLs are reported there.
 
 For URL-taking sinks (excluding `preloadCode()`), these are accepted:
@@ -149,11 +149,12 @@ The rule also checks `goto()` and other calls in plain `.js` / `.ts` files (for 
 
 ### Limitations
 
-- The rule does not know what functions return. For example, a helper that builds a localized URL without the base path is not reported. Use `strict` if you need to catch those.
+- The rule does not know what functions return. For example, a helper that builds a localized URL without the base path is not reported. The same goes for the results of `map()`, `Object.entries()` and `Map.get()`. Use `strict` if you need to catch those.
 - The rule does not know your router type. On SvelteKit 3 with `router.type: 'hash'`, `goto('#foo')` is not reported, although it does not work there. On SvelteKit 2 with `router.type: 'hash'` and a base path, `resolve()` itself returns a broken URL ([sveltejs/kit#14894](https://github.com/sveltejs/kit/issues/14894)).
 - An element with a spread attribute (`<a {...props} href="/about">`) is not checked, because the spread may set `rel` or replace the URL. The same goes for a submit control in a `<form>` with a spread attribute. `strict` checks them.
-- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, returning it from a function, calling one of its functions like `link.onclick()`, or passing it to a function), its value is treated as unknown. Passing or returning only a string or the `length` of an array (e.g. `track(link.href)`, `format(links.length)`) is fine, but a destructured `length` is not recognized.
-- `new URL(path, base)` is checked when the base is `page.url`, `location` or their `origin`, or a written-out URL such as `https://svelte.dev`. Other bases, such as `document.baseURI`, are unknown.
+- When an object or array may be changed after it is declared (e.g. `link.href = ...`, `links.push(...)`, `url.pathname = ...`, returning it from a function, calling one of its functions like `link.onclick()`, or passing it to a function), its value is treated as unknown. Passing or returning only a string or the `length` of an array (e.g. `track(link.href)`, `format(links.length)`) is fine, and so is a value that comes from outside (a prop, an import or a function result), but a destructured `length` is not recognized.
+- After the query or the hash of a URL object is changed (e.g. `url.searchParams.set(...)`), the rule does not know whether the URL has a query. Text after it (`url.href + '&page=2'`) is reported only with `strict`.
+- `new URL(path, base)` is checked when the base is `page.url`, `location` or their `origin`, a written-out URL such as `https://svelte.dev`, or another `new URL(...)` with such a base. Other bases, such as `document.baseURI`, are unknown.
 - `<svelte:element this="a">` is not checked.
 - `redirect()` is not checked yet.
 

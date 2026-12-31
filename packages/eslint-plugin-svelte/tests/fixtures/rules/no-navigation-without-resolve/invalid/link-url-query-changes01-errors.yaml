@@ -1,0 +1,17 @@
+- message: Do not add a path after `resolve()` ('resolve(…)&page=2'). Pass the
+    whole path to `resolve()` instead.
+  line: 11
+  column: 4
+  suggestions: null
+- message: "'/search/edit' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 12
+  column: 4
+  suggestions: null
+- message: "'/search' does not include the base path. Use `resolve()` from
+    `$app/paths`, or add `rel=\"external\"` if another app on this origin serves
+    it."
+  line: 13
+  column: 4
+  suggestions: null

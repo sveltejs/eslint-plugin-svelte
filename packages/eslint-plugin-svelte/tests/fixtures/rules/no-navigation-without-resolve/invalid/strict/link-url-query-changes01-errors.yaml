@@ -1,0 +1,4 @@
+- message: Cannot verify that the value added after `resolve()` starts with `?` or `#`.
+  line: 9
+  column: 4
+  suggestions: null

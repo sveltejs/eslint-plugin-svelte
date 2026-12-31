@@ -18,7 +18,7 @@ feat(no-navigation-without-resolve): rebuild the rule to report only URLs that a
 
 **Analysis**
 
-- Values are followed through reassignments, `$state()`, `$derived()`, `$props()` defaults, arrays, objects, `{#each}` and declared TypeScript string literal types.
+- Values are followed through reassignments, `$state()`, `$derived()`, `$props()` defaults, arrays, objects, `{#each}`, `for...of`, array methods such as `find()` and declared TypeScript string literal types.
 - Messages explain the problem, and suggestions wrap the URL with `resolve()` / `asset()` (SvelteKit 3 pathnames have no leading slash).
 
 **Compatibility**
