@@ -1,0 +1,9 @@
+{
+	"languageOptions": {
+		"parserOptions": {
+			"parser": "@babel/eslint-parser",
+			"requireConfigFile": false,
+			"babelOptions": { "sourceType": "unambiguous" }
+		}
+	}
+}
