@@ -1,10 +1,23 @@
 <script lang="ts">
-	const { data } = $props();
-	let user = $state(data.user);
-	$effect(() => {
-		user = data.user;
-	});
-</script>
+	const { data }: { data: any } = $props();
 
-<button onclick={() => (user!.name = 'foo')}>{user.name}</button>
-<button onclick={() => (user as { items: number[] }).items.push(1)}>{user.name}</button>
+	let a = $state(data.a);
+	$effect(() => {
+		a = data.a;
+	});
+
+	let b = $state(data.b);
+	$effect(() => {
+		b = data.b;
+	});
+
+	let c = $state(data.c);
+	$effect(() => {
+		c = data.c;
+	});
+
+	(a as { name: string }).name = 'foo';
+	b!.items!.push(1);
+	const row = c satisfies unknown;
+	row.name = 'foo';
+</script>

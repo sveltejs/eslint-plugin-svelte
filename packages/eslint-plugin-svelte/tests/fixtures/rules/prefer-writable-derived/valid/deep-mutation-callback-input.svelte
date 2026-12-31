@@ -1,14 +1,51 @@
 <script>
 	const { data } = $props();
-	let user = $state(data.user);
-	$effect(() => {
-		user = data.user;
-	});
-	function completeAll() {
-		user.items.forEach((item) => {
-			item.done = true;
-		});
-	}
-</script>
 
-<button onclick={completeAll}>{user.items.length}</button>
+	let a = $state(data.a);
+	$effect(() => {
+		a = data.a;
+	});
+
+	let b = $state(data.b);
+	$effect(() => {
+		b = data.b;
+	});
+
+	let c = $state(data.c);
+	$effect(() => {
+		c = data.c;
+	});
+
+	let d = $state(data.d);
+	$effect(() => {
+		d = data.d;
+	});
+
+	let e = $state(data.e);
+	$effect(() => {
+		e = data.e;
+	});
+
+	let f = $state(data.f);
+	$effect(() => {
+		f = data.f;
+	});
+
+	let g = $state(data.g);
+	$effect(() => {
+		g = data.g;
+	});
+
+	a.forEach((row) => {
+		row.name = 'foo';
+	});
+	b.filter((row) => row.done)[0].name = 'foo';
+	c.map((row) => row.owner)[0].name = 'foo';
+	d.toSorted((x, y) => {
+		x.done = true;
+		return 0;
+	});
+	e.reduce((all, row) => [...all, row], [])[0].name = 'foo';
+	f.forEach(data.callback);
+	data.cache.map(() => g);
+</script>

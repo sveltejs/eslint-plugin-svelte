@@ -1,13 +1,29 @@
 <script>
-	import { format } from './format.js';
-	const { count } = $props();
-	let doubled = $state(0);
+	import Child from './Child.svelte';
+
+	const { data } = $props();
+
+	let a = $state(data.count * 2);
 	$effect(() => {
-		doubled = count * 2;
+		a = data.count * 2;
 	});
+
+	let b = $state(data.count > 1);
+	$effect(() => {
+		b = data.count > 1;
+	});
+
+	let c = $state(`${data.name}`);
+	$effect(() => {
+		c = `${data.name}`;
+	});
+
 	function reset() {
-		doubled = 0;
+		a = 0;
+		b = false;
+		c = '';
 	}
+	data.save(a, b, c, reset);
 </script>
 
-<button onclick={reset}>{format(doubled)}</button>
+<Child {a} {b} {c} />

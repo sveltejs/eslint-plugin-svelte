@@ -1,30 +1,35 @@
 <script>
-	import Child from './Child.svelte';
 	const { data } = $props();
-	let user = $state(data.user);
+
+	let a = $state(data.a);
 	$effect(() => {
-		user = data.user;
+		a = data.a;
 	});
-	let post = $state(data.post);
+
+	let b = $state(data.b);
 	$effect(() => {
-		post = data.post;
+		b = data.b;
 	});
-	let item = $state(data.item);
+
+	let c = $state(data.c);
 	$effect(() => {
-		item = data.item;
+		c = data.c;
 	});
-	const helper = {
-		toJSON() {
-			this.user.name = 'a';
+
+	let d = $state(data.d);
+	$effect(() => {
+		d = data.d;
+	});
+
+	const copy = { ...a };
+	copy.owner.name = 'foo';
+	const own = { map: data.map, b };
+	own.map(1);
+	const mixed = { ...data.helper, c };
+	mixed.map(1);
+	d = {
+		get first() {
+			return (this.items[0].done = true);
 		}
 	};
-	JSON.stringify({ ...helper, user });
-	JSON.stringify({
-		post,
-		toJSON() {
-			this.post.name = 'a';
-		}
-	});
 </script>
-
-<Child class={{ item }} />
