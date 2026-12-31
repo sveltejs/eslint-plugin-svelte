@@ -148,6 +148,9 @@ function isPrimitive(context: RuleContext, node: TSESTree.Node): boolean {
 				(node.operator === '&&' || isPrimitive(context, node.left)) &&
 				isPrimitive(context, node.right)
 			);
+		case 'AssignmentExpression':
+			// e.g. `a += b`
+			return !/^(?:\|\||&&|\?\?)?=$/u.test(node.operator) || isPrimitive(context, node.right);
 		case 'CallExpression':
 			return /^(?:Array\.isArray|Boolean|JSON\.stringify|Math\.\w+|Number(?:\.\w+)?|Object\.(?:hasOwn|is)|String|is(?:Finite|NaN)|parse(?:Float|Int))$/u.test(
 				getGlobalName(context, node.callee) ?? ''
@@ -172,8 +175,7 @@ function hasOnlyPrimitives(context: RuleContext, variable: Variable): boolean {
 			);
 		}
 		if (parent.type === 'AssignmentExpression' && parent.left === node) {
-			// e.g. `a += b`
-			return !/^(?:\|\||&&|\?\?)?=$/u.test(parent.operator) || isPrimitive(context, parent.right);
+			return isPrimitive(context, parent);
 		}
 		return reference.init || !reference.isWrite() || parent.type === 'UpdateExpression';
 	});
@@ -263,7 +265,7 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 	}
 
 	/** Checks a new local object or array that gets the value. Returns `null` when others may have it. */
-	function isContainerChanged(node: TSESTree.Node): boolean | null {
+	function isContainerChanged(node: TSESTree.Node, isMethod = false): boolean | null {
 		const variable = node.type === 'Identifier' ? findVariable(context, node) : null;
 		if (!variable) return null;
 		// It is already followed, e.g. `const a = v.slice()`.
@@ -276,9 +278,10 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		}
 		const isNew =
 			init?.type === 'ArrayExpression' ||
-			init?.type === 'ObjectExpression' ||
-			// Methods of your own classes may change the value.
-			(init?.type === 'NewExpression' && getGlobalName(context, init.callee) != null);
+			// Your own methods may change the value.
+			(init?.type === 'ObjectExpression' && !isMethod) ||
+			(init?.type === 'NewExpression' &&
+				/^(?:Array|(?:Svelte|Weak)?(?:Map|Set))$/u.test(context.sourceCode.getText(init.callee)));
 		return isNew ? isVariableChanged(variable, true) : null;
 	}
 
@@ -349,18 +352,22 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			const method =
 				call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : undefined;
 			// e.g. `a.concat(v)`
-			if (/^(?:concat|fill|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
+			if (/^(?:concat|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
 			// e.g. `a.push(v)`
-			if (/^(?:add|push|set|splice|unshift)$/u.test(method ?? '')) {
+			if (/^(?:add|fill|push|set|splice|unshift)$/u.test(method ?? '')) {
 				const { object } = call.callee as TSESTree.MemberExpression;
 				// The rule doesn't follow e.g. `form.items.push(v)`.
-				return isContainerChanged(object) ?? (isWhole || object.type === 'MemberExpression');
+				return (
+					(isContainerChanged(object, true) ?? (isWhole || object.type === 'MemberExpression')) ||
+					(method === 'fill' && isChanged(call, true))
+				);
 			}
 			// `get(v, 'a')` of a library returns a part of `v`.
 			const isSearch =
 				SEARCH_METHODS.has(method ?? '') && (method !== 'get' || call.arguments.length === 1);
 			return isWhole && !isSearch;
 		}
+		const [target] = call.arguments;
 		// These give the object to others.
 		if (isWhole && /^(?:Object\.define|Promise\.|Reflect\.(?:define|set))/u.test(name)) return true;
 		// Unknown globals may change the object, but built-in ones don't.
@@ -371,20 +378,14 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		}
 		if (
 			/^(?:Object\.(?:assign|define\w+)|Reflect\.(?:define|delete|set)\w*)$/u.test(name) &&
-			call.arguments[0] === argument &&
+			target === argument &&
 			!isCopy
 		) {
 			return true;
 		}
 		// e.g. `Object.assign(a, v)`
-		const [target] = call.arguments;
-		if (
-			name === 'Object.assign' &&
-			target.type !== 'ObjectExpression' &&
-			(isContainerChanged(target) ?? true)
-		) {
-			return true;
-		}
+		const isStored = name === 'Object.assign' && target.type !== 'ObjectExpression';
+		if (isStored && (isContainerChanged(target) ?? true)) return true;
 		// The result shares nothing with the object.
 		if (
 			/^(?:\$state\.snapshot|Object\.keys|structuredClone)$/u.test(name) ||
@@ -488,11 +489,11 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				return parent.operator === 'delete';
 			case 'AssignmentExpression':
 				if (isPart && parent.left === node) return true;
+				if (isPrimitive(context, parent)) return false;
 				if (parent.left !== node && isTargetChanged(parent.left, isCopy)) return true;
 				// e.g. `a = v = {}`. A handler such as `() => (v = {})` doesn't give the value to others.
 				return (
 					(parent.operator !== '=' || parent.parent.type !== 'ArrowFunctionExpression') &&
-					!isPrimitive(context, parent.right) &&
 					isChanged(parent, isCopy, isWhole)
 				);
 			case 'AssignmentPattern':

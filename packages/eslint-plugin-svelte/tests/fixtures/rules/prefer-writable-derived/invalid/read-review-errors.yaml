@@ -47,6 +47,11 @@
         		next[0] = { ...next[0], name: 'foo' };
         		rows = next;
         	}
+        	const price = $derived.by(() => {
+        		let sum = 0;
+        		for (const row of rows) sum += row.price;
+        		return sum;
+        	});
         	function remove(i) {
         		rows = rows.slice(0, i).concat(rows.slice(i + 1));
         	}
@@ -98,3 +103,5 @@
         {byKey.a.name}
 
         <button onclick={rename}>Rename</button>
+
+        <Child {price} />
