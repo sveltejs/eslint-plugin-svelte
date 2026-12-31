@@ -1,0 +1,28 @@
+- message: Expected shorthand attribute.
+  line: 7
+  column: 7
+  suggestions: null
+- message: Expected shorthand attribute.
+  line: 9
+  column: 6
+  suggestions: null
+- message: Expected shorthand attribute.
+  line: 11
+  column: 6
+  suggestions: null
+- message: Expected shorthand attribute.
+  line: 13
+  column: 6
+  suggestions: null
+- message: Expected shorthand attribute.
+  line: 15
+  column: 6
+  suggestions: null
+- message: Expected shorthand attribute.
+  line: 17
+  column: 6
+  suggestions: null
+- message: Expected shorthand attribute.
+  line: 22
+  column: 6
+  suggestions: null
