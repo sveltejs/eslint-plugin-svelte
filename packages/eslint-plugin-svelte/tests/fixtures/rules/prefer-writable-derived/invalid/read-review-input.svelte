@@ -35,6 +35,17 @@
 			return all;
 		}, {})
 	);
+	function complete(i) {
+		const next = [...rows];
+		next[i] = { ...next[i], done: true };
+		rows = next;
+	}
+	const names = {};
+	const ids = [];
+	for (const row of rows) {
+		names[row.id] = row.name;
+		ids.push(row.id);
+	}
 	function remove(i) {
 		rows = rows.slice(0, i).concat(rows.slice(i + 1));
 	}
@@ -68,3 +79,5 @@
 <Child {count} label={rows[0].name ?? data.fallback} />
 <Child {active} />
 {byId[1]}
+{names[1]}{ids.length}
+<button onclick={() => complete(0)}>Complete</button>

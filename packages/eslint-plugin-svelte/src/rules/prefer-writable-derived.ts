@@ -240,6 +240,8 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 
 	function isTargetChanged(pattern: TSESTree.Node | null, isCopy: boolean): boolean {
 		return getTargets(pattern).some((target) => {
+			// e.g. `a[0] = v`
+			if (target.type === 'MemberExpression') return isContainerChanged(target.object) ?? true;
 			if (target.type !== 'Identifier') return true;
 			const variable = findVariable(context, target);
 			// The name is different for a store, e.g. `$a = v`.
@@ -251,6 +253,19 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				)
 			);
 		});
+	}
+
+	/** Checks a new local object or array that gets the value. Returns `null` when others may have it. */
+	function isContainerChanged(node: TSESTree.Node): boolean | null {
+		const variable = node.type === 'Identifier' ? findVariable(context, node) : null;
+		const def = variable?.defs[0];
+		if (def?.type !== 'Variable' || def.node.id.type !== 'Identifier') return null;
+		let { init } = def.node;
+		if (isCallOf(init, '$state'))
+			init = (init as TSESTree.CallExpression).arguments[0] as typeof init;
+		return /^(?:Array|New|Object)Expression$/u.test(init?.type ?? '')
+			? isVariableChanged(variable!, true)
+			: null;
 	}
 
 	function isMethodChanging(
@@ -321,13 +336,17 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : undefined;
 			// e.g. `a.concat(v)`
 			if (/^(?:concat|toSpliced|with)$/u.test(method ?? '')) return isChanged(call, true);
+			// e.g. `a.push(v)`
+			if (/^(?:add|push|set|splice|unshift)$/u.test(method ?? '')) {
+				return isContainerChanged((call.callee as TSESTree.MemberExpression).object) ?? isWhole;
+			}
 			// `get(v, 'a')` of a library returns a part of `v`.
 			const isSearch =
 				SEARCH_METHODS.has(method ?? '') && (method !== 'get' || call.arguments.length === 1);
 			return isWhole && !isSearch;
 		}
 		// These give the object to others.
-		if (isWhole && /^(?:Promise\.|Reflect\.set)/u.test(name)) return true;
+		if (isWhole && /^(?:Object\.define|Promise\.|Reflect\.(?:define|set))/u.test(name)) return true;
 		// Unknown globals may change the object, but built-in ones don't.
 		if (
 			!/^(?:[$A-Z]|console\.|(?:local|session)Storage\.|encode|is|parse|structured)/u.test(name)
@@ -346,7 +365,7 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		if (
 			name === 'Object.assign' &&
 			target.type !== 'ObjectExpression' &&
-			isTargetChanged(target, true)
+			(isContainerChanged(target) ?? true)
 		) {
 			return true;
 		}
