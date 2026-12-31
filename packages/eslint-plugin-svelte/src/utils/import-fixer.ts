@@ -106,7 +106,8 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 	}
 }
 
-function getImportedName(specifier: TSESTree.ImportClause): string | null {
+/** Returns the export that the given specifier imports, or `null` for a namespace or a type. */
+export function getImportedName(specifier: TSESTree.ImportClause): string | null {
 	if (specifier.type === 'ImportDefaultSpecifier') {
 		return 'default';
 	}
@@ -123,7 +124,10 @@ function isNameUsed(context: RuleContext, name: string): boolean {
 	return (
 		sourceCode.scopeManager.scopes.some(
 			(scope) =>
-				scope.set.has(name) ||
+				// The global scope also has the configured globals, such as the ones of browsers.
+				(scope.type === 'global'
+					? Boolean(scope.set.get(name)?.defs.length)
+					: scope.set.has(name)) ||
 				scope.references.some((reference) => reference.identifier.name === name)
 		) ||
 		// JSDoc can also declare types or use global ones, e.g. `@import { name } from './types'` or `@type {name}`.
