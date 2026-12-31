@@ -44,11 +44,11 @@ const MAX_COMBINATIONS = 100;
 const PROBLEMS = ['missing', 'pathAfterResolve', 'unverified'] as const;
 
 function problemOf(url: Url, isLink: boolean): (typeof PROBLEMS)[number] | null {
-	if (url === null || url === FALSY) return isLink ? null : 'unverified';
+	if (url === null || url === FALSY || url === FALSY_TEXT) return isLink ? null : 'unverified';
 	// Browsers ignore these characters.
 	// eslint-disable-next-line no-control-regex -- U+0000 to U+0020 is intended
 	const text = String(url).replace(/^[\u0000-\u0020]+|[\t\n\r]/gu, '');
-	if (text === FALSY_TEXT || /^(?:$|[#?])/u.test(text) || text.startsWith(OPEN)) return null;
+	if (/^(?:$|[#?])/u.test(text) || text.startsWith(OPEN)) return null;
 	if (text.startsWith(SOMETIMES_RESOLVED)) return 'missing';
 	if (text.startsWith(RESOLVED)) {
 		const suffix = text.slice(1);
@@ -480,14 +480,15 @@ class UrlEvaluator {
 			}
 			if (!isLiteralObject(object)) return [''];
 			if (purpose !== 'objects' && !this.isUnchanged(object)) return [null];
-			return this.propertiesOfLiteral(object, key);
+			return this.propertiesOfLiteral(object, key, purpose);
 		});
 	}
 
-	private propertiesOfLiteral(object: LiteralObject, key: Key): Source[] {
+	private propertiesOfLiteral(object: LiteralObject, key: Key, purpose: Purpose): Source[] {
 		if (object.type === 'ArrayExpression') {
 			const items = object.elements;
-			if (key === ITEMS) return items.map(itemOf);
+			// `links[i]` can be each item.
+			if (key === ITEMS || (key === null && purpose === 'objects')) return items.map(itemOf);
 			if (key === null) return [null];
 			// `length` and the methods.
 			if (!/^\d+$/u.test(key)) return [''];
@@ -625,9 +626,15 @@ class UrlEvaluator {
 		const isWritten =
 			!isInferred && this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
+		const canBeFalsy = (type.isUnion() ? type.types : [type]).some((it) =>
+			/^(?:string|number|bigint|false|0|"")$/u.test(checker.typeToString(it))
+		);
 		return urls.flatMap((url): Url[] => {
-			if (url === null) return isNullable ? [null] : [];
-			if (url === FALSY) return [isNullable ? FALSY : FALSY_TEXT];
+			// The type of `links[0]` does not show that the item can be missing.
+			if (url === null) return isNullable || (isMember && !symbol) ? [null] : [];
+			if ((url === FALSY || url === FALSY_TEXT) && !isNullable) {
+				return canBeFalsy ? [FALSY_TEXT] : [];
+			}
 			if (url === UNKNOWN && isResolved) return isNullable ? [RESOLVED, null] : [RESOLVED];
 			if (url === UNKNOWN && !isNullable) return NOT_NULLISH;
 			return [isWritten && url && !String(url).startsWith(OPEN) ? RESOLVED : url];
@@ -702,6 +709,8 @@ function patternOf(
 	parent: TSESTree.Node | AST.SvelteNode
 ): TSESTree.DestructuringPattern | null {
 	if (parent.type === 'VariableDeclarator') return parent.id;
+	// `items = []`
+	if (parent.type === 'AssignmentPattern') return parent.left;
 	if (parent.type === 'SvelteEachBlock' && parent.expression === node) return parent.context;
 	if (parent.type === 'ForOfStatement') {
 		return 'declarations' in parent.left ? parent.left.declarations[0].id : null;
