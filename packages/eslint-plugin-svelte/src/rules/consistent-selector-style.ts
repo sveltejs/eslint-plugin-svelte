@@ -18,10 +18,8 @@ type HTMLElementLike = AST.SvelteHTMLElement | AST.SvelteSpecialElement;
 interface Selections {
 	/** The elements by their class or ID */
 	known: Map<string, HTMLElementLike[]>;
-	/** Whether an attribute has a value that is not known, e.g. `class={name}` */
-	hasUnknownValue: boolean;
-	/** Whether a spread can set the attribute, e.g. `{...props}` */
-	hasSpread: boolean;
+	/** Whether an element can have a class or ID that is not known, e.g. `class={name}` or `{...props}` */
+	hasUnknown: boolean;
 }
 
 export default createRule('consistent-selector-style', {
@@ -78,12 +76,8 @@ export default createRule('consistent-selector-style', {
 
 		const whitelistedClasses: string[] = [];
 
-		const classSelections: Selections = {
-			known: new Map(),
-			hasUnknownValue: false,
-			hasSpread: false
-		};
-		const idSelections: Selections = { known: new Map(), hasUnknownValue: false, hasSpread: false };
+		const classSelections: Selections = { known: new Map(), hasUnknown: false };
+		const idSelections: Selections = { known: new Map(), hasUnknown: false };
 		const typeSelections = new Map<string, HTMLElementLike[]>();
 		/** `<svelte:element>` can be any element, so type selectors can also match it. */
 		let hasSvelteElement = false;
@@ -112,13 +106,10 @@ export default createRule('consistent-selector-style', {
 			if (attribute === undefined) {
 				return;
 			}
-			if (attribute.type === 'SvelteSpreadAttribute') {
-				target.hasSpread = true;
-				return;
-			}
-			const text = findKnownText(context, attribute);
+			const text =
+				attribute.type === 'SvelteSpreadAttribute' ? null : findKnownText(context, attribute);
 			if (text === null) {
-				target.hasUnknownValue = true;
+				target.hasUnknown = true;
 				return;
 			}
 			for (const name of new Set(attributeName === 'class' ? text.split(/\s+/u) : [text])) {
@@ -185,11 +176,7 @@ export default createRule('consistent-selector-style', {
 		 * Checks a class selector
 		 */
 		function checkClassSelector(node: SelectorClass): void {
-			if (
-				classSelections.hasUnknownValue ||
-				classSelections.hasSpread ||
-				whitelistedClasses.includes(node.value)
-			) {
+			if (classSelections.hasUnknown || whitelistedClasses.includes(node.value)) {
 				return;
 			}
 			const selection = classSelections.known.get(node.value) ?? [];
@@ -218,9 +205,6 @@ export default createRule('consistent-selector-style', {
 		 * Checks an ID selector
 		 */
 		function checkIdSelector(node: SelectorIdentifier): void {
-			if (idSelections.hasUnknownValue) {
-				return;
-			}
 			const selection = idSelections.known.get(node.value) ?? [];
 			for (const styleValue of style) {
 				if (styleValue === 'class') {
@@ -233,7 +217,7 @@ export default createRule('consistent-selector-style', {
 				if (styleValue === 'id') {
 					return;
 				}
-				if (styleValue === 'type' && !idSelections.hasSpread && canUseTypeSelector(selection)) {
+				if (styleValue === 'type' && !idSelections.hasUnknown && canUseTypeSelector(selection)) {
 					context.report({
 						messageId: 'idShouldBeType',
 						loc: styleSelectorNodeLoc(node) as AST.SourceLocation
