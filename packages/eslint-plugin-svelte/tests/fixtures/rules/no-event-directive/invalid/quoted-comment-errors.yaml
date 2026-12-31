@@ -18,51 +18,12 @@
 - message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
   line: 6
   column: 8
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: |
-        <script>
-        	const handler = () => {};
-        </script>
-
-        <input onfocus={handler} /* block */ />
-        <input onfocus={handler} // line
-        />
-        <input onfocus={handler}/>
-        <input onfocus={handler}>
+  suggestions: null
 - message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
   line: 8
   column: 8
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: |
-        <script>
-        	const handler = () => {};
-        </script>
-
-        <input onfocus={handler} /* block */ />
-        <input onfocus={handler} // line
-        />
-        <input onfocus={handler}/>
-        <input onfocus={handler}>
+  suggestions: null
 - message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
   line: 9
   column: 8
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: |
-        <script>
-        	const handler = () => {};
-        </script>
-
-        <input onfocus={handler} /* block */ />
-        <input onfocus={handler} // line
-        />
-        <input onfocus={handler}/>
-        <input onfocus={handler}>
+  suggestions: null

@@ -25,66 +25,12 @@
     instead."
   line: 7
   column: 20
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	export let disabled;
-        	const handler = () => {};
-        </script>
-
-
-        <button disabled onpointerovercapture={handler}><span>a</span></button>
-
-        <button {disabled} onmouseenter={handler}><span>b</span></button>
-
-        <input {disabled} oninput={handler} />
-
-        <fieldset {disabled}><button
-        onclick={handler}><span>c</span></button></fieldset>
+  suggestions: null
 - message: "`on:input` is deprecated. Use the event attribute `oninput` instead."
   line: 8
   column: 19
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	export let disabled;
-        	const handler = () => {};
-        </script>
-
-
-        <button disabled onpointerovercapture={handler}><span>a</span></button>
-
-        <button {disabled} onmouseenter={handler}><span>b</span></button>
-
-        <input {disabled} oninput={handler} />
-
-        <fieldset {disabled}><button
-        onclick={handler}><span>c</span></button></fieldset>
+  suggestions: null
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 9
   column: 30
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	export let disabled;
-        	const handler = () => {};
-        </script>
-
-
-        <button disabled onpointerovercapture={handler}><span>a</span></button>
-
-        <button {disabled} onmouseenter={handler}><span>b</span></button>
-
-        <input {disabled} oninput={handler} />
-
-        <fieldset {disabled}><button
-        onclick={handler}><span>c</span></button></fieldset>
+  suggestions: null

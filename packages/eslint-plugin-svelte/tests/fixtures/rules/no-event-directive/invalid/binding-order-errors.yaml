@@ -18,34 +18,8 @@
 - message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead."
   line: 8
   column: 8
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: |
-        <script>
-        	let value = 'old';
-        	let element;
-        	const log = () => console.log(value);
-        </script>
-
-        <input bind:value onkeydown={log} />
-        <input onfocus={log} bind:value />
-        <div onclick={log} bind:this={element}></div>
+  suggestions: null
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 9
   column: 6
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: |
-        <script>
-        	let value = 'old';
-        	let element;
-        	const log = () => console.log(value);
-        </script>
-
-        <input bind:value onkeydown={log} />
-        <input onfocus={log} bind:value />
-        <div onclick={log} bind:this={element}></div>
+  suggestions: null

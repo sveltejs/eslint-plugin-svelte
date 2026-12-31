@@ -218,7 +218,9 @@ export default createRule('no-event-directive', {
 					};
 
 					const suggest: SuggestionReportDescriptor[] = [];
-					if (elementDirectives.includes(node) ? canConvertElements : canConvert(node)) {
+					// Only the first directive has the suggestion for all of them. ESLint creates the text of
+					// every suggestion, so one for each directive would be slow in large files.
+					if (isInGroup ? canConvertElements && node === elementDirectives[0] : canConvert(node)) {
 						const targets = isInGroup ? elementDirectives : [node];
 						suggest.push({
 							messageId: isInGroup ? 'useAttributes' : 'useAttribute',

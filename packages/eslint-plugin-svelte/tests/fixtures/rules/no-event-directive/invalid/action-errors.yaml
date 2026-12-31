@@ -25,92 +25,16 @@
     instead."
   line: 6
   column: 25
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	const action = () => {};
-        	const handler = () => {};
-        </script>
-
-
-        <div onclick={handler} onintrostart={handler} use:action>text
-        {action.name}<!-- comment --></div>
-
-        <div onclick={handler}><input use:action /></div>
-
-        <div {@attach action} onclick={handler}></div>
-
-        <svelte:element this={'div'} use:action
-        onclick={handler}><b>a</b></svelte:element>
+  suggestions: null
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 7
   column: 6
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	const action = () => {};
-        	const handler = () => {};
-        </script>
-
-
-        <div onclick={handler} onintrostart={handler} use:action>text
-        {action.name}<!-- comment --></div>
-
-        <div onclick={handler}><input use:action /></div>
-
-        <div {@attach action} onclick={handler}></div>
-
-        <svelte:element this={'div'} use:action
-        onclick={handler}><b>a</b></svelte:element>
+  suggestions: null
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 8
   column: 23
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	const action = () => {};
-        	const handler = () => {};
-        </script>
-
-
-        <div onclick={handler} onintrostart={handler} use:action>text
-        {action.name}<!-- comment --></div>
-
-        <div onclick={handler}><input use:action /></div>
-
-        <div {@attach action} onclick={handler}></div>
-
-        <svelte:element this={'div'} use:action
-        onclick={handler}><b>a</b></svelte:element>
+  suggestions: null
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
   line: 9
   column: 41
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	const action = () => {};
-        	const handler = () => {};
-        </script>
-
-
-        <div onclick={handler} onintrostart={handler} use:action>text
-        {action.name}<!-- comment --></div>
-
-        <div onclick={handler}><input use:action /></div>
-
-        <div {@attach action} onclick={handler}></div>
-
-        <svelte:element this={'div'} use:action
-        onclick={handler}><b>a</b></svelte:element>
+  suggestions: null

@@ -37,7 +37,7 @@ This rule reports `on:` directives, which are deprecated in Svelte 5. Use event 
 <Foo on:change={handler} />
 ```
 
-The rule gives a suggestion that uses event attributes. Svelte does not allow mixing `on:` directives and event attributes on elements in one component, so the suggestion on an element changes every `on:` directive on elements in the file.
+The rule gives a suggestion that uses event attributes. Svelte does not allow mixing `on:` directives and event attributes on elements in one component, so one suggestion changes every `on:` directive on elements in the file. It is on the first of them.
 
 Event attributes are not the same as `on:` directives, so check the handlers before you apply the suggestion. Svelte [delegates](https://svelte.dev/docs/svelte/basic-markup#Events-Event-delegation) common events such as `click` and `input`. The handler runs on the root of the app, after the listeners that actions and other libraries add to elements. `stopPropagation()` in such a listener also stops the handler, and events that do not bubble do not reach it.
 
