@@ -63,22 +63,27 @@ export default createRule('prefer-style-directive', {
 				return null;
 			}
 			const directives = new Map<string, string>();
-			for (const [index, node] of root.nodes.entries()) {
+			for (const node of root.nodes) {
+				if (node.type !== 'decl') return null;
+				const prop = node.prop.name;
+				const value = node.value.value;
+				// The parser repairs invalid CSS, e.g. `_color: red` or `--a: 1px color: red`.
+				const text = sourceCode.text.slice(...node.range).replace(/;$/u, '');
+				const colon = text.indexOf(':');
 				if (
-					node.type !== 'decl' ||
-					// The parser splits `--a: 1px color: red` into two declarations that overlap.
-					node.range[0] < (root.nodes[index - 1]?.range[1] ?? 0) ||
-					!/^[\w-]+$/u.test(node.prop.name) ||
-					!node.value.value ||
-					node.value.value.includes(';')
+					!/^[\w-]+$/u.test(prop) ||
+					!value ||
+					value.includes(';') ||
+					text.slice(0, colon).trim() !== prop ||
+					text.slice(colon + 1).trim() !== value
 				) {
 					return null;
 				}
 				// Custom properties are case-sensitive.
-				const name = node.prop.name.startsWith('--')
-					? node.prop.name
-					: node.prop.name.toLowerCase();
-				directives.set(name, `style:${node.prop.name}="${node.value.value}"`);
+				directives.set(
+					prop.startsWith('--') ? prop : prop.toLowerCase(),
+					`style:${prop}="${value}"`
+				);
 			}
 			// The directives have the order of the source code, but a property can't be set twice.
 			return directives.size === root.nodes.length ? [...directives.values()].join(' ') : null;
@@ -178,7 +183,13 @@ export default createRule('prefer-style-directive', {
 					parent: AST.SvelteStartTag;
 				}
 			) {
-				if (!isHTMLElementLike(node.parent.parent) || node.key.name !== 'style') {
+				const element = node.parent.parent;
+				if (
+					!isHTMLElementLike(element) ||
+					node.key.name !== 'style' ||
+					// `style` of `<slot>` is a prop.
+					(element.kind === 'html' && element.name.name === 'slot')
+				) {
 					return;
 				}
 				const root = parseStyleAttributeValue(node, context);
