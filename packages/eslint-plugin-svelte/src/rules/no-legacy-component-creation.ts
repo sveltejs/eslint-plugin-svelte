@@ -1,7 +1,7 @@
 import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
 import { findVariable } from '../utils/ast-utils.js';
-import { prepareImport } from '../utils/import-fixer.js';
+import { getImportedName, prepareImport } from '../utils/import-fixer.js';
 import type { RuleContext, SuggestionReportDescriptor } from '../types.js';
 
 /** Options that `mount` also accepts. */
@@ -74,11 +74,13 @@ export default createRule('no-legacy-component-creation', {
 
 		return {
 			NewExpression(node: TSESTree.NewExpression) {
-				const { callee } = node;
-				const options = node.arguments[0];
+				if (node.arguments.length !== 1) {
+					return;
+				}
+				const callee = skipTypes(node.callee);
+				const options = skipTypes(node.arguments[0]);
 				if (
 					callee.type !== 'Identifier' ||
-					node.arguments.length !== 1 ||
 					options.type !== 'ObjectExpression' ||
 					!options.properties.some((property) => getKeyName(property) === 'target') ||
 					!isSvelteComponent(context, callee)
@@ -88,12 +90,27 @@ export default createRule('no-legacy-component-creation', {
 				context.report({
 					node,
 					messageId: 'unexpected',
-					suggest: getSuggestions(node, callee, options)
+					// The types can be wrong for `mount`.
+					suggest:
+						callee === node.callee && options === node.arguments[0]
+							? getSuggestions(node, callee, options)
+							: []
 				});
 			}
 		};
 	}
 });
+
+/** Skips the TypeScript syntax around an expression, e.g. `as`. */
+function skipTypes(node: TSESTree.CallExpressionArgument): TSESTree.CallExpressionArgument {
+	return node.type === 'TSAsExpression' ||
+		node.type === 'TSTypeAssertion' ||
+		node.type === 'TSNonNullExpression' ||
+		node.type === 'TSSatisfiesExpression' ||
+		node.type === 'TSInstantiationExpression'
+		? skipTypes(node.expression)
+		: node;
+}
 
 function getKeyName(property: TSESTree.ObjectLiteralElement): string | null {
 	if (property.type !== 'Property' || property.computed) {
@@ -107,7 +124,8 @@ function isSvelteComponent(context: RuleContext, node: TSESTree.Identifier): boo
 	const definition = findVariable(context, node)?.defs[0];
 	return (
 		definition?.type === 'ImportBinding' &&
-		definition.node.type === 'ImportDefaultSpecifier' &&
+		definition.node.type !== 'TSImportEqualsDeclaration' &&
+		getImportedName(definition.node) === 'default' &&
 		(definition.parent as TSESTree.ImportDeclaration).source.value.endsWith('.svelte')
 	);
 }
@@ -118,7 +136,7 @@ function isSvelteComponent(context: RuleContext, node: TSESTree.Identifier): boo
  */
 function isInstanceUnused(context: RuleContext, node: TSESTree.NewExpression): boolean {
 	const { parent } = node;
-	if (parent.type === 'ExpressionStatement') {
+	if (parent.type === 'ExpressionStatement' || parent.type === 'ExportDefaultDeclaration') {
 		return true;
 	}
 	if (

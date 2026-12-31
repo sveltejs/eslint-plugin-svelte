@@ -106,7 +106,8 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 	}
 }
 
-function getImportedName(specifier: TSESTree.ImportClause): string | null {
+/** Returns the export that the given specifier imports, or `null` for a namespace or a type. */
+export function getImportedName(specifier: TSESTree.ImportClause): string | null {
 	if (specifier.type === 'ImportDefaultSpecifier') {
 		return 'default';
 	}
