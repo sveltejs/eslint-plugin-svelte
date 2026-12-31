@@ -66,17 +66,17 @@ const IMMEDIATE_CALLBACKS = new Map([
 /** The known functions that are methods of a global object. */
 const GLOBAL_METHODS = new Set(['$effect.pre', 'Array.from']);
 
-/** The nodes that do not always evaluate all of their children, and the child that is always evaluated. */
+/** The nodes that do not always evaluate all of their children, and the children that are always evaluated. */
 const EVALUATED_CHILDREN = new Map([
-	['AssignmentPattern', 'left'],
-	['ConditionalExpression', 'test'],
-	['DoWhileStatement', 'body'],
-	['ForInStatement', 'right'],
-	['ForOfStatement', 'right'],
-	['ForStatement', 'init'],
-	['IfStatement', 'test'],
-	['LogicalExpression', 'left'],
-	['WhileStatement', 'test']
+	['AssignmentPattern', ['left']],
+	['ConditionalExpression', ['test']],
+	['DoWhileStatement', ['body']],
+	['ForInStatement', ['right']],
+	['ForOfStatement', ['right']],
+	['ForStatement', ['init', 'test']],
+	['IfStatement', ['test']],
+	['LogicalExpression', ['left']],
+	['WhileStatement', ['test']]
 ]);
 
 /** The nodes that contain a list of statements. */
@@ -364,10 +364,14 @@ export default createRule('valid-context-access', {
 			while (child.parent && !isFunction(child.parent)) {
 				const { parent } = child;
 				if (STATEMENT_LISTS.has(parent.type)) return child;
-				const key = EVALUATED_CHILDREN.get(parent.type);
-				if (key && parent[key as keyof typeof parent] !== child) return null;
+				const keys = EVALUATED_CHILDREN.get(parent.type);
+				const evaluated: unknown[] | undefined = keys?.map(
+					(key) => parent[key as keyof typeof parent]
+				);
+				if (evaluated?.includes(child) === false) return null;
 				if (
 					parent.type === 'AssignmentExpression' &&
+					parent.right === child &&
 					/^(?:&&|\|\||\?\?)=$/u.test(parent.operator)
 				) {
 					return null;
