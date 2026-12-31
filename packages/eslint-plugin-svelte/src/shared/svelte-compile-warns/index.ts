@@ -12,7 +12,6 @@ import { transform as transformWithSass } from './transform/sass.js';
 import { transform as transformWithLess } from './transform/less.js';
 import { transform as transformWithStylus } from './transform/stylus.js';
 import type { IgnoreItem } from './ignore-comment.js';
-import { getSvelteIgnoreItems } from './ignore-comment.js';
 import { extractLeadingComments } from './extract-leading-comments.js';
 import { findAttribute, getLangValue } from '../../utils/ast-utils.js';
 import { getSvelteVersion } from '../../utils/svelte-context.js';
@@ -93,16 +92,14 @@ export function getSvelteCompileWarnings(context: RuleContext): SvelteCompileWar
 }
 
 /**
- * Get the `svelte-ignore` comment items that do not ignore any warning.
+ * Get the items of the given `svelte-ignore` comments that do not ignore any warning.
  * This compiles the code without the comments to know what is reported when they are absent.
  */
 export function getUnusedSvelteIgnores(
-	context: RuleContext
+	context: RuleContext,
+	ignoreComments: IgnoreItem[]
 ): Pick<SvelteCompileWarnings, 'kind' | 'runes'> & { unusedIgnores: IgnoreItem[] } {
 	const { stripStyleElements } = transformStyles(context);
-	const ignoreComments = getSvelteIgnoreItems(context).filter(
-		(item): item is IgnoreItem => item.code != null
-	);
 	const { warnings, kind, runes } = compile(
 		context,
 		buildStrippedText(context, ignoreComments, stripStyleElements)

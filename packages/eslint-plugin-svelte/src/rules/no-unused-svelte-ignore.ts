@@ -45,7 +45,7 @@ export default createRule('no-unused-svelte-ignore', {
 			return {};
 		}
 
-		const result = getUnusedSvelteIgnores(context);
+		const result = getUnusedSvelteIgnores(context, ignoreComments);
 		if (result.kind === 'error') {
 			return {};
 		}
