@@ -1,0 +1,14 @@
+- message: "`on:resize` is deprecated. Use the event attribute `onresize` instead.
+    A binding of this element can use the same event, and the attribute can run
+    in a different order. Svelte does not allow mixing both syntaxes, so change
+    all `on:` directives on elements in this file together."
+  line: 7
+  column: 32
+  suggestions: null
+- message: "`on:timeupdate` is deprecated. Use the event attribute `ontimeupdate`
+    instead. A binding of this element can use the same event, and the attribute
+    can run in a different order. Svelte does not allow mixing both syntaxes, so
+    change all `on:` directives on elements in this file together."
+  line: 8
+  column: 32
+  suggestions: null

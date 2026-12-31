@@ -1,58 +1,4 @@
 - message: "`on:ended` is deprecated. Use the event attribute `onended` instead."
-  line: 8
-  column: 33
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	let width;
-        	let focused;
-        	let html;
-        	const handler = () => {};
-        </script>
-
-
-        <video bind:clientWidth={width} onended={handler}
-        onresize={handler}></video>
-
-        <audio bind:contentRect={width} onplay={handler}></audio>
-
-        <video bind:focused onpause={handler}></video>
-
-        <input bind:focused onfocusout={handler} />
-
-        <div contenteditable="true" bind:innerHTML={html}
-        onblur={handler}></div>
-- message: "`on:resize` is deprecated. Use the event attribute `onresize` instead."
-  line: 8
-  column: 52
-  suggestions:
-    - desc: Use event attributes for all `on:` directives on elements in this file.
-        They can run in a different order.
-      messageId: useAttributes
-      output: >
-        <script>
-        	let width;
-        	let focused;
-        	let html;
-        	const handler = () => {};
-        </script>
-
-
-        <video bind:clientWidth={width} onended={handler}
-        onresize={handler}></video>
-
-        <audio bind:contentRect={width} onplay={handler}></audio>
-
-        <video bind:focused onpause={handler}></video>
-
-        <input bind:focused onfocusout={handler} />
-
-        <div contenteditable="true" bind:innerHTML={html}
-        onblur={handler}></div>
-- message: "`on:play` is deprecated. Use the event attribute `onplay` instead."
   line: 9
   column: 33
   suggestions:
@@ -64,6 +10,7 @@
         	let width;
         	let focused;
         	let html;
+        	let time;
         	const handler = () => {};
         </script>
 
@@ -75,13 +22,17 @@
 
         <video bind:focused onpause={handler}></video>
 
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
+
         <input bind:focused onfocusout={handler} />
 
         <div contenteditable="true" bind:innerHTML={html}
         onblur={handler}></div>
-- message: "`on:pause` is deprecated. Use the event attribute `onpause` instead."
-  line: 10
-  column: 21
+- message: "`on:resize` is deprecated. Use the event attribute `onresize` instead."
+  line: 9
+  column: 52
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
         They can run in a different order.
@@ -91,6 +42,7 @@
         	let width;
         	let focused;
         	let html;
+        	let time;
         	const handler = () => {};
         </script>
 
@@ -102,11 +54,47 @@
 
         <video bind:focused onpause={handler}></video>
 
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
+
         <input bind:focused onfocusout={handler} />
 
         <div contenteditable="true" bind:innerHTML={html}
         onblur={handler}></div>
-- message: "`on:focusout` is deprecated. Use the event attribute `onfocusout` instead."
+- message: "`on:play` is deprecated. Use the event attribute `onplay` instead."
+  line: 10
+  column: 33
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let focused;
+        	let html;
+        	let time;
+        	const handler = () => {};
+        </script>
+
+
+        <video bind:clientWidth={width} onended={handler}
+        onresize={handler}></video>
+
+        <audio bind:contentRect={width} onplay={handler}></audio>
+
+        <video bind:focused onpause={handler}></video>
+
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
+
+        <input bind:focused onfocusout={handler} />
+
+        <div contenteditable="true" bind:innerHTML={html}
+        onblur={handler}></div>
+- message: "`on:pause` is deprecated. Use the event attribute `onpause` instead."
   line: 11
   column: 21
   suggestions:
@@ -118,6 +106,7 @@
         	let width;
         	let focused;
         	let html;
+        	let time;
         	const handler = () => {};
         </script>
 
@@ -129,12 +118,112 @@
 
         <video bind:focused onpause={handler}></video>
 
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
+
+        <input bind:focused onfocusout={handler} />
+
+        <div contenteditable="true" bind:innerHTML={html}
+        onblur={handler}></div>
+- message: "`on:play` is deprecated. Use the event attribute `onplay` instead."
+  line: 12
+  column: 32
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let focused;
+        	let html;
+        	let time;
+        	const handler = () => {};
+        </script>
+
+
+        <video bind:clientWidth={width} onended={handler}
+        onresize={handler}></video>
+
+        <audio bind:contentRect={width} onplay={handler}></audio>
+
+        <video bind:focused onpause={handler}></video>
+
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
+
+        <input bind:focused onfocusout={handler} />
+
+        <div contenteditable="true" bind:innerHTML={html}
+        onblur={handler}></div>
+- message: "`on:ended` is deprecated. Use the event attribute `onended` instead."
+  line: 13
+  column: 32
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let focused;
+        	let html;
+        	let time;
+        	const handler = () => {};
+        </script>
+
+
+        <video bind:clientWidth={width} onended={handler}
+        onresize={handler}></video>
+
+        <audio bind:contentRect={width} onplay={handler}></audio>
+
+        <video bind:focused onpause={handler}></video>
+
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
+
+        <input bind:focused onfocusout={handler} />
+
+        <div contenteditable="true" bind:innerHTML={html}
+        onblur={handler}></div>
+- message: "`on:focusout` is deprecated. Use the event attribute `onfocusout` instead."
+  line: 14
+  column: 21
+  suggestions:
+    - desc: Use event attributes for all `on:` directives on elements in this file.
+        They can run in a different order.
+      messageId: useAttributes
+      output: >
+        <script>
+        	let width;
+        	let focused;
+        	let html;
+        	let time;
+        	const handler = () => {};
+        </script>
+
+
+        <video bind:clientWidth={width} onended={handler}
+        onresize={handler}></video>
+
+        <audio bind:contentRect={width} onplay={handler}></audio>
+
+        <video bind:focused onpause={handler}></video>
+
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
+
         <input bind:focused onfocusout={handler} />
 
         <div contenteditable="true" bind:innerHTML={html}
         onblur={handler}></div>
 - message: "`on:blur` is deprecated. Use the event attribute `onblur` instead."
-  line: 12
+  line: 15
   column: 51
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
@@ -145,6 +234,7 @@
         	let width;
         	let focused;
         	let html;
+        	let time;
         	const handler = () => {};
         </script>
 
@@ -155,6 +245,10 @@
         <audio bind:contentRect={width} onplay={handler}></audio>
 
         <video bind:focused onpause={handler}></video>
+
+        <video bind:videoWidth={width} onplay={handler}></video>
+
+        <video bind:currentTime={time} onended={handler}></video>
 
         <input bind:focused onfocusout={handler} />
 

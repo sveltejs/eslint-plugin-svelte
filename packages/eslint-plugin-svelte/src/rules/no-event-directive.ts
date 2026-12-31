@@ -42,11 +42,24 @@ const DELEGATED_EVENTS = [
 	'touchstart'
 ];
 
-/** The events that `bind:` listens to. Other bindings do not use events, except on media. */
+/**
+ * The events that `bind:` listens to in any version of Svelte 5.
+ * Bindings that are not in this list may use any event.
+ */
 const BINDING_EVENTS: Record<string, string[]> = {
 	activeElement: ['focusin', 'focusout'],
+	borderBoxSize: [],
+	buffered: ['loadedmetadata', 'progress', 'timeupdate', 'seeking', 'emptied'],
 	checked: ['change'],
+	clientHeight: [],
+	clientWidth: [],
+	contentBoxSize: [],
+	contentRect: [],
+	currentTime: ['timeupdate'],
+	devicePixelContentBoxSize: [],
 	devicePixelRatio: ['resize'],
+	duration: ['durationchange'],
+	ended: ['timeupdate', 'ended'],
 	files: ['change'],
 	focused: ['focus', 'blur'],
 	fullscreenElement: ['fullscreenchange'],
@@ -56,63 +69,39 @@ const BINDING_EVENTS: Record<string, string[]> = {
 	innerHTML: ['input'],
 	innerText: ['input'],
 	innerWidth: ['resize'],
+	muted: ['volumechange'],
 	naturalHeight: ['load'],
 	naturalWidth: ['load'],
+	offsetHeight: [],
+	offsetWidth: [],
 	online: ['online', 'offline'],
 	open: ['toggle'],
 	outerHeight: ['resize'],
 	outerWidth: ['resize'],
+	paused: ['play', 'pause', 'canplay', 'emptied'],
+	playbackRate: ['ratechange'],
+	played: ['timeupdate', 'emptied'],
 	pointerLockElement: ['pointerlockchange'],
+	readyState: [
+		'loadedmetadata',
+		'loadeddata',
+		'canplay',
+		'canplaythrough',
+		'playing',
+		'waiting',
+		'emptied'
+	],
 	scrollX: ['scroll'],
 	scrollY: ['scroll'],
+	seekable: ['loadedmetadata', 'durationchange', 'emptied'],
+	seeking: ['seeking', 'seeked', 'emptied'],
 	textContent: ['input'],
-	visibilityState: ['visibilitychange']
+	this: [],
+	videoHeight: ['resize'],
+	videoWidth: ['resize'],
+	visibilityState: ['visibilitychange'],
+	volume: ['volumechange']
 };
-
-/** The bindings of `<audio>` and `<video>`. Their events depend on the Svelte version. */
-const MEDIA_BINDINGS = [
-	'buffered',
-	'currentTime',
-	'duration',
-	'ended',
-	'muted',
-	'paused',
-	'playbackRate',
-	'played',
-	'readyState',
-	'seekable',
-	'seeking',
-	'videoHeight',
-	'videoWidth',
-	'volume'
-];
-
-/** The events that the bindings of `<audio>` and `<video>` may listen to. */
-const MEDIA_EVENTS = [
-	'abort',
-	'canplay',
-	'canplaythrough',
-	'durationchange',
-	'emptied',
-	'ended',
-	'error',
-	'loadeddata',
-	'loadedmetadata',
-	'loadstart',
-	'pause',
-	'play',
-	'playing',
-	'progress',
-	'ratechange',
-	'resize',
-	'seeked',
-	'seeking',
-	'stalled',
-	'suspend',
-	'timeupdate',
-	'volumechange',
-	'waiting'
-];
 
 /** Svelte replays the `load` and `error` events of these elements when it hydrates them. */
 const REPLAYED_ELEMENTS = [
@@ -336,6 +325,11 @@ function getAttributeWarnings(
 			'With server-side rendering, Svelte also calls the attribute for an event that fired before hydration. The handler may run when it did not before.'
 		);
 	}
+	if (mayMissSetupEvents(node)) {
+		warnings.push(
+			'The attribute receives events that actions, attachments or child elements fire during their setup, but the directive does not.'
+		);
+	}
 	if (hasSpread) {
 		warnings.push(
 			`The spread attribute may also have \`${attributeName}\`, and only the last one is used. Combine the handlers in one function.`
@@ -410,7 +404,7 @@ function convert(
 	if (!quoted) {
 		return fixer.replaceText(node.key, getAttributeName(node));
 	}
-	const isBeforeSeparator = [' ', '\t', '\r', '\n', '/', '>'].includes(text[end]);
+	const isBeforeSeparator = /^(?:\s|\/?>)/u.test(text.slice(end, end + 2));
 	return fixer.replaceTextRange(
 		[node.key.range[0], end],
 		`${getAttributeName(node)}=${quoted[2]}${isBeforeSeparator ? '' : ' '}`
@@ -587,6 +581,31 @@ function isReplayed(node: AST.SvelteEventHandlerDirective): boolean {
 	);
 }
 
+/**
+ * Checks whether the directive can miss events that the event attribute receives.
+ * On elements with `use:`, Svelte adds directives in the order of the attributes and after the child
+ * elements are set up, but it adds event attributes before that.
+ */
+function mayMissSetupEvents(node: AST.SvelteEventHandlerDirective): boolean {
+	const element = node.parent.parent;
+	const { attributes } = node.parent;
+	return (
+		element.type === 'SvelteElement' &&
+		element.kind === 'html' &&
+		attributes.some((attr) => attr.type === 'SvelteDirective' && attr.kind === 'Action') &&
+		(attributes
+			.slice(0, attributes.indexOf(node))
+			.some(
+				(attr) =>
+					attr.type === 'SvelteAttachTag' ||
+					(attr.type === 'SvelteDirective' && attr.kind === 'Action')
+			) ||
+			element.children.some(
+				(child) => !['SvelteText', 'SvelteMustacheTag', 'SvelteHTMLComment'].includes(child.type)
+			))
+	);
+}
+
 function isDelegated(node: AST.SvelteEventHandlerDirective): boolean {
 	return !node.key.modifiers.includes('capture') && DELEGATED_EVENTS.includes(node.key.name.name);
 }
@@ -599,9 +618,6 @@ function isBindingEvent(node: AST.SvelteEventHandlerDirective): boolean {
 	return node.parent.attributes.some((attr) => {
 		if (attr.type !== 'SvelteDirective' || attr.kind !== 'Binding') return false;
 		const name = attr.key.name.name;
-		if (MEDIA_BINDINGS.includes(name)) {
-			return MEDIA_EVENTS.includes(node.key.name.name);
-		}
 		if (name === 'focused' && node.key.name.name === 'focusout') {
 			return isSpecialElement(node.parent.parent, 'svelte:window');
 		}
@@ -609,6 +625,6 @@ function isBindingEvent(node: AST.SvelteEventHandlerDirective): boolean {
 			name === 'value'
 				? [getTagNames(node.parent).includes('select') ? 'change' : 'input']
 				: BINDING_EVENTS[name];
-		return Boolean(events?.includes(node.key.name.name));
+		return events?.includes(node.key.name.name) ?? true;
 	});
 }

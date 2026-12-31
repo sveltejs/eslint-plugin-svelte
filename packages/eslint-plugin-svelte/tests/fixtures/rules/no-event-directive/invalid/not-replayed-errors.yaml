@@ -13,7 +13,7 @@
 
         <svelte:window onload={handler} />
         <img src="a.png" alt="" on:load|capture={handler} on:click={handler} />
-        <img src="a.png" alt="" use:action on:load={handler} />
+        <img src="a.png" alt="" on:load={handler} use:action />
         <video on:error={handler}></video>
         <svelte:element this={'img'} on:load={handler} />
 - message: "`on:load|capture` is deprecated. Use the event attribute
@@ -32,7 +32,7 @@
 
         <svelte:window on:load={handler} />
         <img src="a.png" alt="" onloadcapture={handler} onclick={handler} />
-        <img src="a.png" alt="" use:action onload={handler} />
+        <img src="a.png" alt="" onload={handler} use:action />
         <video onerror={handler}></video>
         <svelte:element this={'img'} onload={handler} />
 - message: "`on:click` is deprecated. Use the event attribute `onclick` instead."
@@ -50,12 +50,12 @@
 
         <svelte:window on:load={handler} />
         <img src="a.png" alt="" onloadcapture={handler} onclick={handler} />
-        <img src="a.png" alt="" use:action onload={handler} />
+        <img src="a.png" alt="" onload={handler} use:action />
         <video onerror={handler}></video>
         <svelte:element this={'img'} onload={handler} />
 - message: "`on:load` is deprecated. Use the event attribute `onload` instead."
   line: 8
-  column: 36
+  column: 25
   suggestions:
     - desc: Use event attributes for all `on:` directives on elements in this file.
         They can run in a different order.
@@ -68,7 +68,7 @@
 
         <svelte:window on:load={handler} />
         <img src="a.png" alt="" onloadcapture={handler} onclick={handler} />
-        <img src="a.png" alt="" use:action onload={handler} />
+        <img src="a.png" alt="" onload={handler} use:action />
         <video onerror={handler}></video>
         <svelte:element this={'img'} onload={handler} />
 - message: "`on:error` is deprecated. Use the event attribute `onerror` instead."
@@ -86,7 +86,7 @@
 
         <svelte:window on:load={handler} />
         <img src="a.png" alt="" onloadcapture={handler} onclick={handler} />
-        <img src="a.png" alt="" use:action onload={handler} />
+        <img src="a.png" alt="" onload={handler} use:action />
         <video onerror={handler}></video>
         <svelte:element this={'img'} onload={handler} />
 - message: "`on:load` is deprecated. Use the event attribute `onload` instead."
@@ -104,6 +104,6 @@
 
         <svelte:window on:load={handler} />
         <img src="a.png" alt="" onloadcapture={handler} onclick={handler} />
-        <img src="a.png" alt="" use:action onload={handler} />
+        <img src="a.png" alt="" onload={handler} use:action />
         <video onerror={handler}></video>
         <svelte:element this={'img'} onload={handler} />

@@ -1,0 +1,32 @@
+- message: "`on:focus` is deprecated. Use the event attribute `onfocus` instead.
+    The attribute receives events that actions, attachments or child elements
+    fire during their setup, but the directive does not. Svelte does not allow
+    mixing both syntaxes, so change all `on:` directives on elements in this
+    file together."
+  line: 6
+  column: 19
+  suggestions: null
+- message: "`on:click` is deprecated. Use the event attribute `onclick` instead.
+    The attribute receives events that actions, attachments or child elements
+    fire during their setup, but the directive does not. Svelte does not allow
+    mixing both syntaxes, so change all `on:` directives on elements in this
+    file together."
+  line: 7
+  column: 23
+  suggestions: null
+- message: "`on:focusin` is deprecated. Use the event attribute `onfocusin`
+    instead. The attribute receives events that actions, attachments or child
+    elements fire during their setup, but the directive does not. Svelte does
+    not allow mixing both syntaxes, so change all `on:` directives on elements
+    in this file together."
+  line: 8
+  column: 6
+  suggestions: null
+- message: Forwarding events with `on:focusin` is deprecated. Accept a callback
+    prop such as `onfocusin` and pass it on instead. The attribute receives
+    events that actions, attachments or child elements fire during their setup,
+    but the directive does not. Svelte does not allow mixing both syntaxes, so
+    change all `on:` directives on elements in this file together.
+  line: 9
+  column: 6
+  suggestions: null

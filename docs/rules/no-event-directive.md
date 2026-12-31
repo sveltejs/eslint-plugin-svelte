@@ -55,6 +55,7 @@ There is no suggestion for the elements of a file if one of them has one of thes
 - A spread attribute. It may contain the same event attribute, and Svelte reads the handler when the element renders, not when the event fires.
 - A handler that Svelte does not accept or warns about in an attribute, such as `on:click={a, b}`, or `on:click={onclick}` if `onclick` is not declared.
 - `load` or `error` on elements such as `<img>`, `<iframe>` or `<script>`. With server-side rendering, Svelte also calls the event attribute for an event that fired before hydration.
+- `use:` on the element, if an action or an attachment comes before the handler, or if the element has child elements. The event attribute also receives events that these fire during their setup.
 - A binding that can use the same event, such as `<input on:input={handler} bind:value>`, because the handler could run on the other side of the binding.
 - A custom element, such as `<color-picker on:change={handler}>`. Its types may not declare the event attribute, and its events often do not bubble, so a delegated handler does not receive them.
 - `<svelte:element>`, unless `this` is a known HTML tag and the handler is a function in the same file. It reads an event attribute when it renders, not when the event fires.
