@@ -1,4 +1,5 @@
 import type { AST } from 'svelte-eslint-parser';
+import type { TSESTree } from '@typescript-eslint/types';
 import type { AnyNode } from 'postcss';
 import type {
 	ClassName as SelectorClass,
@@ -6,16 +7,20 @@ import type {
 	Node as SelectorNode,
 	Tag as SelectorTag
 } from 'postcss-selector-parser';
-import { extractAttributeNames } from '../utils/attribute-names.js';
+import { findClassesInAttribute } from '../utils/ast-utils.js';
+import {
+	extractExpressionPrefixLiteral,
+	extractExpressionSuffixLiteral
+} from '../utils/expression-affixes.js';
 import { createRule } from '../utils/index.js';
+import { parseSelector } from '../utils/css-utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
 import { stripVendorPrefix } from '../utils/css-utils/index.js';
 
 interface Selections {
 	exact: Map<string, AST.SvelteHTMLElement[]>;
-	// Names that an element has only for some values, so another selector cannot replace them.
-	conditional: Set<string>;
-	partial: { prefix: string; suffix: string; element: AST.SvelteHTMLElement }[];
+	// [prefix, suffix]
+	affixes: Map<[string | null, string | null], AST.SvelteHTMLElement[]>;
 	universalSelector: boolean;
 }
 
@@ -71,6 +76,8 @@ export default createRule('consistent-selector-style', {
 		const checkGlobal = context.options[0]?.checkGlobal ?? false;
 		const style = context.options[0]?.style ?? ['type', 'id', 'class'];
 
+		const whitelistedClasses: string[] = [];
+
 		const selections: {
 			class: Selections;
 			id: Selections;
@@ -78,25 +85,43 @@ export default createRule('consistent-selector-style', {
 		} = {
 			class: {
 				exact: new Map(),
-				conditional: new Set(),
-				partial: [],
+				affixes: new Map(),
 				universalSelector: false
 			},
 			id: {
 				exact: new Map(),
-				conditional: new Set(),
-				partial: [],
+				affixes: new Map(),
 				universalSelector: false
 			},
 			type: new Map()
 		};
 
 		/**
+		 * Adds an element whose class or ID is set by an expression
+		 */
+		function addDynamicSelection(
+			target: Selections,
+			expression: TSESTree.Expression,
+			element: AST.SvelteHTMLElement
+		): void {
+			const prefix = extractExpressionPrefixLiteral(context, expression);
+			const suffix = extractExpressionSuffixLiteral(context, expression);
+			if (prefix === null && suffix === null) {
+				target.universalSelector = true;
+			} else {
+				addToArrayMap(target.affixes, [prefix, suffix], element);
+			}
+		}
+
+		/**
 		 * Checks selectors in a given PostCSS node
 		 */
 		function checkSelectorsInPostCSSNode(node: AnyNode): void {
 			if (node.type === 'rule') {
-				checkSelector(getStyleSelectorAST(node));
+				const selectorAST = parseSelector(node, getStyleSelectorAST);
+				if (selectorAST !== null) {
+					checkSelector(selectorAST);
+				}
 			}
 			if (
 				(node.type === 'root' ||
@@ -134,7 +159,7 @@ export default createRule('consistent-selector-style', {
 		 * Checks a class selector
 		 */
 		function checkClassSelector(node: SelectorClass): void {
-			if (selections.class.universalSelector || selections.class.conditional.has(node.value)) {
+			if (selections.class.universalSelector || whitelistedClasses.includes(node.value)) {
 				return;
 			}
 			const selection = matchSelection(selections.class, node.value);
@@ -163,7 +188,7 @@ export default createRule('consistent-selector-style', {
 		 * Checks an ID selector
 		 */
 		function checkIdSelector(node: SelectorIdentifier): void {
-			if (selections.id.universalSelector || selections.id.conditional.has(node.value)) {
+			if (selections.id.universalSelector) {
 				return;
 			}
 			const selection = matchSelection(selections.id, node.value);
@@ -222,28 +247,29 @@ export default createRule('consistent-selector-style', {
 				addToArrayMap(selections.type, node.name.name, node);
 				for (const attribute of node.startTag.attributes) {
 					if (attribute.type === 'SvelteDirective' && attribute.kind === 'Class') {
-						selections.class.conditional.add(attribute.key.name.name);
+						whitelistedClasses.push(attribute.key.name.name);
 					}
-					if (
-						(attribute.type !== 'SvelteAttribute' &&
-							attribute.type !== 'SvelteShorthandAttribute') ||
-						(attribute.key.name !== 'class' && attribute.key.name !== 'id')
-					) {
+					for (const className of findClassesInAttribute(attribute)) {
+						addToArrayMap(selections.class.exact, className, node);
+					}
+					if (attribute.type === 'SvelteShorthandAttribute' && attribute.key.name === 'id') {
+						addDynamicSelection(selections.id, attribute.value, node);
 						continue;
 					}
-					const target = selections[attribute.key.name];
-					const names = extractAttributeNames(context, attribute);
-					for (const { name } of names.exact) {
-						addToArrayMap(target.exact, name, node);
+					if (attribute.type !== 'SvelteAttribute') {
+						continue;
 					}
-					for (const name of names.conditional) {
-						target.conditional.add(name);
-					}
-					for (const { prefix, suffix } of names.partial) {
-						target.partial.push({ prefix, suffix, element: node });
-					}
-					if (names.hasUnknown) {
-						target.universalSelector = true;
+					for (const value of attribute.value) {
+						if (attribute.key.name === 'class' && value.type === 'SvelteMustacheTag') {
+							addDynamicSelection(selections.class, value.expression, node);
+						}
+						if (attribute.key.name === 'id') {
+							if (value.type === 'SvelteLiteral') {
+								addToArrayMap(selections.id.exact, value.value, node);
+							} else if (value.type === 'SvelteMustacheTag') {
+								addDynamicSelection(selections.id, value.expression, node);
+							}
+						}
 					}
 				}
 			},
@@ -280,23 +306,18 @@ function addToArrayMap<T>(
 }
 
 /**
- * Finds all elements that could be matched by key, and whether each of them is certain to match
+ * Finds all nodes in selections that could be matched by key
  */
 function matchSelection(selections: Selections, key: string): [AST.SvelteHTMLElement, boolean][] {
-	const selection = new Map<AST.SvelteHTMLElement, boolean>();
-	for (const { prefix, suffix, element } of selections.partial) {
-		if (
-			key.length >= prefix.length + suffix.length &&
-			key.startsWith(prefix) &&
-			key.endsWith(suffix)
-		) {
-			selection.set(element, false);
+	const selection = (selections.exact.get(key) ?? []).map<[AST.SvelteHTMLElement, boolean]>(
+		(elem) => [elem, true]
+	);
+	selections.affixes.forEach((nodes, [prefix, suffix]) => {
+		if ((prefix === null || key.startsWith(prefix)) && (suffix === null || key.endsWith(suffix))) {
+			selection.push(...nodes.map<[AST.SvelteHTMLElement, boolean]>((elem) => [elem, false]));
 		}
-	}
-	for (const element of selections.exact.get(key) ?? []) {
-		selection.set(element, true);
-	}
-	return [...selection];
+	});
+	return selection;
 }
 
 /**
@@ -324,8 +345,11 @@ function canUseTypeSelector(
 	if (types.size < 1) {
 		return true;
 	}
-	if (selection.some(([, exact]) => !exact)) {
-		// The type selector would also match when the element does not have the class or ID.
+	if (
+		selection.some(
+			([elem, exact]) => !exact && elementOccurrenceCount(elem) === ElementOccurenceCount.ZeroToInf
+		)
+	) {
 		return false;
 	}
 	const type = [...types][0];
