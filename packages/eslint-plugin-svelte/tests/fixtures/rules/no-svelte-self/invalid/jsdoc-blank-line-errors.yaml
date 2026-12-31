@@ -8,9 +8,9 @@
       output: |
         <script>
         	// @ts-check
+        	import JsdocBlankLineInput from './jsdoc-blank-line-input.svelte';
         	// Header
 
-        	import JsdocBlankLineInput from './jsdoc-blank-line-input.svelte';
         	/** @type {number} */
 
         	export let depth;

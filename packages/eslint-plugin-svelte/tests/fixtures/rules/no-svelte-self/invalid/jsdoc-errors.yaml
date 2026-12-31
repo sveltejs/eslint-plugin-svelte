@@ -7,9 +7,9 @@
       messageId: useImport
       output: |
         <script>
+        	import JsdocInput from './jsdoc-input.svelte';
         	// About this component
 
-        	import JsdocInput from './jsdoc-input.svelte';
         	/** @type {{ depth: number }} */
         	// @ts-expect-error
         	let { depth } = $props();

@@ -7,9 +7,9 @@
       messageId: useImport
       output: |
         <script>
+        	import SvelteIgnoreInput from './svelte-ignore-input.svelte';
         	// a detached comment
 
-        	import SvelteIgnoreInput from './svelte-ignore-input.svelte';
         	// svelte-ignore export_let_unused
 
         	export let context = null;
