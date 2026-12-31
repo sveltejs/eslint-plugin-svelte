@@ -2,11 +2,13 @@ import type { TSESTree } from '@typescript-eslint/types';
 import type { AST } from 'svelte-eslint-parser';
 import { ReferenceTracker, getPropertyName } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
-import { findVariable, isModuleScript } from '../utils/ast-utils.js';
+import { isModuleScript } from '../utils/ast-utils.js';
+import { getSvelteContext } from '../utils/svelte-context.js';
 import type { RuleContext } from '../types.js';
 import { createAwaitTracker } from './reference-helpers/await-tracker.js';
 import type { Key, Step } from './reference-helpers/callback-calls.js';
 import {
+	ATTACH,
 	CALL,
 	KNOWN_FUNCTIONS,
 	METHODS,
@@ -18,16 +20,26 @@ import {
 	matchesKey,
 	moveElement
 } from './reference-helpers/callback-calls.js';
-
-type AnyNode = TSESTree.Node | AST.SvelteNode;
-type Variable = NonNullable<ReturnType<typeof findVariable>>;
-type Call = TSESTree.CallExpression | TSESTree.NewExpression;
-type FunctionNode =
-	| TSESTree.FunctionDeclaration
-	| TSESTree.FunctionExpression
-	| TSESTree.ArrowFunctionExpression;
-type ClassNode = TSESTree.ClassDeclaration | TSESTree.ClassExpression;
-type Callable = FunctionNode | AST.SvelteSnippetBlock;
+import type {
+	AnyNode,
+	Call,
+	Callable,
+	ClassNode,
+	Frame,
+	FunctionNode,
+	Variable
+} from './reference-helpers/value-resolver.js';
+import {
+	createValueResolver,
+	findFrame,
+	getInnermostExpression,
+	getPatternChain,
+	getStaticMember,
+	isFunction,
+	isPropertyAssigned,
+	isReassigned,
+	pushFrame
+} from './reference-helpers/value-resolver.js';
 
 /**
  * What has to be done with a value to run the checked code.
@@ -45,31 +57,13 @@ type DefaultUse = {
 	toString: () => string;
 };
 
-/** A local function that received the checked function as an argument, and the call that passed it. */
-type Frame = { callable: Callable; call: Call; parent: Frame | null; id: string };
-
-/**
- * The node that creates a value, and the remaining path from it to the resolved value.
- * The node is an identifier if the value of the variable is unknown.
- * `bound` has the arguments that are already bound to the function, e.g. with `fn.bind(null, 1)`.
- */
-type Resolved = { node: AnyNode; path: Key[]; bound: Call['arguments'] };
-/** The function that a call executes, now or when the bound function is called, and its arguments. */
-type Invocation = { callee: TSESTree.Expression; args: Call['arguments']; isBind: boolean };
-/** The resolved value is `undefined`. */
-const MISSING = 'missing';
-
 const CONTEXT_FUNCTIONS = ['setContext', 'getContext', 'hasContext', 'getAllContexts'];
-const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
+/** The runes that evaluate the default values of a destructuring pattern in a derived. */
+const DERIVED_PATTERN_RUNES = new Set<string | null>(['$derived', '$derived.by', '$props']);
 /** Limits the work for code with many combinations of helper functions. */
 const MAX_STEPS = 1000;
 /** Limits the depth of objects, e.g. for `object.self = object`. */
 const MAX_PATH_LENGTH = 8;
-/** The methods that change the length of an array. */
-const LENGTH_MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'length']);
-/** Limits the depth of the search for the value of an expression. */
-const MAX_RESOLVE_DEPTH = 10;
-
 export default createRule('valid-context-access', {
 	meta: {
 		docs: {
@@ -90,6 +84,9 @@ export default createRule('valid-context-access', {
 		}
 
 		const awaitTracker = createAwaitTracker();
+		const resolver = createValueResolver(context);
+		// Svelte 4 evaluates the parameters of transitions and animations at another time.
+		const isSvelte5 = getSvelteContext(context)?.svelteVersion === '5';
 
 		return {
 			...awaitTracker.visitor,
@@ -130,13 +127,13 @@ export default createRule('valid-context-access', {
 			function isInvalidCall(call: Call, frame: Frame | null): boolean {
 				if (!visit(call, [], frame)) return false;
 
-				/** The `$derived` call that contains the call. Svelte restores the component in it. */
-				let derived: TSESTree.CallExpression | null = null;
+				/** The `$derived` call or the expression in the template that contains the call. */
+				let reactive: TSESTree.Node | null = null;
 				let child: AnyNode = call;
 				let node = call.parent as AnyNode | null;
 				for (; node; child = node, node = node.parent as AnyNode | null) {
 					if (isFunction(node)) {
-						if (node.async && awaitTracker.isAfterAwait(call, derived)) return true;
+						if (node.async && awaitTracker.isAfterAwait(call, reactive)) return true;
 						return isInvalidFunction(node, CALL, [], frame);
 					}
 					switch (node.type) {
@@ -155,33 +152,47 @@ export default createRule('valid-context-access', {
 							if (isWrite) return true;
 							break;
 						case 'CallExpression':
-							if (getFunctionName(node.callee) !== '$derived') break;
+							if (resolver.getFunctionName(node.callee, frame) !== '$derived') break;
 							if (isWrite) return true;
-							derived = node;
+							reactive = node;
 							break;
 						case 'VariableDeclarator':
-							// The default values in the pattern are also derived.
-							if (isWrite && child === node.id && isDerived(node.init)) return true;
+							if (
+								isWrite &&
+								child === node.id &&
+								node.init?.type === 'CallExpression' &&
+								DERIVED_PATTERN_RUNES.has(resolver.getFunctionName(node.init.callee, frame))
+							) {
+								return true;
+							}
 							break;
+						case 'SvelteConstTag':
+							// Svelte restores the component after every `await` in it.
+							return isWrite;
 						case 'SvelteDirective':
 							// The setter of a binding evaluates the expression again, e.g. `bind:value={a[key()]}`.
 							if (node.kind === 'Binding' && child.type !== 'SvelteFunctionBindingsExpression') {
 								return true;
 							}
+							if (isEvaluatedLater(node)) return true;
+							reactive ??= child as TSESTree.Node;
 							break;
 						case 'SvelteScriptElement':
 							if (isModuleScript(node)) return true;
 							// Svelte restores the component for the next statement.
 							return (
-								awaitTracker.isAfterAwait(call, derived) ||
+								awaitTracker.isAfterAwait(call, reactive) ||
 								(isWrite && awaitTracker.isAfterAsyncStatement(call))
 							);
 						default:
+							if (node.type.startsWith('Svelte') && !child.type.startsWith('Svelte')) {
+								reactive ??= child as TSESTree.Node;
+							}
 							break;
 					}
 				}
 				// In the template
-				return isWrite;
+				return isWrite || awaitTracker.isAfterAwait(call, reactive);
 			}
 
 			/** Checks the given call of the function, and the use of its result if the path is not empty. */
@@ -193,10 +204,10 @@ export default createRule('valid-context-access', {
 			): boolean {
 				if (typeof key === 'object') {
 					const { callable, pattern } = key;
-					if (isDefaultUsed(pattern, callable, call) !== true) return false;
-					return key.path
-						? isInvalidPattern(pattern.left, key.path, pushFrame(frame, callable, call))
-						: isInvalidResult(call, [], frame);
+					if (resolver.isDefaultUsed(pattern, { callable, call }, frame) !== true) return false;
+					if (!key.path) return isInvalidResult(call, [], frame);
+					const inner = pushFrame(frame, callable, call);
+					return inner != null && isInvalidPattern(pattern.left, key.path, inner);
 				}
 				if (key !== (call.type === 'NewExpression' ? NEW : CALL)) return false;
 				return isInvalidResult(call, path, frame);
@@ -207,7 +218,8 @@ export default createRule('valid-context-access', {
 			 * checked code. If it binds the function, this happens when the bound function is called.
 			 */
 			function isInvalidResult(call: Call, path: Path, frame: Frame | null): boolean {
-				if (getInvocation(call).isBind) return isInvalidValue(call, [CALL, ...path], frame);
+				if (resolver.getInvocation(call, frame).isBind)
+					return isInvalidValue(call, [CALL, ...path], frame);
 				return path.length ? isInvalidValue(call, path, frame) : isInvalidCall(call, frame);
 			}
 
@@ -234,7 +246,7 @@ export default createRule('valid-context-access', {
 						: isInvalidUse(key, path, current.call, current.parent);
 				}
 				if (node.type === 'SvelteSnippetBlock') {
-					return isInvalidVariable(getVariable(node.id), [key, ...path], frame);
+					return isInvalidVariable(resolver.getVariable(node.id), [key, ...path], frame);
 				}
 				if (node.type === 'FunctionDeclaration') {
 					return isInvalidVariable(getDeclaredVariable(node), [key, ...path], frame);
@@ -273,13 +285,16 @@ export default createRule('valid-context-access', {
 				origin?: TSESTree.AssignmentExpression | TSESTree.Identifier
 			): boolean {
 				if (!variable || isReassigned(variable, origin)) return false;
+				if (path[0] === 'subscribe' && isAutoSubscribed(variable)) {
+					// Svelte subscribes during initialization, and unsubscribes when the component is destroyed.
+					if (isPath(path, 'subscribe', CALL)) return false;
+					if (isPath(path, 'subscribe', CALL, CALL)) return true;
+				}
+				if (isPropertyAssigned(variable, path, origin)) return false;
 				const references = variable.references
 					.map((reference) => reference.identifier as TSESTree.Identifier)
 					// Ignore store subscriptions, e.g. `$name`.
 					.filter((identifier) => identifier.name === variable.name);
-				if (references.some((identifier) => isPropertyOverwritten(identifier, path[0], origin))) {
-					return false;
-				}
 				return references.some((identifier) => isInvalidValue(identifier, path, frame));
 			}
 
@@ -293,7 +308,7 @@ export default createRule('valid-context-access', {
 				const [key, ...rest] = path;
 				switch (node.type) {
 					case 'Identifier':
-						return isInvalidVariable(getVariable(node), path, frame, node);
+						return isInvalidVariable(resolver.getVariable(node), path, frame, node);
 					case 'AssignmentPattern':
 						return isInvalidPattern(node.left, path, frame);
 					case 'TSParameterProperty':
@@ -321,13 +336,22 @@ export default createRule('valid-context-access', {
 							);
 						});
 					case 'MemberExpression': {
-						const name = getPropertyName(node);
+						const name = resolver.getKey(node, frame);
 						if (name == null) return false;
-						const object = getInnermostExpression(node.object);
-						if (object.type === 'Identifier' && resolveNode(object)?.type === 'ObjectExpression') {
-							return isInvalidVariable(getVariable(object), [name, ...path], frame, origin);
+						const member = getStaticMember(node.object);
+						if (resolver.isLocalObject(node.object, frame)) {
+							return (
+								member != null &&
+								isInvalidVariable(
+									resolver.getVariable(member.root),
+									[...member.keys, name, ...path],
+									frame,
+									origin
+								)
+							);
 						}
 						// e.g. `window.onclick = fn`
+						const object = getInnermostExpression(node.object);
 						return object.type !== 'ThisExpression' && isEventHandler([name, ...path]);
 					}
 					default:
@@ -368,11 +392,11 @@ export default createRule('valid-context-access', {
 					case 'Property': {
 						const object = parent.parent;
 						if (object.type !== 'ObjectExpression' || parent.value !== node) return false;
-						const name = getPropertyName(parent);
+						const name = resolver.getKey(parent, frame);
 						return (
 							parent.kind === 'init' &&
 							name != null &&
-							!isSetAfter(object.properties, parent, name) &&
+							!isSetAfter(object.properties, parent, name, frame) &&
 							isInvalidValue(object, [name, ...path], frame)
 						);
 					}
@@ -380,19 +404,29 @@ export default createRule('valid-context-access', {
 						const target = parent.parent;
 						if (target.type === 'ObjectExpression') {
 							return (
-								typeof key === 'string' &&
-								!isSetAfter(target.properties, parent, key) &&
+								(typeof key === 'string' || key === ATTACH) &&
+								!isSetAfter(target.properties, parent, key, frame) &&
 								isInvalidValue(target, path, frame)
 							);
 						}
+						if (target.type !== 'ArrayExpression') {
+							return isInvalidArgument(target, node, path, frame);
+						}
 						return (
-							target.type === 'ArrayExpression' &&
 							isElementKey(key) &&
-							isInvalidValue(target, [getSpreadElementKey(target, parent, key), ...rest], frame)
+							isInvalidValue(
+								target,
+								[getSpreadElementKey(target, parent, key, frame), ...rest],
+								frame
+							)
 						);
 					}
 					case 'ArrayExpression':
-						return isInvalidValue(parent, [getElementKey(parent, node), ...path], frame);
+						return isInvalidValue(
+							parent,
+							[getElementKey(parent, node, '0', frame), ...path],
+							frame
+						);
 					case 'MethodDefinition':
 					case 'PropertyDefinition': {
 						const owner = parent.parent.parent;
@@ -424,7 +458,7 @@ export default createRule('valid-context-access', {
 						const callable = getCallableOfDefault(parent);
 						if (callable) return isInvalidDefault(callable, parent, path, frame);
 						return (
-							isDefaultUsed(parent, null, null) !== false &&
+							resolver.isDefaultUsed(parent, null, frame) !== false &&
 							isInvalidPattern(parent.left, path, frame)
 						);
 					}
@@ -472,16 +506,18 @@ export default createRule('valid-context-access', {
 					case 'SvelteDirective':
 						return parent.kind === 'EventHandler' && isPath(path, CALL);
 					case 'SvelteDirectiveKey':
-						// e.g. `use:action`
-						if (parent.parent.type !== 'SvelteDirective' || parent.parent.kind !== 'Action') {
-							return false;
+						if (parent.parent.type !== 'SvelteDirective') return false;
+						if (parent.parent.kind === 'Transition' || parent.parent.kind === 'Animation') {
+							return isInvalidTransition(parent.parent, path);
 						}
+						// e.g. `use:action`
 						return (
-							isPath(path, CALL, 'destroy', CALL) ||
-							(isWrite && (isPath(path, CALL) || isPath(path, CALL, 'update', CALL)))
+							parent.parent.kind === 'Action' &&
+							(isPath(path, CALL, 'destroy', CALL) ||
+								(isWrite && (isPath(path, CALL) || isPath(path, CALL, 'update', CALL))))
 						);
 					case 'SvelteAttachTag':
-						return isPath(path, CALL, CALL) || (isWrite && isPath(path, CALL));
+						return isInvalidAttachment(path);
 					case 'SvelteFunctionBindingsExpression': {
 						if (!isPath(path, CALL) || parent.parent.type !== 'SvelteDirective') return false;
 						const isSetter = (parent.expressions as AnyNode[]).indexOf(node) === 1;
@@ -492,32 +528,95 @@ export default createRule('valid-context-access', {
 				}
 			}
 
+			/** Checks the function of a transition or an animation. */
+			function isInvalidTransition(node: AST.SvelteDirective, path: Path): boolean {
+				if (isPath(path, CALL)) return isWrite || isEvaluatedLater(node);
+				// The transition can return a function that runs later.
+				if (isPath(path, CALL, CALL)) return node.kind === 'Transition';
+				return (
+					isSvelte5 && ['css', 'easing', 'tick'].some((name) => isPath(path, CALL, name, CALL))
+				);
+			}
+
+			/** Checks the function that is attached to an element. */
+			function isInvalidAttachment(path: Path): boolean {
+				return isPath(path, CALL, CALL) || (isWrite && isPath(path, CALL));
+			}
+
 			/** Checks whether the attributes that the path starts with set the checked event handler. */
 			function isInvalidAttribute(
 				node: AST.SvelteAttribute | AST.SvelteShorthandAttribute | AST.SvelteSpreadAttribute,
 				path: Path
 			): boolean {
-				return isEventHandler(path) && !isSetAfter(node.parent.attributes, node, path[0] as string);
+				if (path[0] === ATTACH) return isInvalidAttachment(path.slice(1));
+				return (
+					isEventHandler(path) && !isSetAfter(node.parent.attributes, node, path[0] as string, null)
+				);
 			}
 
-			/** Checks the value that is passed to the given call. */
+			/**
+			 * Checks the value that is passed to the given call.
+			 * @param node the argument, or the array that is spread in the arguments
+			 */
 			function isInvalidArgument(
 				call: Call,
 				node: TSESTree.Expression,
 				path: Path,
 				frame: Frame | null
 			): boolean {
-				const { callee, args } = getInvocation(call);
-				const index = args.indexOf(node);
-				if (args.slice(0, index).some((e) => e.type === 'SpreadElement')) return false;
-				const known = KNOWN_FUNCTIONS.get(getFunctionName(callee) ?? '');
+				const { callee, args } = resolver.getInvocation(call, frame);
+				const position = args.findIndex(
+					(e) => e === node || (e.type === 'SpreadElement' && e.argument === node)
+				);
+				const offset = resolver.getLengthOfElements(args.slice(0, Math.max(0, position)), frame);
+				if (offset == null) return false;
+				if (args[position]?.type === 'SpreadElement') {
+					const [key, ...rest] = path;
+					return (
+						typeof key === 'string' &&
+						/^\d+$/u.test(key) &&
+						isInvalidArgumentAt(call, callee, offset + Number(key), rest, frame) === true
+					);
+				}
 				// The index is negative for `this`, e.g. in `fn.call(this)`.
-				if (known) return index >= 0 && isInvalidStep(known(path as Key[], index), call, frame);
+				const result = isInvalidArgumentAt(
+					call,
+					callee,
+					position < 0 ? -1 : offset,
+					path,
+					frame,
+					node
+				);
+				return (
+					result ??
+					// Assume that unknown functions call an inline callback immediately.
+					(isPath(path, CALL) &&
+						isFunction(getInnermostExpression(node)) &&
+						isInvalidCall(call, frame))
+				);
+			}
 
-				const callable = resolveCallable(callee, call.type === 'NewExpression');
+			/** Checks the value at the index of the arguments. Returns null if the function is unknown. */
+			function isInvalidArgumentAt(
+				call: Call,
+				callee: TSESTree.Expression,
+				index: number,
+				path: Path,
+				frame: Frame | null,
+				node?: TSESTree.Expression
+			): boolean | null {
+				const known = KNOWN_FUNCTIONS.get(resolver.getFunctionName(callee, frame) ?? '');
+				if (known) {
+					const value = node && resolver.resolveNode(node, frame);
+					const arity = value && isFunction(value) ? value.params.length : null;
+					return index >= 0 && isInvalidStep(known(path as Key[], index, arity), call, frame);
+				}
+
+				const callable = resolver.resolveCallable(callee, call.type === 'NewExpression', frame);
 				if (callable) {
 					if (findFrame(frame, callable)) return false;
 					const inner = pushFrame(frame, callable, call);
+					if (!inner) return false;
 					return (callable.params as TSESTree.Node[]).some((param, i) => {
 						if (param.type === 'RestElement') {
 							return (
@@ -528,15 +627,9 @@ export default createRule('valid-context-access', {
 					});
 				}
 
-				const method = index >= 0 ? METHODS.get(getMethodName(callee) ?? '') : null;
+				const method = index >= 0 ? METHODS.get(resolver.getMethodName(callee, frame) ?? '') : null;
 				const step = method?.(path as Key[], index);
-				if (step) return isInvalidStep(step, call, frame);
-				// Assume that unknown functions call an inline callback immediately.
-				return (
-					isPath(path, CALL) &&
-					isFunction(getInnermostExpression(node)) &&
-					isInvalidCall(call, frame)
-				);
+				return step ? isInvalidStep(step, call, frame) : null;
 			}
 
 			/** Checks what a known function does with the checked value. */
@@ -546,6 +639,8 @@ export default createRule('valid-context-access', {
 						return false;
 					case 'later':
 						return true;
+					case 'effect':
+						return isWrite;
 					case 'active':
 						return isWrite || isInvalidResult(call, [], frame);
 					case 'now':
@@ -554,15 +649,6 @@ export default createRule('valid-context-access', {
 						return isInvalidResult(call, step, frame);
 				}
 			}
-		}
-
-		/**
-		 * Finds the variable that the identifier refers to.
-		 * `FindVariableContext` finds each identifier only once, but it can be needed again here for
-		 * another path. `visit()` and the depth of the resolve functions prevent infinite recursion.
-		 */
-		function getVariable(node: TSESTree.Identifier): Variable | null {
-			return findVariable(context, node);
 		}
 
 		/** Gets the variable that the declaration creates. */
@@ -574,266 +660,15 @@ export default createRule('valid-context-access', {
 			return (variables.find((v) => (v.scope.block as AnyNode) !== node) as Variable) ?? null;
 		}
 
-		/** Finds the function that the call executes, also if it uses `fn.call()` or `fn.bind()`. */
-		function getInvocation(call: Call, depth = 0): Invocation {
-			const method = getFunctionMethod(call, depth);
-			const callee = method?.object ?? call.callee;
-			// Keep a spread element, because it can have more arguments than `this`.
-			const hasThis = method != null && call.arguments[0]?.type !== 'SpreadElement';
-			const args = hasThis ? call.arguments.slice(1) : call.arguments;
-			const resolved = resolve(callee, [], depth);
-			const bound = resolved && resolved !== MISSING ? resolved.bound : [];
-			return {
-				callee,
-				args: [...bound, ...args],
-				isBind: method != null && getPropertyName(method) === 'bind'
-			};
-		}
-
-		/** Gets the callee if it is `call` or `bind` of a function, and not a local function. */
-		function getFunctionMethod(call: Call, depth: number): TSESTree.MemberExpression | null {
-			const callee = getInnermostExpression(call.callee);
-			return call.type === 'CallExpression' &&
-				callee.type === 'MemberExpression' &&
-				['call', 'bind'].includes(getPropertyName(callee) ?? '') &&
-				!resolveCallable(callee, false, depth)
-				? callee
-				: null;
-		}
-
-		/** Finds the local function that is executed if the value is called. */
-		function resolveCallable(
-			expression: TSESTree.Expression,
-			isNew: boolean,
-			depth = 0
-		): Callable | null {
-			const callee = resolveNode(expression, depth);
-			if (!callee) return null;
-			if (isNew) {
-				const constructor = isClass(callee)
-					? callee.body.body.find((e) => e.type === 'MethodDefinition' && e.kind === 'constructor')
-					: null;
-				const value = constructor?.type === 'MethodDefinition' ? constructor.value : null;
-				return value?.type === 'FunctionExpression' ? value : null;
-			}
-			return isFunction(callee) || callee.type === 'SvelteSnippetBlock' ? callee : null;
-		}
-
-		/**
-		 * Gets the name of the global function, the rune or the imported function that the expression
-		 * always refers to. e.g. `setTimeout` for `window.setTimeout`, and for `later` of
-		 * `const later = setTimeout`, and `svelte:onMount` for `import { onMount } from 'svelte'`
-		 */
-		function getFunctionName(expression: TSESTree.Expression, depth = 0): string | null {
-			const resolved = resolve(expression, [], depth);
-			if (!resolved || resolved === MISSING || resolved.node.type !== 'Identifier') return null;
-			const names = resolved.path.map(String);
-			const def = getVariable(resolved.node)?.defs[0];
-			if (def) {
-				if (def.type !== 'ImportBinding' || def.parent.type !== 'ImportDeclaration') return null;
-				if (def.node.type === 'ImportSpecifier') {
-					const { imported } = def.node;
-					names.unshift(imported.type === 'Identifier' ? imported.name : String(imported.value));
-				}
-				return `${def.parent.source.value}:${names.join('.')}`;
-			}
-			names.unshift(resolved.node.name);
-			while (names.length > 1 && GLOBAL_OBJECTS.has(names[0])) names.shift();
-			return names.join('.');
-		}
-
-		/** Gets the name of the method that the expression refers to, e.g. `then` for `promise.then`. */
-		function getMethodName(expression: TSESTree.Expression): string | null {
-			const node = getInnermostExpression(expression);
-			if (node.type === 'MemberExpression') return getPropertyName(node);
-			const resolved = resolve(node);
-			const name =
-				resolved && resolved !== MISSING ? resolved.path[resolved.path.length - 1] : null;
-			return typeof name === 'string' ? name : null;
-		}
-
-		function isDerived(node: TSESTree.Expression | null): boolean {
-			return node?.type === 'CallExpression' && getFunctionName(node.callee) === '$derived';
-		}
-
-		/** Checks whether the expression is a rune that returns its argument. */
-		function isTransparentRune(expression: TSESTree.Expression, depth: number): boolean {
-			const callee = getInnermostExpression(expression);
-			return (
-				callee.type !== 'CallExpression' &&
-				['$state', '$state.raw', '$derived'].includes(getFunctionName(callee, depth) ?? '')
-			);
-		}
-
-		/** Resolves the expression to the node that creates its value. */
-		function resolveNode(expression: TSESTree.Expression, depth = 0): AnyNode | null {
-			const resolved = resolve(expression, [], depth);
-			return resolved && resolved !== MISSING && !resolved.path.length ? resolved.node : null;
-		}
-
-		/**
-		 * Resolves the value at the path of the expression, in the opposite direction of the checker.
-		 * Returns null if it is unknown.
-		 */
-		function resolve(
-			expression: TSESTree.Expression,
-			path: Key[] = [],
-			depth = 0
-		): Resolved | typeof MISSING | null {
-			if (depth > MAX_RESOLVE_DEPTH) return null;
-			const node = getInnermostExpression(expression);
-			const [key, ...rest] = path;
-			switch (node.type) {
-				case 'Identifier': {
-					const variable = getVariable(node);
-					const def = variable?.defs[0];
-					const unknown = { node, path, bound: [] };
-					if (!variable || !def) return node.name === 'undefined' ? MISSING : unknown;
-					if (variable.name !== node.name || isPropertyAssigned(variable, key)) return null;
-					if (isReassigned(variable)) return unknown;
-					if (def.type === 'FunctionName') return resolveResult(def.node, path, depth);
-					if (def.type === 'ClassName') return resolveMember(def.node, path, depth);
-					if (def.type !== 'Variable' || !def.node.init) return unknown;
-					const keys = getPatternPath(def.node.id, def.name);
-					return keys ? resolve(def.node.init, [...keys, ...path], depth + 1) : unknown;
-				}
-				case 'MemberExpression': {
-					const name = getPropertyName(node);
-					return name == null ? null : resolve(node.object, [name, ...path], depth + 1);
-				}
-				case 'NewExpression':
-					return resolve(node.callee, [NEW, ...path], depth + 1);
-				case 'CallExpression': {
-					const method = getFunctionMethod(node, depth + 1);
-					if (method && getPropertyName(method) === 'bind') {
-						const resolved = resolve(method.object, path, depth + 1);
-						return resolved && resolved !== MISSING && !path.length
-							? { ...resolved, bound: getInvocation(node, depth + 1).args }
-							: resolved;
-					}
-					const [argument] = node.arguments;
-					return argument &&
-						argument.type !== 'SpreadElement' &&
-						!method &&
-						isTransparentRune(node.callee, depth + 1)
-						? resolve(argument, path, depth + 1)
-						: resolve(method?.object ?? node.callee, [CALL, ...path], depth + 1);
-				}
-				case 'ObjectExpression':
-					if (typeof key !== 'string') return key ? null : { node, path, bound: [] };
-					for (const property of [...node.properties].reverse()) {
-						if (property.type === 'SpreadElement') {
-							const value = resolve(property.argument, path, depth + 1);
-							if (value !== MISSING) return value;
-							continue;
-						}
-						const name = getPropertyName(property);
-						if (name == null) return null;
-						if (name !== key) continue;
-						return property.kind === 'init'
-							? resolve(property.value as TSESTree.Expression, rest, depth + 1)
-							: null;
-					}
-					return MISSING;
-				case 'ArrayExpression': {
-					if (typeof key !== 'string') return key ? null : { node, path, bound: [] };
-					if (!isElementKey(key)) return null;
-					const elements = node.elements.slice(0, Number(key) + 1);
-					if (elements.some((element) => element?.type === 'SpreadElement')) return null;
-					const element = elements[Number(key)] as TSESTree.Expression | null | undefined;
-					return element ? resolve(element, rest, depth + 1) : MISSING;
-				}
-				case 'ClassExpression':
-					return resolveMember(node, path, depth);
-				case 'FunctionExpression':
-				case 'ArrowFunctionExpression':
-					return resolveResult(node, path, depth);
-				case 'Literal':
-				case 'TemplateLiteral':
-					return { node, path, bound: [] };
-				default:
-					return null;
-			}
-		}
-
-		/** Resolves the value at the path of the function, or of its result if the path calls it. */
-		function resolveResult(node: AnyNode, path: Key[], depth: number): ReturnType<typeof resolve> {
-			const result = path[0] === CALL && isFunction(node) ? getReturnedExpression(node) : null;
-			return result ? resolve(result, path.slice(1), depth + 1) : { node, path, bound: [] };
-		}
-
-		/** Checks whether the value at the path is `undefined`. Returns null if it is unknown. */
-		function isMissing(expression: TSESTree.Expression, path: Key[]): boolean | null {
-			const resolved = resolve(expression, path);
-			if (!resolved || resolved === MISSING) return resolved && true;
-			return resolved.path.length || resolved.node.type === 'Identifier' ? null : false;
-		}
-
-		/** Resolves the value at the path of the class. */
-		function resolveMember(node: ClassNode, path: Key[], depth: number): Resolved | null {
-			const isStatic = path[0] !== NEW;
-			const [key, ...rest] = isStatic ? path : path.slice(1);
-			if (key == null) return { node, path, bound: [] };
-			const member = node.body.body.find(
-				(e) =>
-					(e.type === 'MethodDefinition' || e.type === 'PropertyDefinition') &&
-					e.static === isStatic &&
-					getPropertyName(e) === key
-			);
-			if (member?.type === 'MethodDefinition' && member.kind !== 'method') return null;
-			if (member?.type !== 'MethodDefinition' && member?.type !== 'PropertyDefinition') return null;
-			const value =
-				member.value && member.value.type !== 'TSEmptyBodyFunctionExpression'
-					? resolve(member.value, rest, depth + 1)
-					: null;
-			return value === MISSING ? null : value;
-		}
-
-		/**
-		 * Checks whether the default value in the pattern is used. Returns null if it is unknown.
-		 * @param callable the function with the pattern in the parameters, and the call of it
-		 */
-		function isDefaultUsed(
-			pattern: TSESTree.AssignmentPattern,
-			callable: Callable | null,
-			call: Call | null
-		): boolean | null {
-			const chain = getPatternChain(pattern);
-			const [root] = chain;
-			let value: TSESTree.Expression | null;
-			if (callable && call) {
-				const index = (callable.params as TSESTree.Node[]).indexOf(root);
-				const { args, isBind } = getInvocation(call);
-				if (index < 0 || args.slice(0, index + 1).some((e) => e.type === 'SpreadElement')) {
-					return null;
-				}
-				// The other arguments are passed when the bound function is called.
-				if (isBind && index >= args.length) return null;
-				value = (args[index] as TSESTree.Expression | undefined) ?? null;
-			} else {
-				if (root.parent?.type !== 'VariableDeclarator') return null;
-				value = root.parent.init;
-			}
-			let keys: string[] = [];
-			for (const [index, node] of chain.entries()) {
-				if (node.type === 'AssignmentPattern') {
-					const isUsed = value ? isMissing(value, keys) : keys.length ? null : true;
-					if (isUsed == null || node === pattern) return isUsed;
-					if (isUsed) {
-						value = node.right;
-						keys = [];
-					}
-				} else if (node.type === 'ObjectPattern' || node.type === 'ArrayPattern') {
-					const key = getPatternKey(node, chain[index + 1]);
-					if (key == null) return null;
-					keys.push(key);
-				}
-			}
-			return null;
-		}
-
 		/** Checks whether an item after the given one sets the property or the attribute again. */
-		function isSetAfter(items: readonly AnyNode[], item: AnyNode, name: string): boolean {
+		function isSetAfter(
+			items: readonly AnyNode[],
+			item: AnyNode,
+			name: string | symbol,
+			frame: Frame | null
+		): boolean {
+			// Every attachment has its own key.
+			if (typeof name === 'symbol') return false;
 			return items.slice(items.indexOf(item) + 1).some((e) => {
 				switch (e.type) {
 					case 'Property':
@@ -843,46 +678,26 @@ export default createRule('valid-context-access', {
 						return e.key.name === name;
 					case 'SpreadElement':
 					case 'SvelteSpreadAttribute':
-						return hasProperty(e.argument, name);
+						return resolver.hasProperty(e.argument, name, frame);
 					default:
 						return false;
 				}
 			});
 		}
 
-		/** Checks whether the object always has the property, even if the value is `undefined`. */
-		function hasProperty(expression: TSESTree.Expression, name: string, depth = 0): boolean {
-			if (depth > MAX_RESOLVE_DEPTH) return false;
-			const node = getInnermostExpression(expression);
-			const variable = node.type === 'Identifier' ? getVariable(node) : null;
-			if (variable && isPropertyAssigned(variable, name)) return true;
-			const resolved = resolve(node);
-			if (!resolved || resolved === MISSING) return false;
-			if (isClass(resolved.node) && isPath(resolved.path, NEW)) {
-				return resolved.node.body.body.some(
-					(e) => e.type === 'PropertyDefinition' && !e.static && getPropertyName(e) === name
-				);
-			}
-			return (
-				resolved.node.type === 'ObjectExpression' &&
-				resolved.node.properties.some((property) =>
-					property.type === 'SpreadElement'
-						? hasProperty(property.argument, name, depth + 1)
-						: getPropertyName(property) === name
-				)
-			);
-		}
-
 		/** Gets the key of an element that is in an array which is spread in another array. */
 		function getSpreadElementKey(
 			array: TSESTree.ArrayExpression,
 			element: TSESTree.SpreadElement,
-			key: string
+			key: string,
+			frame: Frame | null
 		): string {
 			const isLast = array.elements[array.elements.length - 1] === element;
 			const isEndKnown = isLast || !key.endsWith('Infinity');
-			const length = isEndKnown ? Infinity : getLength(element.argument);
-			return length == null ? SOME : getElementKey(array, element, limitElement(key, length));
+			const length = isEndKnown ? Infinity : resolver.getLengthOfElements([element], frame);
+			return length == null
+				? SOME
+				: getElementKey(array, element, limitElement(key, length), frame);
 		}
 
 		/**
@@ -892,53 +707,19 @@ export default createRule('valid-context-access', {
 		function getElementKey(
 			array: TSESTree.ArrayExpression,
 			element: TSESTree.Expression | TSESTree.SpreadElement,
-			key = '0'
+			key: string,
+			frame: Frame | null
 		): string {
-			const offset = getLengthOfElements(array.elements.slice(0, array.elements.indexOf(element)));
+			const offset = resolver.getLengthOfElements(
+				array.elements.slice(0, array.elements.indexOf(element)),
+				frame
+			);
 			return (offset != null && moveElement(key, offset)) || SOME;
 		}
 
-		function getLengthOfElements(
-			elements: TSESTree.ArrayExpression['elements'],
-			depth = 0
-		): number | null {
-			let length = 0;
-			for (const element of elements) {
-				const added = element?.type === 'SpreadElement' ? getLength(element.argument, depth) : 1;
-				if (added == null) return null;
-				length += added;
-			}
-			return length;
-		}
-
-		/** Gets the length of the array. Returns null if it is unknown, or if it can change. */
-		function getLength(expression: TSESTree.Expression, depth = 0): number | null {
-			if (depth > MAX_RESOLVE_DEPTH) return null;
-			const node = getInnermostExpression(expression);
-			switch (node.type) {
-				case 'ArrayExpression':
-					return getLengthOfElements(node.elements, depth + 1);
-				case 'Identifier': {
-					const variable = getVariable(node);
-					const def = variable?.defs[0];
-					if (def?.type !== 'Variable' || def.node.id !== def.name || !def.node.init) return null;
-					return !isReassigned(variable!) && variable!.references.every(keepsLength)
-						? getLength(def.node.init, depth + 1)
-						: null;
-				}
-				case 'CallExpression': {
-					const callee = getInnermostExpression(node.callee);
-					if (getFunctionName(callee) === 'Array.from') {
-						const [items] = node.arguments;
-						return items && items.type !== 'SpreadElement' ? getLength(items, depth + 1) : null;
-					}
-					return callee.type === 'MemberExpression' && getPropertyName(callee) === 'map'
-						? getLength(callee.object, depth + 1)
-						: null;
-				}
-				default:
-					return null;
-			}
+		/** Checks whether Svelte evaluates the parameters after the initialization of the component. */
+		function isEvaluatedLater(node: AST.SvelteDirective): boolean {
+			return isSvelte5 && (node.kind === 'Animation' || (node.kind === 'Transition' && node.outro));
 		}
 	}
 });
@@ -958,128 +739,15 @@ function extractCalls(context: RuleContext, source: string, names: string[]): Ma
 	return calls;
 }
 
-/**
- * Checks whether the variable gets a value elsewhere than in its declaration.
- * It is unknown which value such a variable has.
- * @param assigned the assigned identifier to ignore, if it is the only one that sets the variable
- */
-function isReassigned(variable: Variable, assigned?: TSESTree.Node): boolean {
-	const writes = variable.references.filter(
-		(reference) =>
-			reference.isWrite() &&
-			!variable.identifiers.includes(reference.identifier as never) &&
-			// The parser adds a virtual write to props, because the parent can set them.
-			(reference.identifier.parent as AnyNode).type !== 'SvelteScriptElement'
-	);
-	if (writes.length === 1 && writes[0].identifier === assigned) {
-		const def = variable.defs[0];
-		return def?.type === 'Variable' && def.node.init != null;
-	}
-	return writes.length > 0;
-}
-
-/** Checks whether an assignment sets the property of the object in the variable. */
-function isPropertyAssigned(variable: Variable, key: Path[number]): boolean {
-	return variable.references.some((reference) =>
-		isPropertyOverwritten(reference.identifier as TSESTree.Identifier, key)
-	);
-}
-
-/** Checks whether the reference cannot change the length of the array in the variable. */
-function keepsLength({ identifier }: Variable['references'][number]): boolean {
-	const parent = identifier.parent as AnyNode;
-	switch (parent.type) {
-		case 'SpreadElement':
-		case 'SvelteEachBlock':
-			return true;
-		case 'VariableDeclarator':
-			return parent.id === identifier;
-		case 'ForOfStatement':
-			return parent.right === identifier;
-		case 'MemberExpression': {
-			const name = getPropertyName(parent);
-			const isRead = !['AssignmentExpression', 'UpdateExpression'].includes(parent.parent.type);
-			return isRead && name != null && !LENGTH_MUTATORS.has(name);
-		}
-		default:
-			return false;
-	}
-}
-
-/** Checks whether the property of the object in the variable is set by another assignment. */
-function isPropertyOverwritten(
-	identifier: TSESTree.Identifier,
-	key: Path[number],
-	origin?: TSESTree.Node
-): boolean {
-	const { parent } = identifier;
-	return (
-		parent.type === 'MemberExpression' &&
-		parent.object === identifier &&
-		parent.parent.type === 'AssignmentExpression' &&
-		parent.parent.left === parent &&
-		parent.parent !== origin &&
-		getPropertyName(parent) === key
-	);
-}
-
-const PATTERN_PARENTS = new Set<string>([
-	'Property',
-	'ObjectPattern',
-	'ArrayPattern',
-	'AssignmentPattern',
-	'TSParameterProperty'
-]);
-
-/** Gets the patterns and properties from the root pattern to the given node. */
-function getPatternChain(node: TSESTree.Node): TSESTree.Node[] {
-	const chain = [node];
-	while (chain[0].parent && PATTERN_PARENTS.has(chain[0].parent.type)) {
-		chain.unshift(chain[0].parent);
-	}
-	return chain;
-}
-
-/** Gets the key of the given property or element of the pattern. */
-function getPatternKey(
-	pattern: TSESTree.ObjectPattern | TSESTree.ArrayPattern,
-	child: TSESTree.Node
-): string | null {
-	if (pattern.type === 'ArrayPattern') return String(pattern.elements.indexOf(child as never));
-	return child.type === 'Property' ? getPropertyName(child) : null;
-}
-
-/** Gets the path of the value that the identifier receives. Returns null if it can be a default. */
-function getPatternPath(root: TSESTree.Node, id: TSESTree.Node): string[] | null {
-	const chain = getPatternChain(id);
-	if (chain[0] !== root) return null;
-	const keys: string[] = [];
-	for (const [index, node] of chain.entries()) {
-		if (node.type === 'AssignmentPattern') return null;
-		if (node.type !== 'ObjectPattern' && node.type !== 'ArrayPattern') continue;
-		const key = getPatternKey(node, chain[index + 1]);
-		if (key == null) return null;
-		keys.push(key);
-	}
-	return keys;
-}
-
 /** Gets the function that has the default value in its parameters. */
 function getCallableOfDefault(node: TSESTree.AssignmentPattern): Callable | null {
 	const parent = getPatternChain(node)[0].parent as AnyNode;
 	return isFunction(parent) || parent.type === 'SvelteSnippetBlock' ? parent : null;
 }
 
-/** Finds the call that passed the checked function to the given function. */
-function findFrame(frame: Frame | null, callable: Callable): Frame | null {
-	for (let current = frame; current; current = current.parent) {
-		if (current.callable === callable) return current;
-	}
-	return null;
-}
-
-function pushFrame(parent: Frame | null, callable: Callable, call: Call): Frame {
-	return { callable, call, parent, id: `${parent?.id ?? ''}/${call.range[0]}-${call.range[1]}` };
+/** Checks whether the component uses the store in the variable with `$name`. */
+function isAutoSubscribed(variable: Variable): boolean {
+	return variable.references.some(({ identifier }) => identifier.name === `$${variable.name}`);
 }
 
 /** Checks whether the path of attributes calls an event handler, e.g. `onclick`. */
@@ -1113,30 +781,6 @@ function getFunction(node: TSESTree.ReturnStatement): FunctionNode | null {
 	return current;
 }
 
-/** Gets the expression that the function always returns. Returns null if it is unknown. */
-function getReturnedExpression(node: FunctionNode): TSESTree.Expression | null {
-	if (node.async || node.generator || !node.body) return null;
-	if (node.body.type !== 'BlockStatement') return node.body;
-	const last = node.body.body[node.body.body.length - 1];
-	// Other statements that can contain a `return` statement make the result ambiguous.
-	const isSimple = node.body.body
-		.slice(0, -1)
-		.every((e) => /Declaration$|^ExpressionStatement$/u.test(e.type));
-	return isSimple && last?.type === 'ReturnStatement' ? last.argument : null;
-}
-
-function isClass(node: AnyNode): node is ClassNode {
-	return node.type === 'ClassDeclaration' || node.type === 'ClassExpression';
-}
-
-function isFunction(node: AnyNode): node is FunctionNode {
-	return (
-		node.type === 'FunctionDeclaration' ||
-		node.type === 'FunctionExpression' ||
-		node.type === 'ArrowFunctionExpression'
-	);
-}
-
 /** Checks whether the parent evaluates to the value of the given child. */
 function isPassThrough(parent: AnyNode, child: TSESTree.Expression): parent is TSESTree.Expression {
 	switch (parent.type) {
@@ -1163,21 +807,6 @@ function getOutermostExpression(node: TSESTree.Expression): TSESTree.Expression 
 	let current = node;
 	while (current.parent && isPassThrough(current.parent, current)) {
 		current = current.parent;
-	}
-	return current;
-}
-
-/** Removes the type assertions around the given expression. */
-function getInnermostExpression(node: TSESTree.Expression): TSESTree.Expression {
-	let current = node;
-	while (
-		current.type === 'TSAsExpression' ||
-		current.type === 'TSNonNullExpression' ||
-		current.type === 'TSSatisfiesExpression' ||
-		current.type === 'TSTypeAssertion' ||
-		current.type === 'ChainExpression'
-	) {
-		current = current.expression;
 	}
 	return current;
 }

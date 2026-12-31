@@ -2,6 +2,8 @@
 export const CALL = Symbol('call');
 /** Creates an instance of the value, in a `Path`. */
 export const NEW = Symbol('new');
+/** The key that `createAttachmentKey` creates, in a `Path`. */
+export const ATTACH = Symbol('attachment');
 /** Every element of an array, in a `Path`. Other ranges are written in the same way, e.g. `1-3`. */
 export const EVERY = '0-Infinity';
 /** An element of an array at an unknown index, in a `Path`. */
@@ -16,6 +18,8 @@ export type Step =
 	| 'now'
 	/** At any time, with the component that was active when the known function was called. */
 	| 'active'
+	/** At any time, with a component that is active then, e.g. in an effect that uses the result. */
+	| 'effect'
 	/** At any time, without an active component. */
 	| 'later'
 	/** When the result of the known function is used in this way. */
@@ -23,13 +27,28 @@ export type Step =
 
 /**
  * Tells when a known function uses the argument in the way of the path, e.g. `[CALL]`.
- * Returns null if it does not.
+ * Returns null if it does not, or if it is unknown.
+ * @param arity the number of parameters of the argument. Null if it is not a local function.
  */
-export type KnownFunction = (path: readonly Key[], index: number) => Step | null;
+export type KnownFunction = (
+	path: readonly Key[],
+	index: number,
+	arity?: number | null
+) => Step | null;
+
+/** Subscribes to the store. Calling the result unsubscribes. */
+const SUBSCRIBE = ['subscribe', CALL];
 
 const callNow = useArgument(0, 'now', [CALL]);
 const callLater = useArgument(0, 'later', [CALL]);
 const callLaterWithCleanup = useArgument(0, 'later', [CALL], [CALL, CALL]);
+const useTweenOptions = useArgument(
+	1,
+	'later',
+	['easing', CALL],
+	['interpolate', CALL],
+	['interpolate', CALL, CALL]
+);
 
 /** The functions of Svelte, by module and name. */
 const SVELTE_FUNCTIONS: Record<string, Record<string, KnownFunction>> = {
@@ -40,10 +59,36 @@ const SVELTE_FUNCTIONS: Record<string, Record<string, KnownFunction>> = {
 		onDestroy: callLater,
 		untrack: returnResult('now'),
 		flushSync: returnResult('now'),
+		createRawSnippet: useArgument(0, 'later', [CALL, 'setup', CALL, CALL]),
+		hydratable: (path, index) => returnResult('now')(path, index - 1),
 		setContext: returnArgument(1)
 	},
 	'svelte/attachments': { fromAction },
 	'svelte/events': { on: listen(2) },
+	'svelte/motion': {
+		'Spring.of': useArgument(0, 'effect', [CALL]),
+		Tween: useTweenOptions,
+		'Tween.of': (path, index) =>
+			index === 0 && isPath(path, CALL) ? 'effect' : useTweenOptions(path, index),
+		tweened: useTweenOptions
+	},
+	'svelte/reactivity': {
+		createSubscriber: (path, index) =>
+			callLaterWithCleanup(path, index) && (path.length === 1 ? 'effect' : 'later')
+	},
+	'svelte/store': {
+		derived: deriveStore,
+		// It subscribes, and unsubscribes immediately.
+		get: useArgument(0, 'now', SUBSCRIBE, [...SUBSCRIBE, CALL]),
+		fromStore: useArgument(0, 'later', [...SUBSCRIBE, CALL]),
+		readable: startStore,
+		readonly: returnArgument(0),
+		toStore: (path, index) => (index === 1 && path[0] === CALL ? ['set', ...path] : null),
+		writable: startStore
+	},
+	'svelte/transition': {
+		crossfade: useArgument(0, 'later', ['fallback', CALL], ['fallback', CALL, CALL])
+	},
 	'svelte/legacy': {
 		handlers: wrap,
 		once: wrap,
@@ -69,6 +114,14 @@ export const KNOWN_FUNCTIONS = new Map<string, KnownFunction>([
 	['requestAnimationFrame', callLater],
 	['requestIdleCallback', callLater],
 	['addEventListener', listen(1)],
+	['document.startViewTransition', callLater],
+	['navigator.geolocation.getCurrentPosition', callLaterAnyArgument],
+	['navigator.geolocation.watchPosition', callLaterAnyArgument],
+	['scheduler.postTask', callLater],
+	['IntersectionObserver', callLater],
+	['MutationObserver', callLater],
+	['PerformanceObserver', callLater],
+	['ResizeObserver', callLater],
 	['Promise', callNow],
 	['$state', returnArgument(0)],
 	['$state.raw', returnArgument(0)],
@@ -121,6 +174,23 @@ function returnResult(step: Step): KnownFunction {
 /** Listens to events with a function or an object. */
 function listen(at: number): KnownFunction {
 	return useArgument(at, 'later', [CALL], ['handleEvent', CALL]);
+}
+
+/** Calls the callback for the first subscriber, and the returned function after the last one. */
+function startStore(path: readonly Key[], index: number): Step | null {
+	if (index !== 1) return null;
+	if (isPath(path, CALL)) return SUBSCRIBE;
+	return isPath(path, CALL, CALL) ? [...SUBSCRIBE, CALL] : null;
+}
+
+/** Subscribes to other stores, and calls the callback with their values. */
+function deriveStore(path: readonly Key[], index: number, arity?: number | null): Step | null {
+	if (index === 0) {
+		const use = isElementKey(path[0]) ? path.slice(1) : path;
+		return isPath(use, ...SUBSCRIBE) || isPath(use, ...SUBSCRIBE, CALL) ? use : null;
+	}
+	// With only one parameter, the result is the value of the store.
+	return isPath(path, CALL) || (arity != null && arity > 1) ? startStore(path, index) : null;
 }
 
 /** Returns a function that calls the arguments. */
