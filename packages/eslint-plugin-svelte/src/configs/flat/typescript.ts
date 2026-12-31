@@ -1,18 +1,25 @@
 import Module from 'module';
+import path from 'path';
 import type { Linter } from 'eslint';
 import base from './base.js';
 
-const require = Module.createRequire(import.meta.url);
+const requireFromPlugin = Module.createRequire(import.meta.url);
 
 function loadTypeScriptParser(): unknown {
-	for (const [name, pick] of [
-		['typescript-eslint', (m: { parser: unknown }) => m.parser],
-		['@typescript-eslint/parser', (m: unknown) => m]
-	] as const) {
-		try {
-			return pick(require(name));
-		} catch {
-			// Try the next one.
+	const resolvers = [
+		Module.createRequire(path.join(process.cwd(), '__placeholder__.js')),
+		requireFromPlugin
+	];
+	for (const req of resolvers) {
+		for (const [name, pick] of [
+			['typescript-eslint', (m: { parser: unknown }) => m.parser],
+			['@typescript-eslint/parser', (m: unknown) => m]
+		] as const) {
+			try {
+				return pick(req(name));
+			} catch {
+				// Try the next one.
+			}
 		}
 	}
 	throw new Error(
