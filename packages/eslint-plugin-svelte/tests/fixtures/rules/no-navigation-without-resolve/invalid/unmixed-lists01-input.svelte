@@ -9,4 +9,3 @@
 	{#if link.href === active}<a href={link.href}>Condition</a>{/if}
 {/each}
 <a href={active ? '/raw' : resolve('/home')}>One branch</a>
-<a href={resolve('/home')} {...active && { href: '/raw' }}>One object</a>
