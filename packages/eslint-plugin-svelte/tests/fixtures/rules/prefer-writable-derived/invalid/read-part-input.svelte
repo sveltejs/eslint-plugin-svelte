@@ -3,35 +3,11 @@
 
 	const { data } = $props();
 
-	let a = $state(data.a);
+	let model = $state(data.model);
 	$effect(() => {
-		a = data.a;
+		model = data.model;
 	});
-
-	let b = $state(data.b);
-	$effect(() => {
-		b = data.b;
-	});
-
-	let d = $state(data.d);
-	$effect(() => {
-		d = data.d;
-	});
-
-	let e = $state(data.e);
-	$effect(() => {
-		e = data.e;
-	});
-
-	let f = $state(data.f);
-	$effect(() => {
-		f = data.f;
-	});
-
-	let g = $state(data.g);
-	$effect(() => {
-		g = data.g;
-	});
+	const { a, b, d, e, f, g } = $derived(model);
 
 	// Other code gets only a part of the object.
 	data.save(a.id);

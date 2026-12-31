@@ -4,7 +4,13 @@ import type { AST } from 'svelte-eslint-parser';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
 import type { RuleContext } from '../types.js';
-import { findVariable, getScope } from '../utils/ast-utils.js';
+import {
+	findAttribute,
+	findBindDirective,
+	findShorthandAttribute,
+	findVariable,
+	getScope
+} from '../utils/ast-utils.js';
 import { VERSION as SVELTE_VERSION } from 'svelte/compiler';
 import semver from 'semver';
 
@@ -74,9 +80,10 @@ const ELEMENT_METHODS = new Set('at find findLast get pop shift'.split(' '));
 
 /** Methods that return a new array or an iterator with the same elements. */
 const COPY_METHODS = new Set(
-	'concat entries filter flat keys reverse slice sort toReversed toSorted toSpliced values with'.split(
-		' '
-	)
+	(
+		'concat entries filter flat keys next reverse slice sort splice toReversed toSorted toSpliced ' +
+		'values with'
+	).split(' ')
 );
 
 /** Methods whose result has what the callback returns. */
@@ -118,9 +125,20 @@ function isNativeElement(
 	);
 }
 
+/** Checks whether `value` is given to a variable by `bind:value` of `<select>` or `bind:group`. */
+function isGivenToBinding(element: AST.SvelteNode): boolean {
+	return (
+		isNativeElement(element) &&
+		(element.name.name === 'option' || findBindDirective(element.startTag, 'group') != null)
+	);
+}
+
 /** Checks whether the expression always makes a primitive. */
 function isPrimitive(context: RuleContext, node: TSESTree.Node): boolean {
 	switch (node.type) {
+		case 'TSAsExpression':
+		case 'TSSatisfiesExpression':
+			return isPrimitive(context, node.expression);
 		case 'BinaryExpression':
 		case 'Literal':
 		case 'TemplateLiteral':
@@ -165,6 +183,31 @@ function hasOnlyPrimitives(context: RuleContext, variable: Variable): boolean {
 		}
 		return reference.init || !reference.isWrite() || parent.type === 'UpdateExpression';
 	});
+}
+
+/** Checks whether the value may be a whole variable, and not only a property, e.g. `v.a ?? ''`. */
+function isWholeValue(context: RuleContext, node: TSESTree.Node): boolean {
+	if (node.type === 'LogicalExpression') {
+		return isWholeValue(context, node.left) || isWholeValue(context, node.right);
+	}
+	if (node.type === 'ConditionalExpression') {
+		return isWholeValue(context, node.consequent) || isWholeValue(context, node.alternate);
+	}
+	if ('expression' in node) return isWholeValue(context, node.expression as TSESTree.Node);
+	return node.type !== 'MemberExpression' && !isPrimitive(context, node);
+}
+
+/** Checks whether the function is given to the DOM, which doesn't give the returned value to others. */
+function isNativeHandler(fn: AnyNode): boolean {
+	let node = fn.parent as AnyNode;
+	while (/^Svelte(?:FunctionBindingsExpression|MustacheTag)$/u.test(node.type)) {
+		node = node.parent as AnyNode;
+	}
+	return (
+		(node.type === 'SvelteAttribute' ||
+			(node.type === 'SvelteDirective' && /^(?:Binding|EventHandler)$/u.test(node.kind))) &&
+		isNativeElement(node.parent.parent)
+	);
 }
 
 /** Returns the targets in the pattern, e.g. `a` and `b.c` in `{ a, x: [b.c] }`. */
@@ -219,7 +262,11 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			const variable = findVariable(context, target);
 			// The name is different for a store, e.g. `$a = v`.
 			return (
-				variable?.name !== target.name || isVariableChanged(variable, isCopy && target === pattern)
+				variable?.name !== target.name ||
+				isVariableChanged(
+					variable,
+					target.parent?.type === 'RestElement' || (isCopy && target === pattern)
+				)
 			);
 		});
 	}
@@ -259,11 +306,24 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 		if (name == null) {
 			const method =
 				call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : undefined;
+			// e.g. `a.concat(v)`
+			if (method === 'concat') return isChanged(call, true);
 			return isWhole && !SEARCH_METHODS.has(method ?? '');
 		}
-		if (name === 'Object.assign' && call.arguments[0] === argument && !isCopy) return true;
+		// e.g. `window.save(v)`
+		if (/^(?:globalThis|self|window)\./u.test(name)) return isWhole;
+		if (
+			/^(?:Object\.(?:assign|define\w+)|Reflect\.(?:define|delete|set)\w*)$/u.test(name) &&
+			call.arguments[0] === argument &&
+			!isCopy
+		) {
+			return true;
+		}
 		// The result shares nothing with the object.
-		if (/^(?:\$state\.snapshot|structuredClone)$/u.test(name) || isPrimitive(context, call)) {
+		if (
+			/^(?:\$state\.snapshot|Object\.keys|structuredClone)$/u.test(name) ||
+			isPrimitive(context, call)
+		) {
 			return false;
 		}
 		// e.g. `Object.values(v)` has parts of `v`.
@@ -277,18 +337,19 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 			if (!fn.parent) return false;
 			fn = fn.parent;
 		}
+		if (isNativeHandler(fn)) return false;
 		const call = fn.parent as AnyNode;
 		if (call.type !== 'CallExpression' || call.arguments[0] !== fn) return isWhole;
 		if (getGlobalName(context, call.callee) === '$derived.by') return isChanged(call, isCopy);
-		const method = call.callee.type === 'MemberExpression' ? getPropertyName(call.callee) : null;
-		return MAP_METHODS.has(method ?? '') && isChanged(call, true);
+		const method = (call.callee.type === 'MemberExpression' && getPropertyName(call.callee)) || '';
+		// `reduce()` returns the result itself.
+		if (MAP_METHODS.has(method)) return isChanged(call, isCopy || !method.startsWith('reduce'));
+		return isWhole && !CALLBACK_METHODS.has(method);
 	}
 
 	function isChanged(node: TSESTree.Node, isCopy: boolean): boolean {
 		const parent = node.parent as AnyNode;
-		let value = node;
-		while ('expression' in value) value = value.expression as TSESTree.Node;
-		const isWhole = value.type !== 'MemberExpression';
+		const isWhole = isWholeValue(context, node);
 		// e.g. `v.a` in `v.a = 1`. A property of a copy is not a part of the original object.
 		const isPart = !isWhole && !isCopy;
 		switch (parent.type) {
@@ -309,6 +370,8 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				return parent.parent.type === 'CallExpression'
 					? isArgumentChanged(parent.parent, parent, true, isWhole)
 					: isChanged(parent.parent, true);
+			case 'PropertyDefinition':
+				return parent.value === node && isWhole;
 			case 'Property':
 				if (parent.parent.type === 'ObjectPattern') return parent.value === node && isPart;
 				return parent.value === node && isChanged(parent.parent, true);
@@ -319,6 +382,7 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				if (user.type === 'CallExpression' && user.callee === parent) {
 					return isMethodChanging(user, parent, isCopy);
 				}
+				if (getPropertyName(parent) === 'length' && !isWriteTarget(parent)) return false;
 				// Writing a property of a copy is fine, but its value is a part of the original object.
 				return !(isCopy && isWriteTarget(parent)) && isChanged(parent, false);
 			}
@@ -330,6 +394,8 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				return isReturnChanged(parent, isCopy, isWhole);
 
 			// Writes and aliases
+			case 'ExportSpecifier':
+				return parent.exportKind !== 'type' && parent.parent.exportKind !== 'type';
 			case 'UpdateExpression':
 			case 'ArrayPattern':
 			case 'RestElement':
@@ -370,9 +436,26 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 				return parent.kind === 'Action' && isWhole;
 			case 'SvelteShorthandAttribute':
 			case 'SvelteSpreadAttribute':
-				return isWhole && !isNativeElement(parent.parent.parent);
+				return (
+					isWhole &&
+					(!isNativeElement(parent.parent.parent) ||
+						(parent.type === 'SvelteSpreadAttribute'
+							? isGivenToBinding(parent.parent.parent)
+							: parent.key.name === 'value' && isGivenToBinding(parent.parent.parent)))
+				);
 			case 'SvelteMustacheTag': {
 				const attribute = parent.parent;
+				if (attribute.type === 'SvelteElement') {
+					// The value of `<option>{v}</option>` is `v`.
+					return (
+						isWhole &&
+						attribute.children.length === 1 &&
+						isNativeElement(attribute) &&
+						attribute.name.name === 'option' &&
+						!findAttribute(attribute, 'value') &&
+						!findShorthandAttribute(attribute, 'value')
+					);
+				}
 				// e.g. `label="User: {v}"` is a string.
 				if (attribute.type !== 'SvelteAttribute' || attribute.value.length > 1) return false;
 				const element = attribute.parent.parent;
@@ -380,9 +463,8 @@ function isObjectChanged(context: RuleContext, root: Variable): boolean {
 					isWhole &&
 					// e.g. `--color={v}` sets a CSS property.
 					!attribute.key.name.startsWith('--') &&
-					// `bind:value` of `<select>` gives the value of `<option>` to another variable.
 					(!isNativeElement(element) ||
-						(element.name.name === 'option' && attribute.key.name === 'value'))
+						(attribute.key.name === 'value' && isGivenToBinding(element)))
 				);
 			}
 			default:
