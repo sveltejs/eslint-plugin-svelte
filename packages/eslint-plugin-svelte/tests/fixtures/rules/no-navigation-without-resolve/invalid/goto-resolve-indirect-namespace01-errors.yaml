@@ -18,11 +18,3 @@
   line: 30
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve() from '$app/paths'.
-  line: 31
-  column: 7
-  suggestions: null
-- message: Unexpected goto() call without resolve() from '$app/paths'.
-  line: 32
-  column: 7
-  suggestions: null

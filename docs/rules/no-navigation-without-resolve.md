@@ -33,9 +33,9 @@ The rule only reports what the code clearly shows. It follows:
 - variables that are never reassigned, also with `$state()` and `$derived()`
 - items of array and object literals that the file only reads, also in `{#each}` and `<a {...attrs}>`
 
-With type information, a value of the type `ResolvedPathname` from `$app/types` counts as resolved. For a path without a route, you can write `'/path' as ResolvedPathname`.
+With type information, a value that is declared as `ResolvedPathname` from `$app/types` counts as resolved where it is used. `satisfies` does not change the type of a value, so it has no effect. For a path without a route, you can write `'/path' as ResolvedPathname`.
 
-Everything else is unknown, for example props, `data`, function results and reassigned variables. An array or an object is unknown as a whole if the file does more than read it, for example if it is changed, passed to a function or a component, or used with a method like `map()`. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If only some items of a list or some combinations of values are wrong, the URL is unknown where the code may select them, in a condition like `link.external ? link.href : resolve(link.href)` or in a function body. The rule does not report unknown values, unless the `strict` option is on.
+Everything else is unknown, for example props, `data`, function results and reassigned variables. An array or an object is unknown as a whole if the file does more than read it, for example if it is changed, passed to a function or a component, or used with a method like `map()`. A link is also unknown if its `rel` is unknown or if a spread attribute with unknown content can set it. If only some items of a list or some combinations of values are wrong, the URL is unknown where the code may select them, in a condition like `link.external ? link.href : resolve(link.href)` or in a function body. The rule does not report unknown values, unless the `strict` option is on. In a link, the falsy values of an unknown left side of `&&`, like `active && resolve('/path')`, are not checked, also with `strict`.
 
 <!--eslint-skip-->
 
@@ -133,7 +133,7 @@ Everything else is unknown, for example props, `data`, function results and reas
 - `ignoreLinks` ... Whether to ignore all `<a>` tags. Default `false`.
 - `ignorePushState` ... Whether to ignore all `pushState()` calls. Default `false`.
 - `ignoreReplaceState` ... Whether to ignore all `replaceState()` calls. Default `false`.
-- `strict` ... Whether to also report URLs that the rule cannot verify: unknown values, `false` from `active && resolve('/path')` (Svelte writes it as text), null and undefined in `goto()`, `pushState()` and `replaceState()`, relative URLs (like `about`), and absolute URLs in the same functions. Default `false`.
+- `strict` ... Whether to also report URLs that the rule cannot verify: unknown values, null and undefined in `goto()`, `pushState()` and `replaceState()`, relative URLs (like `about`), and absolute URLs in the same functions. Default `false`.
 
 ## :books: Further Reading
 
