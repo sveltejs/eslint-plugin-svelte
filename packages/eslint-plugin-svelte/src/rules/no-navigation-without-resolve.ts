@@ -26,6 +26,8 @@ const SOMETIMES_RESOLVED = '\uE003';
 const FALSY = '\uE004';
 /** The same, but it is not null or undefined. */
 const FALSY_TEXT = '\uE004\uE004';
+/** null of an array item that is missing. The type does not show that. */
+const MISSING = '\uE005';
 /** An unknown value that is not null or undefined. */
 const NOT_NULLISH = [UNKNOWN_TEXT, FALSY_TEXT];
 
@@ -44,7 +46,7 @@ const MAX_COMBINATIONS = 100;
 const PROBLEMS = ['missing', 'pathAfterResolve', 'unverified'] as const;
 
 function problemOf(url: Url, isLink: boolean): (typeof PROBLEMS)[number] | null {
-	if (url === null || url === FALSY || url === FALSY_TEXT) return isLink ? null : 'unverified';
+	if (isTruthyUrl(url) === undefined || url === FALSY_TEXT) return isLink ? null : 'unverified';
 	// Browsers ignore these characters.
 	// eslint-disable-next-line no-control-regex -- U+0000 to U+0020 is intended
 	const text = String(url).replace(/^[\u0000-\u0020]+|[\t\n\r]/gu, '');
@@ -87,7 +89,9 @@ function settle(urls: Url[]): Url[] {
 function concat(parts: Url[][], nullish: string): Url[] {
 	let texts = [''];
 	for (const urls of parts) {
-		const part = urls.map((url) => String(url ?? nullish).replace(/\ue004+/u, UNKNOWN));
+		const part = urls.map((url) =>
+			String(url === MISSING ? nullish : (url ?? nullish)).replace(/\ue004+/u, UNKNOWN)
+		);
 		const isTooMany = texts.length > 1 && texts.length * part.length > MAX_COMBINATIONS;
 		const followers = isTooMany ? [`${UNKNOWN_TEXT}?`] : part;
 		texts = unique(
@@ -103,7 +107,7 @@ function concat(parts: Url[][], nullish: string): Url[] {
 type Truthiness = boolean | null | undefined;
 
 function isTruthyUrl(url: Url): Truthiness {
-	if (url === null || url === FALSY) return undefined;
+	if (url === null || url === MISSING || url === FALSY) return undefined;
 	return url === UNKNOWN ? null : Boolean(url) && url !== FALSY_TEXT;
 }
 
@@ -491,14 +495,19 @@ class UrlEvaluator {
 	private propertiesOfLiteral(object: LiteralObject, key: Key, purpose: Purpose): Source[] {
 		if (object.type === 'ArrayExpression') {
 			const items = object.elements;
+			if (key === ITEMS) return items.map(itemOf);
 			// `links[i]` can be each item.
-			if (key === ITEMS || (key === null && purpose === 'objects')) return items.map(itemOf);
+			if (key === null && purpose === 'objects') return [undefined, ...items.map(itemOf)];
 			if (key === null) return [null];
 			// `length` and the methods.
 			if (!/^\d+$/u.test(key)) return [''];
 			// A spread moves the items after it.
 			const isMoved = items.slice(0, Number(key)).some((item) => item?.type === 'SpreadElement');
 			return [isMoved ? null : itemOf(items[Number(key)])];
+		}
+		if (key === null && purpose === 'objects') {
+			const values = object.properties.map((it) => 'value' in it && it.kind === 'init' && it.value);
+			return [undefined, ...values.map((it) => (it || null) as Source)];
 		}
 		if (typeof key !== 'string') return [null];
 		const names = object.properties.map((it) => (it.type === 'Property' ? this.keyOf(it) : null));
@@ -606,6 +615,10 @@ class UrlEvaluator {
 			key === null ? checker.getTypeAtLocation(tsNode) : checker.getTypeOfSymbol(symbol!);
 		// `{...attrs}` sets nothing if `attrs` is undefined.
 		const isNullable = [type, checker.getTypeAtLocation(tsNode)].some((it) => this.isNullable(it));
+		// `path` in `path ? resolve(path) : path`
+		if (isNullable && checker.getNonNullableType(type).flags & this.tsTools!.ts.TypeFlags.Never) {
+			return [null];
+		}
 		// TypeScript also infers `ResolvedPathname` for `href ?? '/about'`, so the type of a variable or
 		// a property must be in its declaration. A constant has a narrower type where it is used.
 		const { ts } = this.tsTools!;
@@ -630,21 +643,42 @@ class UrlEvaluator {
 		const isWritten =
 			!isInferred && this.isResolvedPathname(symbol ? checker.getTypeOfSymbol(symbol) : type);
 		const isResolved = isWritten || this.isResolvedPathname(type);
-		const types = (type.isUnion() ? type.types : [type]).map((it) => checker.typeToString(it));
-		// `text && …` gives an empty text.
-		const empty = types.some((it) => /^(?:string|"")$/u.test(it)) ? [''] : [];
-		const falsy = types.some((it) => /^(?:number|bigint|false|0n?)$/u.test(it))
-			? [FALSY_TEXT]
-			: empty;
+		const isMissing = isMember && (!symbol || this.isMissing(node));
 		return urls.flatMap((url): Url[] => {
-			// The type of `links[0]` does not show that the item can be missing.
-			if (url === null) return isNullable || (isMember && !symbol) ? [null] : [];
-			if (url === FALSY && !isNullable) return falsy;
-			if (url === FALSY_TEXT && !isNullable) return falsy.length > 0 ? [url] : [];
+			if (url === null && !isNullable) return isMissing ? [MISSING] : [];
 			if (url === UNKNOWN && isResolved) return isNullable ? [RESOLVED, null] : [RESOLVED];
-			if (url === UNKNOWN && !isNullable) return [UNKNOWN_TEXT, falsy[0] ?? FALSY_TEXT];
-			return [isWritten && url && !String(url).startsWith(OPEN) ? RESOLVED : url];
+			if (url === UNKNOWN && !isNullable)
+				return [UNKNOWN_TEXT, this.falsyOf(type)[0] ?? FALSY_TEXT];
+			if (url === FALSY) {
+				const falsy = this.falsyOf(type);
+				if (!isNullable) return falsy;
+				return falsy.includes(FALSY_TEXT) ? [FALSY] : [...falsy, null];
+			}
+			if (url === FALSY_TEXT && !isNullable) return this.falsyOf(type).length > 0 ? [url] : [];
+			return [
+				isWritten && url && url !== MISSING && !String(url).startsWith(OPEN) ? RESOLVED : url
+			];
 		});
+	}
+
+	/** Whether it is like `links[0]?.href`, and the type does not show that the object can be missing. */
+	private isMissing(node: TSESTree.MemberExpression): boolean {
+		const { object } = node;
+		const isOptional = this.context.sourceCode.getText(node).includes('?.');
+		if (!isOptional || !this.valuesOf(object, 'urls').includes(undefined)) return false;
+		const symbol = this.checker!.getSymbolAtLocation(this.tsNodeOf(object)!);
+		return !symbol || !this.isNullable(this.checker!.getTypeOfSymbol(symbol));
+	}
+
+	/** The falsy values of a type, without null and undefined. */
+	private falsyOf(type: TS.Type): Url[] {
+		const names = (type.isUnion() ? type.types : [type]).map((it) => {
+			if (!it.isLiteral()) return (it as { intrinsicName?: string }).intrinsicName ?? '';
+			return it.value ? '' : typeof it.value;
+		});
+		if (names.some((name) => /^(?:number|bigint|false|any|unknown)$/u.test(name)))
+			return [FALSY_TEXT];
+		return names.includes('string') ? [''] : [];
 	}
 
 	private tsNodeOf(node: TSESTree.Node): TS.Node | undefined {
