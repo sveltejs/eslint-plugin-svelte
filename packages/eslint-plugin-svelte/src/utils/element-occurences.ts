@@ -22,9 +22,16 @@ function multiplyCounts(
 	return ElementOccurenceCount.ZeroToInf;
 }
 
-function childElementOccurenceCount(parent: AST.SvelteHTMLNode | null): ElementOccurenceCount {
+function childElementOccurenceCount(
+	parent: AST.SvelteHTMLNode | null,
+	child: AST.SvelteHTMLNode
+): ElementOccurenceCount {
 	if (parent === null) {
 		return ElementOccurenceCount.One;
+	}
+	if (parent.type === 'SvelteEachBlock' && child.type === 'SvelteElseBlock') {
+		// The `{:else}` of an `{#each}` block is rendered at most once (when the list is empty), not once per item.
+		return ElementOccurenceCount.ZeroOrOne;
 	}
 	if (
 		[
@@ -40,7 +47,11 @@ function childElementOccurenceCount(parent: AST.SvelteHTMLNode | null): ElementO
 	}
 	if (
 		['SvelteEachBlock', 'SvelteSnippetBlock'].includes(parent.type) ||
-		(parent.type === 'SvelteElement' && parent.kind === 'component')
+		(parent.type === 'SvelteElement' &&
+			(parent.kind === 'component' ||
+				// `<svelte:component>` and `<svelte:self>` can render their content many times too.
+				(parent.kind === 'special' &&
+					['svelte:component', 'svelte:self'].includes(parent.name.name))))
 	) {
 		return ElementOccurenceCount.ZeroToInf;
 	}
@@ -50,6 +61,6 @@ function childElementOccurenceCount(parent: AST.SvelteHTMLNode | null): ElementO
 export function elementOccurrenceCount(element: AST.SvelteHTMLNode): ElementOccurenceCount {
 	const parentCount =
 		element.parent !== null ? elementOccurrenceCount(element.parent) : ElementOccurenceCount.One;
-	const parentChildCount = childElementOccurenceCount(element.parent);
+	const parentChildCount = childElementOccurenceCount(element.parent, element);
 	return multiplyCounts(parentCount, parentChildCount);
 }
