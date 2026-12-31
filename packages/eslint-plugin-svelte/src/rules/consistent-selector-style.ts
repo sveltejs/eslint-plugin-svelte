@@ -13,6 +13,7 @@ import {
 	extractExpressionSuffixLiteral
 } from '../utils/expression-affixes.js';
 import { createRule } from '../utils/index.js';
+import { parseSelector } from '../utils/css-utils/index.js';
 import { ElementOccurenceCount, elementOccurrenceCount } from '../utils/element-occurences.js';
 import { stripVendorPrefix } from '../utils/css-utils/index.js';
 
@@ -117,7 +118,10 @@ export default createRule('consistent-selector-style', {
 		 */
 		function checkSelectorsInPostCSSNode(node: AnyNode): void {
 			if (node.type === 'rule') {
-				checkSelector(getStyleSelectorAST(node));
+				const selectorAST = parseSelector(node, getStyleSelectorAST);
+				if (selectorAST !== null) {
+					checkSelector(selectorAST);
+				}
 			}
 			if (
 				(node.type === 'root' ||
