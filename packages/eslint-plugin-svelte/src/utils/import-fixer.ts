@@ -2,6 +2,7 @@ import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
 import type { Rule } from 'eslint';
 import type { RuleContext } from '../types.js';
+import { findAttribute } from './ast-utils.js';
 
 type ImportRequest = {
 	source: string;
@@ -20,7 +21,8 @@ type ImportResult = {
 
 /**
  * Finds the requested import, or prepares a fix that adds it.
- * Returns null if no import can be used because its local name is already in use or shadowed.
+ * Returns null if no import can be used because its local name is already in use or shadowed,
+ * or because the file has an external script.
  */
 export function prepareImport(context: RuleContext, request: ImportRequest): ImportResult | null {
 	const { sourceCode } = context;
@@ -50,7 +52,11 @@ export function prepareImport(context: RuleContext, request: ImportRequest): Imp
 		}
 	}
 
-	if (isNameUsed(context, request.local)) {
+	if (
+		// `svelte-preprocess` ignores `src` if the script has content.
+		scripts.some((script) => findAttribute(script, 'src')) ||
+		isNameUsed(context, request.local)
+	) {
 		return null;
 	}
 

@@ -1,4 +1,16 @@
 - message: "`<svelte:self>` is deprecated. Import the component into itself instead."
   line: 6
   column: 2
-  suggestions: null
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: |
+        <script lang="ts">
+        	// @ts-nocheck
+        	import TsNocheckOnlyInput from './ts-nocheck-only-input.svelte';
+        </script>
+
+        {#if $$props.depth > 0}
+        	<TsNocheckOnlyInput depth={$$props.depth - 1} />
+        {/if}
