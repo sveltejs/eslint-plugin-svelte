@@ -8,4 +8,5 @@
 	import Page from './+page.svelte';
 	import Layout from './+layout.svelte';
 	import Store from './$store.svelte';
+	import École from './école.svelte';
 </script>

@@ -57,7 +57,9 @@ The name matches the file name if it is either:
 
 For `index.svelte` files, the name of the parent directory is used as the file name, so `./Button/index.svelte` can be imported as `Button`.
 
-Only default imports and re-exports of the default export are checked. Named imports, namespace imports and dynamic imports are ignored, as are files whose name cannot be converted to a valid identifier, such as `404.svelte`, and `index.svelte` files imported without their directory name, such as `./index.svelte`.
+Only default imports and re-exports of the default export are checked. Named imports, namespace imports and dynamic imports are ignored, as are files whose name cannot be converted to a valid component name starting with an uppercase letter, such as `404.svelte` and `用户.svelte`, and `index.svelte` files imported without their directory name, such as `./index.svelte`.
+
+A relative import such as `./state.svelte` is also ignored when there is no `state.svelte` file but a module such as `state.svelte.ts` exists, because the import resolves to that module rather than to a component.
 
 ## :wrench: Options
 

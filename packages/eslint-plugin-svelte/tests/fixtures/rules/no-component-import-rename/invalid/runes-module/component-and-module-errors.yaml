@@ -1,0 +1,4 @@
+- message: Component 'Foo' should be named 'Bar' to match its file name.
+  line: 2
+  column: 9
+  suggestions: null

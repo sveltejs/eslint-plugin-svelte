@@ -4,4 +4,5 @@
 	import PageComponent from './+page.svelte';
 	import myButton from './my-button.svelte';
 	import Foo from './$store.svelte';
+	import School from './école.svelte';
 </script>

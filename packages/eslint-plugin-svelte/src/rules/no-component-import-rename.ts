@@ -1,10 +1,29 @@
+import fs from 'fs';
+import path from 'path';
 import type { TSESTree } from '@typescript-eslint/types';
 import { keyword } from 'esutils';
 import { createRule } from '../utils/index.js';
 
 /**
+ * Extensions of the modules that a `.svelte` specifier can resolve to when no such file exists,
+ * such as `state.svelte.ts` for `./state.svelte`.
+ */
+const MODULE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'];
+
+/**
+ * Check whether the given path refers to an existing file.
+ */
+function isFile(filePath: string): boolean {
+	try {
+		return fs.statSync(filePath).isFile();
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Get the component name expected for the given `.svelte` file name.
- * Returns `null` if no valid identifier can be derived from it.
+ * Returns `null` if no valid component name can be derived from it.
  */
 function getExpectedName(fileName: string): string | null {
 	const name = fileName
@@ -12,7 +31,9 @@ function getExpectedName(fileName: string): string | null {
 		.filter(Boolean)
 		.map((word) => word[0].toUpperCase() + word.slice(1))
 		.join('');
-	return keyword.isIdentifierNameES6(name) ? name : null;
+	// Svelte only accepts a component tag without a dot, such as `<Foo />`,
+	// if it starts with an uppercase letter.
+	return /^\p{Lu}/u.test(name) && keyword.isIdentifierNameES6(name) ? name : null;
 }
 
 /**
@@ -32,6 +53,18 @@ function getComponentFileName(source: string): string | null {
 	}
 	const dirName = segments.pop();
 	return dirName && dirName !== '.' && dirName !== '..' ? dirName : null;
+}
+
+/**
+ * Check whether the given relative `.svelte` source resolves to a module rather than a component,
+ * such as `./state.svelte` when only `state.svelte.ts` exists on disk.
+ */
+function isModuleSource(source: string, importerPath: string): boolean {
+	if (!source.startsWith('./') && !source.startsWith('../')) {
+		return false;
+	}
+	const filePath = path.resolve(path.dirname(importerPath), source);
+	return !isFile(filePath) && MODULE_EXTENSIONS.some((ext) => isFile(`${filePath}${ext}`));
 }
 
 /**
@@ -69,7 +102,11 @@ export default createRule('no-component-import-rename', {
 				return;
 			}
 			const name = getModuleExportName(nameNode);
-			if (name === fileName || name === expected) {
+			if (
+				name === fileName ||
+				name === expected ||
+				isModuleSource(source, context.physicalFilename)
+			) {
 				return;
 			}
 			context.report({
