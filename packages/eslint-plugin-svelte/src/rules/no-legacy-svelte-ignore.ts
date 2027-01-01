@@ -1,11 +1,13 @@
 import { createRule } from '../utils/index.js';
 import { getSvelteContext } from '../utils/svelte-context.js';
+import { getSvelteCompileWarnings } from '../shared/svelte-compile-warns/index.js';
 import type { IgnoreItem } from '../shared/svelte-compile-warns/ignore-comment.js';
 import {
 	COMPILER_WARNING_CODES,
 	getSvelteIgnoreItems,
 	RUNTIME_WARNING_CODES
 } from '../shared/svelte-compile-warns/ignore-comment.js';
+import type { RuleContext } from '../types.js';
 
 /** Codes that Svelte v5 accepts in `svelte-ignore` comments. */
 const SVELTE_IGNORE_CODES = new Set([...COMPILER_WARNING_CODES, ...RUNTIME_WARNING_CODES]);
@@ -35,13 +37,14 @@ export default createRule('no-legacy-svelte-ignore', {
 		if (!sourceCode.parserServices.isSvelte) {
 			return {};
 		}
-		const runes = getSvelteContext(context)?.runes === true;
+		// This compiles the file, so it runs only if the mode changes what is reported.
+		let runes: boolean | undefined;
 
 		for (const item of getSvelteIgnoreItems(context)) {
 			if (item.code == null || !isLegacyCode(item)) {
 				continue;
 			}
-			if (runes && !item.readInRunesMode) {
+			if (!item.readInRunesMode && (runes ??= isRunesMode(context))) {
 				// In runes mode, Svelte reads the codes after the first one without a comma as prose.
 				continue;
 			}
@@ -68,4 +71,18 @@ export default createRule('no-legacy-svelte-ignore', {
  */
 function isLegacyCode(item: IgnoreItem): boolean {
 	return !SVELTE_IGNORE_CODES.has(item.code) && SVELTE_IGNORE_CODES.has(item.codeForV5);
+}
+
+/**
+ * Checks whether Svelte compiles the component in runes mode.
+ * The parser also reads the store subscription `$state` as a rune, and it does not know that
+ * top-level `await` enables runes mode with `experimental.async`, so ask the compiler.
+ */
+function isRunesMode(context: RuleContext): boolean {
+	const result = getSvelteCompileWarnings(context);
+	if (result.kind === 'error') {
+		// Fall back to the parser if the component does not compile.
+		return getSvelteContext(context)?.runes === true;
+	}
+	return result.runes === true;
 }
