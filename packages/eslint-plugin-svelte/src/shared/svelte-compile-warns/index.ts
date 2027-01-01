@@ -460,6 +460,8 @@ function getWarningsFromCode(code: string, context: RuleContext): SvelteCompileW
 	try {
 		const svelteConfig = context.sourceCode.parserServices.svelteParseContext?.svelteConfig;
 		const compilerOptions = svelteConfig?.compilerOptions ?? {};
+		// `tag` exists only in Svelte v3 and v4.
+		const { tag } = compilerOptions as { tag?: string };
 		const result = compiler.compile(code, {
 			...(svelteVersion === '5'
 				? {
@@ -470,6 +472,8 @@ function getWarningsFromCode(code: string, context: RuleContext): SvelteCompileW
 							: {})
 					}
 				: {}),
+			// Svelte 3 warns about a custom element without a tag. Svelte 5 throws on the `tag` option.
+			...(svelteVersion === '3/4' && tag != null ? { tag } : {}),
 			generate: false,
 			...(isCustomElementByConfig(context) || isCustomElement(context.sourceCode.ast)
 				? { customElement: true }
