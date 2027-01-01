@@ -21,7 +21,7 @@ See the [CLI docs](https://svelte.dev/docs/cli/eslint) for more details.
 ### Manual Setup
 
 ```sh
-npm install --save-dev svelte eslint eslint-plugin-svelte globals
+npm install --save-dev svelte eslint eslint-plugin-svelte globals @eslint/js
 ```
 
 > [!NOTE]
@@ -93,6 +93,35 @@ export default defineConfig([
 ```shell
 npm install --save-dev typescript-eslint
 ```
+
+```js
+// eslint.config.js
+import { defineConfig } from 'eslint/config';
+import globals from 'globals';
+import js from '@eslint/js';
+import ts from 'typescript-eslint';
+import svelte from 'eslint-plugin-svelte';
+
+export default defineConfig(
+  js.configs.recommended,
+  ts.configs.recommended,
+  svelte.configs.recommended,
+  svelte.configs.typescript,
+  {
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        // for Sveltekit in non-SPA mode
+        ...globals.node
+      }
+    }
+  }
+);
+```
+
+#### TypeScript project: further options
+
+Use this configuration to pass your Svelte config to the plugin or to customize the parser.
 
 ```js
 // eslint.config.js
