@@ -2,9 +2,9 @@ import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
 import { isClosingBraceToken, isOpeningBraceToken } from '@eslint-community/eslint-utils';
 import { createRule } from '../utils/index.js';
-import { equalTokens } from '../utils/ast-utils.js';
+import { equalTokens, findAttribute } from '../utils/ast-utils.js';
 import { getSvelteVersion } from '../utils/svelte-context.js';
-import type { SourceCode } from '../types.js';
+import type { RuleContext, SourceCode } from '../types.js';
 
 type LengthCheck = {
 	/** The expression whose `length` is checked. e.g. `items` in `items.length > 0` */
@@ -162,15 +162,71 @@ function getOnlyEachBlock(
  * Check whether the given node is surrounded only by whitespace within the given range.
  * The parser drops text such as `&nbsp;` next to the node because `trim()` removes it,
  * but Svelte only trims spaces, tabs and line breaks, so this checks the source text.
+ * When Svelte keeps the whitespace, nothing may surround the node.
  */
 function isOnlyWhitespaceAround(
 	node: AST.SvelteEachBlock,
 	[start, end]: AST.Range,
+	keepsWhitespace: boolean,
 	sourceCode: SourceCode
 ): boolean {
+	const before = sourceCode.text.slice(start, node.range[0]);
+	const after = sourceCode.text.slice(node.range[1], end);
+	if (keepsWhitespace) {
+		return !before && !after;
+	}
+	return FORMATTING_WHITESPACE.test(before) && FORMATTING_WHITESPACE.test(after);
+}
+
+/**
+ * Check whether the given node is inside a `<pre>` element, where Svelte preserves whitespace.
+ */
+function isInPre(node: AST.SvelteIfBlock): boolean {
+	let ancestor: AST.SvelteNode | null = node.parent;
+	while (ancestor) {
+		if (
+			ancestor.type === 'SvelteElement' &&
+			ancestor.kind === 'html' &&
+			ancestor.name.name === 'pre'
+		) {
+			return true;
+		}
+		ancestor = ancestor.parent as AST.SvelteNode | null;
+	}
+	return false;
+}
+
+/**
+ * Get the `preserveWhitespace` option.
+ * `<svelte:options preserveWhitespace>` overrides the option of the Svelte config.
+ */
+function getPreserveWhitespaceOption(context: RuleContext): boolean {
+	for (const node of context.sourceCode.ast.body) {
+		if (
+			node.type !== 'SvelteElement' ||
+			node.kind !== 'special' ||
+			node.name.name !== 'svelte:options'
+		) {
+			continue;
+		}
+		const attribute = findAttribute(node, 'preserveWhitespace');
+		if (attribute) {
+			return !isFalse(attribute);
+		}
+	}
+	return Boolean(
+		context.sourceCode.parserServices.svelteParseContext?.svelteConfig?.compilerOptions
+			?.preserveWhitespace
+	);
+}
+
+/** Checks for `preserveWhitespace={false}`. */
+function isFalse(attribute: AST.SvelteAttribute): boolean {
+	const [value] = attribute.value;
 	return (
-		FORMATTING_WHITESPACE.test(sourceCode.text.slice(start, node.range[0])) &&
-		FORMATTING_WHITESPACE.test(sourceCode.text.slice(node.range[1], end))
+		value?.type === 'SvelteMustacheTag' &&
+		value.expression.type === 'Literal' &&
+		value.expression.value === false
 	);
 }
 
@@ -195,6 +251,7 @@ export default createRule('prefer-each-else', {
 		// Svelte 5 treats a nullish value in `{#each}` as an empty array,
 		// while older versions throw an error.
 		const allowsNullishEach = getSvelteVersion() === '5';
+		const preserveWhitespace = getPreserveWhitespaceOption(context);
 
 		return {
 			SvelteIfBlock(node) {
@@ -212,7 +269,8 @@ export default createRule('prefer-each-else', {
 				const branchRange = check.nonEmpty
 					? getConsequentRange(node, node.else, sourceCode)
 					: getAlternateRange(node, node.else, sourceCode);
-				if (!isOnlyWhitespaceAround(eachBlock, branchRange, sourceCode)) {
+				const keepsWhitespace = preserveWhitespace || isInPre(node);
+				if (!isOnlyWhitespaceAround(eachBlock, branchRange, keepsWhitespace, sourceCode)) {
 					return;
 				}
 				if (!equalTokens(check.object, eachBlock.expression, sourceCode)) {
