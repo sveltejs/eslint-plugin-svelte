@@ -9,7 +9,7 @@ import {
 	getStaticAttributeValue,
 	isVoidHtmlElement
 } from '../utils/ast-utils.js';
-import type { RuleContext } from '../types.js';
+import { isCustomElementByConfig } from '../utils/svelte-context.js';
 
 /** Names that `keyword.isIdentifierES6` accepts, but that cannot be declared in a module. */
 const RESTRICTED_NAMES = ['arguments', 'await', 'eval'];
@@ -297,18 +297,6 @@ export default createRule('no-legacy-slots', {
 		};
 	}
 });
-
-/** Checks `compilerOptions.customElement` of the Svelte config, which can be a function. */
-function isCustomElementByConfig(context: RuleContext): boolean {
-	const customElement: unknown =
-		context.sourceCode.parserServices.svelteParseContext?.svelteConfig?.compilerOptions
-			?.customElement;
-	return Boolean(
-		typeof customElement === 'function'
-			? customElement({ filename: context.filename })
-			: customElement
-	);
-}
 
 /** Checks for `customElement={null}`, which Svelte ignores. */
 function isNull(attribute: AST.SvelteAttribute): boolean {

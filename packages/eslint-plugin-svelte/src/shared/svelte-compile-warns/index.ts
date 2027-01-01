@@ -14,7 +14,7 @@ import { transform as transformWithStylus } from './transform/stylus.js';
 import type { IgnoreItem } from './ignore-comment.js';
 import { extractLeadingComments } from './extract-leading-comments.js';
 import { findAttribute, getLangValue } from '../../utils/ast-utils.js';
-import { getSvelteVersion } from '../../utils/svelte-context.js';
+import { getSvelteVersion, isCustomElementByConfig } from '../../utils/svelte-context.js';
 import path from 'path';
 import fs from 'fs';
 
@@ -471,7 +471,9 @@ function getWarningsFromCode(code: string, context: RuleContext): SvelteCompileW
 					}
 				: {}),
 			generate: false,
-			...(isCustomElement(context.sourceCode.ast) ? { customElement: true } : {})
+			...(isCustomElementByConfig(context) || isCustomElement(context.sourceCode.ast)
+				? { customElement: true }
+				: {})
 		});
 
 		// `metadata.runes` exists only in Svelte v5.
