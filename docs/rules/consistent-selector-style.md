@@ -19,6 +19,8 @@ This rule allows you to set a preferred style for your CSS (& other style langua
 - Selecting by element class, such as `.link {}`
   This rule allows you to set a preference for some of these three styles over others. Not all selectors can be used in all situations, however. While class selectors can be used in any situation, ID selectors can only be used to select a single element and type selectors are only applicable when the list of selected elements is the list of all elements of the particular type. To help with this, the rule accepts a list of selector style preferences and reports situations when the given selector can be rewritten using a more preferred style.
 
+Classes and IDs can depend on values that are not known, such as `class={name}` or `{...props}`. The rule does not report a selector if such a value can make the preferred style select different elements.
+
 <!--eslint-skip-->
 
 ```svelte

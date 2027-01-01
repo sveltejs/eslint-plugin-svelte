@@ -25,6 +25,7 @@ import noAtConstTags from '../rules/no-at-const-tags.js';
 import noAtDebugTags from '../rules/no-at-debug-tags.js';
 import noAtHtmlTags from '../rules/no-at-html-tags.js';
 import noBindValueOnCheckableInputs from '../rules/no-bind-value-on-checkable-inputs.js';
+import noClassDirective from '../rules/no-class-directive.js';
 import noConflictingModuleNames from '../rules/no-conflicting-module-names.js';
 import noDomManipulating from '../rules/no-dom-manipulating.js';
 import noDupeElseIfBlocks from '../rules/no-dupe-else-if-blocks.js';
@@ -41,6 +42,8 @@ import noImmutableReactiveStatements from '../rules/no-immutable-reactive-statem
 import noInlineStyles from '../rules/no-inline-styles.js';
 import noInnerDeclarations from '../rules/no-inner-declarations.js';
 import noInspect from '../rules/no-inspect.js';
+import noLegacyComponentCreation from '../rules/no-legacy-component-creation.js';
+import noLegacySlots from '../rules/no-legacy-slots.js';
 import noNavigationWithoutBase from '../rules/no-navigation-without-base.js';
 import noNavigationWithoutResolve from '../rules/no-navigation-without-resolve.js';
 import noNestedStyleTag from '../rules/no-nested-style-tag.js';
@@ -55,7 +58,9 @@ import noScriptContextModule from '../rules/no-script-context-module.js';
 import noShorthandStylePropertyOverrides from '../rules/no-shorthand-style-property-overrides.js';
 import noSpacesAroundEqualSignsInAttribute from '../rules/no-spaces-around-equal-signs-in-attribute.js';
 import noStoreAsync from '../rules/no-store-async.js';
+import noSvelteComponent from '../rules/no-svelte-component.js';
 import noSvelteInternal from '../rules/no-svelte-internal.js';
+import noSvelteSelf from '../rules/no-svelte-self.js';
 import noTargetBlank from '../rules/no-target-blank.js';
 import noTopLevelBrowserGlobals from '../rules/no-top-level-browser-globals.js';
 import noTrailingSpaces from '../rules/no-trailing-spaces.js';
@@ -66,6 +71,7 @@ import noUnusedProps from '../rules/no-unused-props.js';
 import noUnusedSvelteIgnore from '../rules/no-unused-svelte-ignore.js';
 import noUselessChildrenSnippet from '../rules/no-useless-children-snippet.js';
 import noUselessMustaches from '../rules/no-useless-mustaches.js';
+import preferAttachments from '../rules/prefer-attachments.js';
 import preferAttributeInterpolation from '../rules/prefer-attribute-interpolation.js';
 import preferClassDirective from '../rules/prefer-class-directive.js';
 import preferConst from '../rules/prefer-const.js';
@@ -115,6 +121,7 @@ export const rules = [
 	noAtDebugTags,
 	noAtHtmlTags,
 	noBindValueOnCheckableInputs,
+	noClassDirective,
 	noConflictingModuleNames,
 	noDomManipulating,
 	noDupeElseIfBlocks,
@@ -131,6 +138,8 @@ export const rules = [
 	noInlineStyles,
 	noInnerDeclarations,
 	noInspect,
+	noLegacyComponentCreation,
+	noLegacySlots,
 	noNavigationWithoutBase,
 	noNavigationWithoutResolve,
 	noNestedStyleTag,
@@ -145,7 +154,9 @@ export const rules = [
 	noShorthandStylePropertyOverrides,
 	noSpacesAroundEqualSignsInAttribute,
 	noStoreAsync,
+	noSvelteComponent,
 	noSvelteInternal,
+	noSvelteSelf,
 	noTargetBlank,
 	noTopLevelBrowserGlobals,
 	noTrailingSpaces,
@@ -156,6 +167,7 @@ export const rules = [
 	noUnusedSvelteIgnore,
 	noUselessChildrenSnippet,
 	noUselessMustaches,
+	preferAttachments,
 	preferAttributeInterpolation,
 	preferClassDirective,
 	preferConst,

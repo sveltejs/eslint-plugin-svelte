@@ -1,0 +1,19 @@
+- message: "`<svelte:self>` is deprecated. Import the component into itself instead."
+  line: 8
+  column: 2
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: >
+        <script>
+        	import { foo } from './foo.js';
+        	import TrailingCommentInput from './trailing-comment-input.svelte'; // @ts-ignore
+        	/** @type {{ depth: number }} */
+        	let { depth } = $props();
+        </script>
+
+
+        {#if depth > 0}
+        	<TrailingCommentInput depth={foo(depth)} />
+        {/if}

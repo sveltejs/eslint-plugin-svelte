@@ -1,0 +1,34 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 6
+  column: 5
+  suggestions:
+    - desc: Use `{#snippet header(...)}`. The component also receives it as the prop
+        `header`.
+      messageId: useSnippet
+      output: |
+        <script>
+        	import Foo from './Foo.svelte';
+        </script>
+
+        <Foo>
+        	{#snippet header()}<p class="a">a</p>{/snippet}
+        	<p class="a"slot="footer"id="b">b</p>
+        </Foo>
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 7
+  column: 14
+  suggestions:
+    - desc: Use `{#snippet footer(...)}`. The component also receives it as the prop
+        `footer`.
+      messageId: useSnippet
+      output: |
+        <script>
+        	import Foo from './Foo.svelte';
+        </script>
+
+        <Foo>
+        	<p slot="header"class="a">a</p>
+        	{#snippet footer()}<p class="a" id="b">b</p>{/snippet}
+        </Foo>

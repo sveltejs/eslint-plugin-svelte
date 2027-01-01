@@ -1,0 +1,18 @@
+- message: "`<svelte:self>` is deprecated. Import the component into itself instead."
+  line: 8
+  column: 2
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: |
+        <script lang="ts">
+        	import TypescriptInput from './typescript-input.svelte';
+        	type Reply = { text: string; replies?: Reply[] };
+        	let { text, replies }: Reply = $props();
+        </script>
+
+        {text}
+        {#if replies?.length}
+        	<TypescriptInput {...replies.at(-1)} />
+        {/if}

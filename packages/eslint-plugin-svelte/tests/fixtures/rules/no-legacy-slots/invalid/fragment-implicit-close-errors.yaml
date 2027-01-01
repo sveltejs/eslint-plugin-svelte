@@ -1,0 +1,84 @@
+- message: "`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead."
+  line: 6
+  column: 2
+  suggestions:
+    - desc: Use `{#snippet nested(...)}`. The component also receives it as the prop
+        `nested`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        </script>
+
+
+        <Card>
+        	{#snippet nested()}<div><p>Text</div>{/snippet}
+        	<svelte:fragment slot="list"><li>a<li>b</li></svelte:fragment>
+        	<svelte:fragment slot="void"><p>a</p><br></svelte:fragment>
+        	<svelte:fragment slot="block">{#if true}<div><p>a</div>{/if}</svelte:fragment>
+        	<div slot="element"><p>Text</div>
+        </Card>
+- message: "`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead."
+  line: 7
+  column: 2
+  suggestions:
+    - desc: Use `{#snippet list(...)}`. The component also receives it as the prop
+        `list`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        </script>
+
+
+        <Card>
+        	<svelte:fragment slot="nested"><div><p>Text</div></svelte:fragment>
+        	{#snippet list()}<li>a<li>b</li>{/snippet}
+        	<svelte:fragment slot="void"><p>a</p><br></svelte:fragment>
+        	<svelte:fragment slot="block">{#if true}<div><p>a</div>{/if}</svelte:fragment>
+        	<div slot="element"><p>Text</div>
+        </Card>
+- message: "`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead."
+  line: 8
+  column: 2
+  suggestions: null
+- message: "`<svelte:fragment>` is deprecated. Use `{#snippet ...}` instead."
+  line: 9
+  column: 2
+  suggestions:
+    - desc: Use `{#snippet block(...)}`. The component also receives it as the prop
+        `block`.
+      messageId: useSnippet
+      output: |
+        <script>
+        	import Card from './Card.svelte';
+        </script>
+
+        <Card>
+        	<svelte:fragment slot="nested"><div><p>Text</div></svelte:fragment>
+        	<svelte:fragment slot="list"><li>a<li>b</li></svelte:fragment>
+        	<svelte:fragment slot="void"><p>a</p><br></svelte:fragment>
+        	{#snippet block()}{#if true}<div><p>a</div>{/if}{/snippet}
+        	<div slot="element"><p>Text</div>
+        </Card>
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 10
+  column: 7
+  suggestions:
+    - desc: Use `{#snippet element(...)}`. The component also receives it as the prop
+        `element`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        </script>
+
+
+        <Card>
+        	<svelte:fragment slot="nested"><div><p>Text</div></svelte:fragment>
+        	<svelte:fragment slot="list"><li>a<li>b</li></svelte:fragment>
+        	<svelte:fragment slot="void"><p>a</p><br></svelte:fragment>
+        	<svelte:fragment slot="block">{#if true}<div><p>a</div>{/if}</svelte:fragment>
+        	{#snippet element()}<div><p>Text</div>{/snippet}
+        </Card>

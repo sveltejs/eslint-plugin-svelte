@@ -1,5 +1,37 @@
 # eslint-plugin-svelte
 
+## 3.26.0
+
+### Minor Changes
+
+- [#1754](https://github.com/sveltejs/eslint-plugin-svelte/pull/1754) [`f46a516`](https://github.com/sveltejs/eslint-plugin-svelte/commit/f46a5166732f40c89e0cf923929bcd0dd25ea3ae) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-class-directive` rule
+
+- [#1756](https://github.com/sveltejs/eslint-plugin-svelte/pull/1756) [`de5fec2`](https://github.com/sveltejs/eslint-plugin-svelte/commit/de5fec2490871861a2d04e2289be39994d5b211c) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-event-directive` rule
+
+- [#1761](https://github.com/sveltejs/eslint-plugin-svelte/pull/1761) [`f5c57cf`](https://github.com/sveltejs/eslint-plugin-svelte/commit/f5c57cf7f6afc9cfc77259fbea3b19652c2424ce) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-legacy-component-creation` rule
+
+- [#1757](https://github.com/sveltejs/eslint-plugin-svelte/pull/1757) [`79dc214`](https://github.com/sveltejs/eslint-plugin-svelte/commit/79dc214224d3f94ecf51619a73408a58f5537c42) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-legacy-slots` rule
+
+- [#1760](https://github.com/sveltejs/eslint-plugin-svelte/pull/1760) [`54a2eea`](https://github.com/sveltejs/eslint-plugin-svelte/commit/54a2eea8bb3c52c53525782b90ca4c651ecd79f2) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-script-context-module` rule
+
+- [#1758](https://github.com/sveltejs/eslint-plugin-svelte/pull/1758) [`4134ea8`](https://github.com/sveltejs/eslint-plugin-svelte/commit/4134ea8e8bacf0ce57e0e686686f435ab7f1884f) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-svelte-component` rule
+
+- [#1759](https://github.com/sveltejs/eslint-plugin-svelte/pull/1759) [`9fa9b45`](https://github.com/sveltejs/eslint-plugin-svelte/commit/9fa9b457840e644ff60fb810e2e892e5254b327d) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-svelte-self` rule
+
+- [#1755](https://github.com/sveltejs/eslint-plugin-svelte/pull/1755) [`8259bbe`](https://github.com/sveltejs/eslint-plugin-svelte/commit/8259bbefc970e09bec04092aae3fadedec985763) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `prefer-attachments` rule
+
+### Patch Changes
+
+- [#1745](https://github.com/sveltejs/eslint-plugin-svelte/pull/1745) [`b192117`](https://github.com/sveltejs/eslint-plugin-svelte/commit/b192117bdb9b9072d7554f62c65ad2b92bb9bc70) Thanks [@YouKnowChatta](https://github.com/YouKnowChatta)! - fix(no-useless-children-snippet): stop reporting `children` snippets declared inside HTML elements and `<svelte:boundary>`, where they are not passed as children
+
+- [#1742](https://github.com/sveltejs/eslint-plugin-svelte/pull/1742) [`ba328c3`](https://github.com/sveltejs/eslint-plugin-svelte/commit/ba328c31645704f53acf352e2884438dba9f5753) Thanks [@magurotuna](https://github.com/magurotuna)! - fix(no-inner-declarations): do not crash on a top-level function in a file that is parsed as a script
+
+- [#1750](https://github.com/sveltejs/eslint-plugin-svelte/pull/1750) [`c64c4c3`](https://github.com/sveltejs/eslint-plugin-svelte/commit/c64c4c3011cbf07c33c688507a22f103875afa65) Thanks [@shawnrruss](https://github.com/shawnrruss)! - fix(no-useless-mustaches): ignore whitespace-only mustaches in text content
+
+- [#1719](https://github.com/sveltejs/eslint-plugin-svelte/pull/1719) [`72d0189`](https://github.com/sveltejs/eslint-plugin-svelte/commit/72d0189a5a20a5a579b790af5515e4360f600893) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(consistent-selector-style): count the `{:else}` of an `{#each}` block as rendered at most once, and the content of `<svelte:component>` and `<svelte:self>` as rendered many times
+
+- [#1766](https://github.com/sveltejs/eslint-plugin-svelte/pull/1766) [`6f6acee`](https://github.com/sveltejs/eslint-plugin-svelte/commit/6f6acee517d15593d1452d419e3afe8c55224e36) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(consistent-selector-style): do not suggest an ID or type selector when an unknown class or ID, a spread or `<svelte:element>` can make it select different elements
+
 ## 3.25.0
 
 ### Minor Changes

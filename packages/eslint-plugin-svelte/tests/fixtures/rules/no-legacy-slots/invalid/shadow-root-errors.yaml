@@ -1,0 +1,49 @@
+- message: "`$$slots` is deprecated. Check whether the corresponding snippet prop
+    was passed instead."
+  line: 7
+  column: 8
+  suggestions: null
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 8
+  column: 12
+  suggestions:
+    - desc: Use `{#snippet header(...)}`. The component also receives it as the prop
+        `header`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        </script>
+
+
+        <my-card>
+        	<template shadowrootmode="closed">
+        		{#if $$slots.title}<slot name="title"></slot>{/if}
+        		<Card>{#snippet header()}<p>Header</p>{/snippet}</Card>
+        	</template>
+        	<slot name="outside" />
+        </my-card>
+
+        <template><slot name="template" /></template>
+
+        <Card shadowrootmode="open"><slot name="component" /></Card>
+
+        <svelte:element this={'template'} shadowrootmode="open"><slot
+        name="dynamic" /></svelte:element>
+- message: "`<slot>` is deprecated. Use `{@render ...}` instead."
+  line: 10
+  column: 2
+  suggestions: null
+- message: "`<slot>` is deprecated. Use `{@render ...}` instead."
+  line: 12
+  column: 11
+  suggestions: null
+- message: "`<slot>` is deprecated. Use `{@render ...}` instead."
+  line: 13
+  column: 29
+  suggestions: null
+- message: "`<slot>` is deprecated. Use `{@render ...}` instead."
+  line: 14
+  column: 57
+  suggestions: null
