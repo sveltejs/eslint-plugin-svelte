@@ -1,0 +1,7 @@
+{
+	"languageOptions": {
+		"parserOptions": {
+			"svelteConfig": { "compilerOptions": { "customElement": true, "tag": null } }
+		}
+	}
+}
