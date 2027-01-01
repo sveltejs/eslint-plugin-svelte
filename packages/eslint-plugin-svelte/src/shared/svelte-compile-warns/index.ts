@@ -14,7 +14,7 @@ import { transform as transformWithStylus } from './transform/stylus.js';
 import type { IgnoreItem } from './ignore-comment.js';
 import { extractLeadingComments } from './extract-leading-comments.js';
 import { findAttribute, getLangValue } from '../../utils/ast-utils.js';
-import { getSvelteVersion } from '../../utils/svelte-context.js';
+import { getSvelteVersion, isCustomElementByConfig } from '../../utils/svelte-context.js';
 import path from 'path';
 import fs from 'fs';
 
@@ -460,6 +460,8 @@ function getWarningsFromCode(code: string, context: RuleContext): SvelteCompileW
 	try {
 		const svelteConfig = context.sourceCode.parserServices.svelteParseContext?.svelteConfig;
 		const compilerOptions = svelteConfig?.compilerOptions ?? {};
+		// `tag` exists only in Svelte v3 and v4.
+		const { tag } = compilerOptions as { tag?: string | null };
 		const result = compiler.compile(code, {
 			...(svelteVersion === '5'
 				? {
@@ -470,8 +472,12 @@ function getWarningsFromCode(code: string, context: RuleContext): SvelteCompileW
 							: {})
 					}
 				: {}),
+			// Svelte 3 warns about a custom element when `tag` is undefined, but not when it is null. Svelte 5 throws on the `tag` option.
+			...(svelteVersion === '3/4' && tag !== undefined ? { tag } : {}),
 			generate: false,
-			...(isCustomElement(context.sourceCode.ast) ? { customElement: true } : {})
+			...(isCustomElementByConfig(context) || isCustomElement(context.sourceCode.ast)
+				? { customElement: true }
+				: {})
 		});
 
 		// `metadata.runes` exists only in Svelte v5.
