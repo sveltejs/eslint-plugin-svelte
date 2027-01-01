@@ -37,6 +37,12 @@
         	let maybe = $derived(null as string | null);
         	let getter = $derived<() => number>(() => 1);
         	let typed = $derived.by((): number => 1);
+        	let asserted = $derived((() => 1) as () => number);
         </script>
 
-        {size}{sizes}{maybe}{getter()}{typed()}
+        {size}{sizes}{maybe}{getter()}{typed()}{asserted()}
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 9
+  column: 26
+  suggestions: null

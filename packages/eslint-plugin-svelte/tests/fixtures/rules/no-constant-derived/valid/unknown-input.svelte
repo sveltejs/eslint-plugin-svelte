@@ -14,6 +14,7 @@
 	let tagged = $derived(source`text`);
 	let awaited = $derived(await source);
 	let optional = $derived(source?.value);
+	let sequence = $derived((source(), 1));
 	let unknown = $derived(notDefined);
 	let global = $derived(window);
 	let local = $derived(other);
@@ -24,5 +25,5 @@
 	let spreadArgument = $derived(...list);
 </script>
 
-{called}{read}{spread}{spreadObject}{hasKey}{created}{tagged}{awaited}{optional}{unknown}{global}
-{local}{fromCallConst}{fromOtherConst}{byFunction}{noArgument}{spreadArgument}
+{called}{read}{spread}{spreadObject}{hasKey}{created}{tagged}{awaited}{optional}{sequence}{unknown}
+{global}{local}{fromCallConst}{fromOtherConst}{byFunction}{noArgument}{spreadArgument}

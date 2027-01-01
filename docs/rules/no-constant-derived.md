@@ -30,6 +30,8 @@ Anything else may read a reactive value, so the rule does not report it. This in
 
 Converting an object to a string or number may also read reactive values, because it calls the object's `toString()` or `valueOf()`. For example, `` `${url}` `` reads the reactive state of a `SvelteURL`. So template literals, computed keys and operators that convert their operands, such as `+`, `*` or `<`, are only reported when their operands are primitive values, not imports, arrays, objects or functions.
 
+Destructuring declarations such as `let { params } = $derived(page)` are not reported either, unless the argument is a function. Svelte derives each destructured value by reading it from the argument, and that read may be reactive even when the argument never changes, for example through a getter.
+
 <!--eslint-skip-->
 
 ```svelte

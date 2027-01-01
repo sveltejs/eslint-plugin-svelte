@@ -21,6 +21,31 @@ function combineKinds(kinds: ValueKind[]): ValueKind {
 	return kinds.includes('constant') ? 'constant' : 'primitive';
 }
 
+/** Checks whether the given node is the TypeScript syntax around an expression, e.g. `as`. */
+function isTSWrapper(
+	node: TSESTree.Node
+): node is
+	| TSESTree.TSAsExpression
+	| TSESTree.TSSatisfiesExpression
+	| TSESTree.TSNonNullExpression
+	| TSESTree.TSTypeAssertion {
+	return (
+		node.type === 'TSAsExpression' ||
+		node.type === 'TSSatisfiesExpression' ||
+		node.type === 'TSNonNullExpression' ||
+		node.type === 'TSTypeAssertion'
+	);
+}
+
+/** Checks whether the given `$derived()` call initializes a destructuring pattern. */
+function isDestructured(node: TSESTree.CallExpression): boolean {
+	let parent = node.parent;
+	while (isTSWrapper(parent)) {
+		parent = parent.parent;
+	}
+	return parent.type === 'VariableDeclarator' && parent.id.type !== 'Identifier';
+}
+
 export default createRule('no-constant-derived', {
 	meta: {
 		docs: {
@@ -114,16 +139,12 @@ export default createRule('no-constant-derived', {
 						? combineKinds([getValueKind(node.consequent), getValueKind(node.alternate)])
 						: 'unknown';
 				case 'SequenceExpression':
-					return node.expressions.every(isConstant)
+					// Check each expression once, so that nested sequences don't take exponential time.
+					return node.expressions.slice(0, -1).every(isConstant)
 						? getValueKind(node.expressions[node.expressions.length - 1])
 						: 'unknown';
-				case 'TSAsExpression':
-				case 'TSSatisfiesExpression':
-				case 'TSNonNullExpression':
-				case 'TSTypeAssertion':
-					return getValueKind(node.expression);
 				default:
-					return 'unknown';
+					return isTSWrapper(node) ? getValueKind(node.expression) : 'unknown';
 			}
 		}
 
@@ -187,8 +208,16 @@ export default createRule('no-constant-derived', {
 				if (argument.type === 'SpreadElement' || !isConstant(argument)) {
 					return;
 				}
-				if (argument.type !== 'ArrowFunctionExpression' && argument.type !== 'FunctionExpression') {
-					context.report({ node: argument, messageId: 'constant' });
+				let value = argument;
+				while (isTSWrapper(value)) {
+					value = value.expression;
+				}
+				if (value.type !== 'ArrowFunctionExpression' && value.type !== 'FunctionExpression') {
+					// Svelte derives each destructured value by reading it from the argument, and that
+					// read may be reactive even if the argument never changes, e.g. through a getter.
+					if (!isDestructured(node)) {
+						context.report({ node: argument, messageId: 'constant' });
+					}
 					return;
 				}
 				const typeArguments =
@@ -199,8 +228,8 @@ export default createRule('no-constant-derived', {
 					node: argument,
 					messageId: 'function',
 					suggest:
-						// `$derived.by()` calls the function without arguments or `this`,
-						// and the type arguments of `$derived()` describe the function, not its return value.
+						// `$derived.by()` calls the function without arguments or `this`, and the type arguments
+						// of `$derived()` or a type assertion describe the function, not its return value.
 						argument.type === 'ArrowFunctionExpression' &&
 						argument.params.length === 0 &&
 						!argument.async &&
