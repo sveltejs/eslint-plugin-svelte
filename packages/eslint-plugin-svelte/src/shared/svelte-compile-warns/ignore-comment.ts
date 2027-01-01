@@ -226,31 +226,31 @@ function extractSvelteIgnore(
 	const separators = processedCodeList.matchAll(SEPARATOR_PATTERN);
 	let lastSeparatorEnd = 0;
 	for (const separator of separators) {
-		const code = processedCodeList.slice(lastSeparatorEnd, separator.index);
-		if (code) {
-			results.push({
-				code,
-				codeForV5: V5_REPLACEMENTS[code] || code.replace(/-/gu, '_'),
-				readInRunesMode: runesModeCodeStarts.has(lastSeparatorEnd),
-				range: [start + lastSeparatorEnd, start + separator.index],
-				token
-			});
-		}
+		pushCode(lastSeparatorEnd, separator.index);
 		lastSeparatorEnd = separator.index + separator[0].length;
 	}
-	if (lastSeparatorEnd < processedCodeList.length) {
-		// The last code is not followed by a separator, e.g. at the end of a `//` comment.
-		const code = processedCodeList.slice(lastSeparatorEnd);
-		results.push({
-			code,
-			codeForV5: V5_REPLACEMENTS[code] || code.replace(/-/gu, '_'),
-			readInRunesMode: runesModeCodeStarts.has(lastSeparatorEnd),
-			range: [start + lastSeparatorEnd, start + processedCodeList.length],
-			token
-		});
+	// The last code is not followed by a separator when it ends the comment.
+	pushCode(lastSeparatorEnd, processedCodeList.length);
+	if (results.length === 0) {
+		pushCode(0, processedCodeList.length);
 	}
 
 	return results;
+
+	/** Push the code between the given indexes of the code list, if any */
+	function pushCode(codeStart: number, codeEnd: number) {
+		const code = processedCodeList.slice(codeStart, codeEnd);
+		if (!code) {
+			return;
+		}
+		results.push({
+			code,
+			codeForV5: V5_REPLACEMENTS[code] || code.replace(/-/gu, '_'),
+			readInRunesMode: runesModeCodeStarts.has(codeStart),
+			range: [start + codeStart, start + codeEnd],
+			token
+		});
+	}
 }
 
 /**

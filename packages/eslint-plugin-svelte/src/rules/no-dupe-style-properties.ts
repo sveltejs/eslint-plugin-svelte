@@ -3,6 +3,11 @@ import { createRule } from '../utils/index.js';
 import type { SvelteStyleInterpolation, SvelteStyleRoot } from '../utils/css-utils/index.js';
 import { parseStyleAttributeValue } from '../utils/css-utils/index.js';
 
+/** CSS property names are ASCII case-insensitive except for custom properties. */
+function propertyKey(name: string): string {
+	return name.startsWith('--') ? name : name.replace(/[A-Z]/g, (char) => char.toLowerCase());
+}
+
 export default createRule('no-dupe-style-properties', {
 	meta: {
 		docs: {
@@ -19,6 +24,7 @@ export default createRule('no-dupe-style-properties', {
 	create(context) {
 		type StyleDecl = {
 			prop: string;
+			key: string;
 			loc: AST.SourceLocation;
 		};
 		type StyleDeclSet = {
@@ -31,7 +37,7 @@ export default createRule('no-dupe-style-properties', {
 				const beforeDeclarations = new Map<string, StyleDecl>();
 				for (const { decls } of iterateStyleDeclSetFromAttrs(node.attributes)) {
 					for (const decl of decls) {
-						const already = beforeDeclarations.get(decl.prop);
+						const already = beforeDeclarations.get(decl.key);
 						if (already) {
 							for (const report of [already, decl].filter((n) => !reported.has(n))) {
 								context.report({
@@ -45,7 +51,7 @@ export default createRule('no-dupe-style-properties', {
 						}
 					}
 					for (const decl of decls) {
-						beforeDeclarations.set(decl.prop, decl);
+						beforeDeclarations.set(decl.key, decl);
 					}
 				}
 			}
@@ -58,7 +64,13 @@ export default createRule('no-dupe-style-properties', {
 			for (const attr of attrs) {
 				if (attr.type === 'SvelteStyleDirective') {
 					yield {
-						decls: [{ prop: attr.key.name.name, loc: attr.key.name.loc }]
+						decls: [
+							{
+								prop: attr.key.name.name,
+								key: propertyKey(attr.key.name.name),
+								loc: attr.key.name.loc
+							}
+						]
 					};
 				} else if (attr.type === 'SvelteAttribute') {
 					if (attr.key.name !== 'style') {
@@ -83,6 +95,10 @@ export default createRule('no-dupe-style-properties', {
 						decls: [
 							{
 								prop: child.prop.name,
+								// Interpolations contain case-sensitive JavaScript.
+								key: child.prop.interpolations.length
+									? child.prop.name
+									: propertyKey(child.prop.name),
 								get loc() {
 									return child.prop.loc;
 								}
