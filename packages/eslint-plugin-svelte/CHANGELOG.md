@@ -1,5 +1,120 @@
 # eslint-plugin-svelte
 
+## 3.26.0
+
+### Minor Changes
+
+- [#1754](https://github.com/sveltejs/eslint-plugin-svelte/pull/1754) [`f46a516`](https://github.com/sveltejs/eslint-plugin-svelte/commit/f46a5166732f40c89e0cf923929bcd0dd25ea3ae) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-class-directive` rule
+
+- [#1756](https://github.com/sveltejs/eslint-plugin-svelte/pull/1756) [`de5fec2`](https://github.com/sveltejs/eslint-plugin-svelte/commit/de5fec2490871861a2d04e2289be39994d5b211c) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-event-directive` rule
+
+- [#1761](https://github.com/sveltejs/eslint-plugin-svelte/pull/1761) [`f5c57cf`](https://github.com/sveltejs/eslint-plugin-svelte/commit/f5c57cf7f6afc9cfc77259fbea3b19652c2424ce) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-legacy-component-creation` rule
+
+- [#1757](https://github.com/sveltejs/eslint-plugin-svelte/pull/1757) [`79dc214`](https://github.com/sveltejs/eslint-plugin-svelte/commit/79dc214224d3f94ecf51619a73408a58f5537c42) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-legacy-slots` rule
+
+- [#1760](https://github.com/sveltejs/eslint-plugin-svelte/pull/1760) [`54a2eea`](https://github.com/sveltejs/eslint-plugin-svelte/commit/54a2eea8bb3c52c53525782b90ca4c651ecd79f2) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-script-context-module` rule
+
+- [#1758](https://github.com/sveltejs/eslint-plugin-svelte/pull/1758) [`4134ea8`](https://github.com/sveltejs/eslint-plugin-svelte/commit/4134ea8e8bacf0ce57e0e686686f435ab7f1884f) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-svelte-component` rule
+
+- [#1759](https://github.com/sveltejs/eslint-plugin-svelte/pull/1759) [`9fa9b45`](https://github.com/sveltejs/eslint-plugin-svelte/commit/9fa9b457840e644ff60fb810e2e892e5254b327d) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `no-svelte-self` rule
+
+- [#1755](https://github.com/sveltejs/eslint-plugin-svelte/pull/1755) [`8259bbe`](https://github.com/sveltejs/eslint-plugin-svelte/commit/8259bbefc970e09bec04092aae3fadedec985763) Thanks [@baseballyama](https://github.com/baseballyama)! - feat: add `prefer-attachments` rule
+
+### Patch Changes
+
+- [#1745](https://github.com/sveltejs/eslint-plugin-svelte/pull/1745) [`b192117`](https://github.com/sveltejs/eslint-plugin-svelte/commit/b192117bdb9b9072d7554f62c65ad2b92bb9bc70) Thanks [@YouKnowChatta](https://github.com/YouKnowChatta)! - fix(no-useless-children-snippet): stop reporting `children` snippets declared inside HTML elements and `<svelte:boundary>`, where they are not passed as children
+
+- [#1742](https://github.com/sveltejs/eslint-plugin-svelte/pull/1742) [`ba328c3`](https://github.com/sveltejs/eslint-plugin-svelte/commit/ba328c31645704f53acf352e2884438dba9f5753) Thanks [@magurotuna](https://github.com/magurotuna)! - fix(no-inner-declarations): do not crash on a top-level function in a file that is parsed as a script
+
+- [#1750](https://github.com/sveltejs/eslint-plugin-svelte/pull/1750) [`c64c4c3`](https://github.com/sveltejs/eslint-plugin-svelte/commit/c64c4c3011cbf07c33c688507a22f103875afa65) Thanks [@shawnrruss](https://github.com/shawnrruss)! - fix(no-useless-mustaches): ignore whitespace-only mustaches in text content
+
+- [#1719](https://github.com/sveltejs/eslint-plugin-svelte/pull/1719) [`72d0189`](https://github.com/sveltejs/eslint-plugin-svelte/commit/72d0189a5a20a5a579b790af5515e4360f600893) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(consistent-selector-style): count the `{:else}` of an `{#each}` block as rendered at most once, and the content of `<svelte:component>` and `<svelte:self>` as rendered many times
+
+- [#1766](https://github.com/sveltejs/eslint-plugin-svelte/pull/1766) [`6f6acee`](https://github.com/sveltejs/eslint-plugin-svelte/commit/6f6acee517d15593d1452d419e3afe8c55224e36) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(consistent-selector-style): do not suggest an ID or type selector when an unknown class or ID, a spread or `<svelte:element>` can make it select different elements
+
+## 3.25.0
+
+### Minor Changes
+
+- [#1605](https://github.com/sveltejs/eslint-plugin-svelte/pull/1605) [`18474d9`](https://github.com/sveltejs/eslint-plugin-svelte/commit/18474d95c62908471b8c367d2507813649b69d3c) Thanks [@marekdedic](https://github.com/marekdedic)! - fix(no-navigation-without-resolve): checking all parts of link attributes, not just the first one
+
+  Links whose `href` is made of several parts, such as `href="{resolve('/search')}{queryString}"` or `href="{resolve('/blog')}/{slug}"`, were allowed as long as the first part was resolved. Now everything after the resolved value has to be a query or a fragment, i.e. it has to start with `?` or `#` (literally, or as a variable whose value starts with it), so such links are newly reported. To fix them, pass the whole path to `resolve()` (e.g. `resolve('/blog/[slug]', { slug })`) and start the query or fragment with a literal `?` or `#` (e.g. `href="{resolve('/search')}?{params}"`).
+
+- [#1202](https://github.com/sveltejs/eslint-plugin-svelte/pull/1202) [`5459c78`](https://github.com/sveltejs/eslint-plugin-svelte/commit/5459c78f1fa28fafb5b3f0e97b457d42d52b88d7) Thanks [@baseballyama](https://github.com/baseballyama)! - feat(no-unnecessary-state-wrap): default `allowReassign` to `true`, accept an array of class names, and stop suggesting to remove `$state` from reassigned variables
+
+- [#1605](https://github.com/sveltejs/eslint-plugin-svelte/pull/1605) [`18474d9`](https://github.com/sveltejs/eslint-plugin-svelte/commit/18474d95c62908471b8c367d2507813649b69d3c) Thanks [@marekdedic](https://github.com/marekdedic)! - feat(no-navigation-without-resolve): not reporting pure query and fragment URLs
+
+- [#1605](https://github.com/sveltejs/eslint-plugin-svelte/pull/1605) [`18474d9`](https://github.com/sveltejs/eslint-plugin-svelte/commit/18474d95c62908471b8c367d2507813649b69d3c) Thanks [@marekdedic](https://github.com/marekdedic)! - feat(no-navigation-without-resolve): recognizing resolved values with queries and fragments
+
+### Patch Changes
+
+- [#1677](https://github.com/sveltejs/eslint-plugin-svelte/pull/1677) [`8ba0f97`](https://github.com/sveltejs/eslint-plugin-svelte/commit/8ba0f977216b65837f984ea3261c54247b0f7d02) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(valid-compile): do not pass the `experimental` compiler option to Svelte older than 5.36 unless it is set
+
+- [#1706](https://github.com/sveltejs/eslint-plugin-svelte/pull/1706) [`8f28850`](https://github.com/sveltejs/eslint-plugin-svelte/commit/8f2885004bc7c7f6fb9b7a34b8e5fca9f63ec54d) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(prefer-destructured-store-props): report `$store.name` inside `{#each}` blocks and ignore `$store[index]` with a block-local index
+
+- [#1671](https://github.com/sveltejs/eslint-plugin-svelte/pull/1671) [`2d0d19a`](https://github.com/sveltejs/eslint-plugin-svelte/commit/2d0d19accbfbfdd81e76f8f708fc0a19e6d5f664) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(prefer-destructured-store-props): suggest `$derived` instead of `$:` in runes mode
+
+- [#1672](https://github.com/sveltejs/eslint-plugin-svelte/pull/1672) [`afa3042`](https://github.com/sveltejs/eslint-plugin-svelte/commit/afa304239747a7350019b1d2802a8efc1e52d7da) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-export-load-in-svelte-module-in-kit-pages): report `load` exported with `export { load }`, `export * as load`, destructuring, or `export class load`, including TypeScript import aliases while ignoring local type-only bindings.
+
+- [#1740](https://github.com/sveltejs/eslint-plugin-svelte/pull/1740) [`3fbd04c`](https://github.com/sveltejs/eslint-plugin-svelte/commit/3fbd04c0a0120415358afa5a9f149ef3bc37631d) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(indent): use `declarations` of `SvelteConstTag` instead of the deprecated `declaration`
+
+- [#1715](https://github.com/sveltejs/eslint-plugin-svelte/pull/1715) [`3e6b8e9`](https://github.com/sveltejs/eslint-plugin-svelte/commit/3e6b8e99c4942ea0e4616be65d76f595434caff5) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(indent): stop taking a `(` from the body of a snippet without parameters
+
+- [#970](https://github.com/sveltejs/eslint-plugin-svelte/pull/970) [`a1e546e`](https://github.com/sveltejs/eslint-plugin-svelte/commit/a1e546e373c97773307c617d0c7d61b5e7ab4241) Thanks [@BlankParenthesis](https://github.com/BlankParenthesis)! - fix(indent): fix crash on TS enums and mapped types when the script uses store access (`$store`)
+
+- [#1722](https://github.com/sveltejs/eslint-plugin-svelte/pull/1722) [`a96d897`](https://github.com/sveltejs/eslint-plugin-svelte/commit/a96d89769a05b2ae73d37910f2319fc20653c3b8) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-navigation-without-resolve): allow `resolve()` and `asset()` called through a namespace import, a constant alias (`const r = resolve`) or a name destructured from the namespace (`const { resolve: r } = paths`), and report them through a variable that can also hold another value
+
+- [#1708](https://github.com/sveltejs/eslint-plugin-svelte/pull/1708) [`af2092e`](https://github.com/sveltejs/eslint-plugin-svelte/commit/af2092efebd744267a9ab91a2ce7ca9b337a8eb4) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-not-function-handler): check values defined with `{@const}`
+
+- [#1707](https://github.com/sveltejs/eslint-plugin-svelte/pull/1707) [`a1f990e`](https://github.com/sveltejs/eslint-plugin-svelte/commit/a1f990ef0db2e51939ddd060a55821ce82cd3dcd) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-not-function-handler): do not read a destructured `const` as its whole initializer object or array
+
+- [#1714](https://github.com/sveltejs/eslint-plugin-svelte/pull/1714) [`ea35dca`](https://github.com/sveltejs/eslint-plugin-svelte/commit/ea35dca29e890b4c9c90f840a095f882e60ee475) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(prefer-class-directive): do not autofix when another class directive, a spread, or another part of the `class` attribute can set the same class
+
+- [#1680](https://github.com/sveltejs/eslint-plugin-svelte/pull/1680) [`41b569f`](https://github.com/sveltejs/eslint-plugin-svelte/commit/41b569f6cc0fb4b17a3d637ba39577f510ab1410) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(prefer-svelte-reactivity): report each instance only once in `.svelte.js` / `.svelte.ts` files
+
+- [#1630](https://github.com/sveltejs/eslint-plugin-svelte/pull/1630) [`22cdc0f`](https://github.com/sveltejs/eslint-plugin-svelte/commit/22cdc0f2ee7248691ffc045259953407dd140d82) Thanks [@baseballyama](https://github.com/baseballyama)! - Stop `svelte/prefer-svelte-reactivity` from reporting instances that are created inside a function and never leave it.
+  Keep reporting instances with customized methods or hooks that may expose the instance to external code.
+
+- [#1725](https://github.com/sveltejs/eslint-plugin-svelte/pull/1725) [`dfcb655`](https://github.com/sveltejs/eslint-plugin-svelte/commit/dfcb655f6e380a9f5dc5d5efb858f4372c3fb78c) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-reactive-literals): do not suggest `let` for a name that is already declared
+
+- [#1704](https://github.com/sveltejs/eslint-plugin-svelte/pull/1704) [`f5aa7b7`](https://github.com/sveltejs/eslint-plugin-svelte/commit/f5aa7b7228a3a78b95b9a1ca1c5c53a9f206ed69) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-reactive-literals): do not suggest invalid code for compound assignments and member targets
+
+- [#1705](https://github.com/sveltejs/eslint-plugin-svelte/pull/1705) [`d23e293`](https://github.com/sveltejs/eslint-plugin-svelte/commit/d23e293c65cf58d71bc78aff03beb5301443102b) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-reactive-reassign): report assignments through `as`, `!`, `satisfies` and `<T>` type assertions
+
+- [#1610](https://github.com/sveltejs/eslint-plugin-svelte/pull/1610) [`2a85a23`](https://github.com/sveltejs/eslint-plugin-svelte/commit/2a85a23ef47b3e2e2795f9202d646218216a59a2) Thanks [@marekdedic](https://github.com/marekdedic)! - no-navigation-without-resolve: follow every value assigned to a variable, so `let url = resolve('/'); url = '/foo'; goto(url);` is now reported, while `let url = resolve('/'); if (loggedIn) url = resolve('/dashboard'); goto(url);` is allowed.
+
+- [#1720](https://github.com/sveltejs/eslint-plugin-svelte/pull/1720) [`cafabc8`](https://github.com/sveltejs/eslint-plugin-svelte/commit/cafabc83eeff2677dc197ac9a1956e4673764d82) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(consistent-selector-style): don't crash on a selector that can't be parsed, such as `.a <!-- x --> .b`
+
+- [#1718](https://github.com/sveltejs/eslint-plugin-svelte/pull/1718) [`a712dcf`](https://github.com/sveltejs/eslint-plugin-svelte/commit/a712dcfbc194290e46607adee8489de5b74d6198) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(consistent-selector-style): ignore keyframe selectors such as `from` and `50%` in `@keyframes`
+
+- [#1717](https://github.com/sveltejs/eslint-plugin-svelte/pull/1717) [`475bb5d`](https://github.com/sveltejs/eslint-plugin-svelte/commit/475bb5d3c946618428f58d7f5ff9bbd6b8b6bad0) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(consistent-selector-style): treat a shorthand `{id}` attribute like `id={id}`
+
+- [#1610](https://github.com/sveltejs/eslint-plugin-svelte/pull/1610) [`2a85a23`](https://github.com/sveltejs/eslint-plugin-svelte/commit/2a85a23ef47b3e2e2795f9202d646218216a59a2) Thanks [@marekdedic](https://github.com/marekdedic)! - Allow `goto('', { shallow: true })` in no-navigation-without-resolve, the SvelteKit 3 replacement for `pushState('')` and `replaceState('')`.
+
+- [#1709](https://github.com/sveltejs/eslint-plugin-svelte/pull/1709) [`c58b772`](https://github.com/sveltejs/eslint-plugin-svelte/commit/c58b7728fed654926cc0d113069176b8a582bd27) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(shorthand-attribute): do not write parentheses or comments into the shorthand when fixing
+
+- [#1710](https://github.com/sveltejs/eslint-plugin-svelte/pull/1710) [`5191913`](https://github.com/sveltejs/eslint-plugin-svelte/commit/519191363104e2950bb2a8f15a5a51345a064cb5) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(shorthand-directive): with `prefer: "never"`, write the value after the modifiers of a style directive
+
+- [#1679](https://github.com/sveltejs/eslint-plugin-svelte/pull/1679) [`a567af5`](https://github.com/sveltejs/eslint-plugin-svelte/commit/a567af5117fb1d57e37c0c41ebc9784c1afc488e) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(prefer-destructured-store-props): ignore store property writes and bindings so suggestions do not replace them with read-only derived values or disconnect store updates
+
+- [#1675](https://github.com/sveltejs/eslint-plugin-svelte/pull/1675) [`e7c3e59`](https://github.com/sveltejs/eslint-plugin-svelte/commit/e7c3e597b46a18cc6a89361771daaf7730b79db5) Thanks [@baseballyama](https://github.com/baseballyama)! - fix: read `svelte-ignore` codes followed by punctuation (e.g. `a11y_autofocus:`) like Svelte does
+
+- [#1610](https://github.com/sveltejs/eslint-plugin-svelte/pull/1610) [`2a85a23`](https://github.com/sveltejs/eslint-plugin-svelte/commit/2a85a23ef47b3e2e2795f9202d646218216a59a2) Thanks [@marekdedic](https://github.com/marekdedic)! - no-navigation-without-resolve: look through TypeScript `as`, `satisfies`, `!` and `<T>` wrappers, so e.g. `goto('', { shallow: true } as const)` and `const paths = [resolve('/')] as const` are no longer reported.
+
+- [#1713](https://github.com/sveltejs/eslint-plugin-svelte/pull/1713) [`14b5921`](https://github.com/sveltejs/eslint-plugin-svelte/commit/14b59212a317bb210b7aa0dbda565f43193c2e79) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-unused-class-name): report only class names that the element always has, including names in expressions
+
+- [#1727](https://github.com/sveltejs/eslint-plugin-svelte/pull/1727) [`f3cd7b8`](https://github.com/sveltejs/eslint-plugin-svelte/commit/f3cd7b8a4ab4b38aa9472e72b849cef388f4ff7e) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-unused-class-name): don't crash on a selector that can't be parsed, such as `.a <!-- x --> .b`
+
+- [#1711](https://github.com/sveltejs/eslint-plugin-svelte/pull/1711) [`4da484e`](https://github.com/sveltejs/eslint-plugin-svelte/commit/4da484ed3e43efbe3318184c9bab7127681be5da) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-useless-mustaches): treat `\0` as a useful escape so `ignoreStringEscape` keeps it and the autofix no longer turns it into `0`
+
+- [#1712](https://github.com/sveltejs/eslint-plugin-svelte/pull/1712) [`4444a9d`](https://github.com/sveltejs/eslint-plugin-svelte/commit/4444a9d7679d3db4395f344fd516163dc4a4168a) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(valid-compile): keep `svelte-ignore` comments as comments when compiling, so a block that only holds one is not reported as empty
+
+- [#1765](https://github.com/sveltejs/eslint-plugin-svelte/pull/1765) [`c601fc1`](https://github.com/sveltejs/eslint-plugin-svelte/commit/c601fc130446ffb52a886c4d99c92978ce452560) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(valid-compile): let the Svelte compiler apply `svelte-ignore` comments, so the reported warnings match the compiler
+
+- [#1676](https://github.com/sveltejs/eslint-plugin-svelte/pull/1676) [`0639294`](https://github.com/sveltejs/eslint-plugin-svelte/commit/0639294be364e6ce2921ae7d2ade0c4f8cce713d) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(valid-compile): in runes mode, do not hide warnings for `svelte-ignore` codes that Svelte reads as prose
+
+- [#1721](https://github.com/sveltejs/eslint-plugin-svelte/pull/1721) [`39a3869`](https://github.com/sveltejs/eslint-plugin-svelte/commit/39a3869c5c3b2f6f5a6f797f7399ef30503e8644) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(valid-prop-names-in-kit-pages): do not read the identifier in a computed key like `{ [key]: data }` as a prop name
+
 ## 3.24.1
 
 ### Patch Changes

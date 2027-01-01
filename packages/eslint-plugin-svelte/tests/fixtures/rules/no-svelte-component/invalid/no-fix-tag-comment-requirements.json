@@ -1,0 +1,4 @@
+{
+	"FIXME": "Older versions do not support comments in tags.",
+	"svelte": ">=5.56.0"
+}

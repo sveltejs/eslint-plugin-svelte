@@ -1,0 +1,37 @@
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 4
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 5
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 6
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 7
+  column: 2
+  suggestions: null
+- message: Do not assign literal values inside reactive statements unless
+    absolutely necessary.
+  line: 8
+  column: 2
+  suggestions:
+    - desc: Move the literal out of the reactive statement into an assignment
+      messageId: fixReactiveLiteral
+      output: |
+        <script>
+        	import { writable } from 'svelte/store';
+        	const count = writable(0);
+        	$: $count = 1;
+        	$: [$count] = [];
+        	$: ({ a: $count = 1 } = {});
+        	$: $undeclared = 1;
+        	let a$ = 1
+        </script>

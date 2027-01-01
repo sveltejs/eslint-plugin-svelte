@@ -131,6 +131,11 @@ export interface RuleOptions {
    */
   'svelte/no-bind-value-on-checkable-inputs'?: Linter.RuleEntry<[]>
   /**
+   * disallow `class:` directives in favor of the `class` attribute
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-class-directive/
+   */
+  'svelte/no-class-directive'?: Linter.RuleEntry<[]>
+  /**
    * disallow a `.svelte` component and a same-named runes module (e.g. `Foo.svelte` and `Foo.svelte.ts`) from coexisting
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-conflicting-module-names/
    */
@@ -166,6 +171,11 @@ export interface RuleOptions {
    * @deprecated
    */
   'svelte/no-dynamic-slot-name'?: Linter.RuleEntry<[]>
+  /**
+   * disallow `on:` directives in favor of event attributes and callback props
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-event-directive/
+   */
+  'svelte/no-event-directive'?: Linter.RuleEntry<[]>
   /**
    * disallow exporting load functions in `*.svelte` module in SvelteKit page components.
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-export-load-in-svelte-module-in-kit-pages/
@@ -207,6 +217,16 @@ export interface RuleOptions {
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-inspect/
    */
   'svelte/no-inspect'?: Linter.RuleEntry<[]>
+  /**
+   * disallow creating components with `new` in favor of `mount` or `hydrate`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-component-creation/
+   */
+  'svelte/no-legacy-component-creation'?: Linter.RuleEntry<[]>
+  /**
+   * disallow slots in favor of snippets
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-slots/
+   */
+  'svelte/no-legacy-slots'?: Linter.RuleEntry<[]>
   /**
    * disallow using navigation (links, goto, pushState, replaceState) without the base path
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-navigation-without-base/
@@ -259,6 +279,11 @@ export interface RuleOptions {
    */
   'svelte/no-restricted-html-elements'?: Linter.RuleEntry<SvelteNoRestrictedHtmlElements>
   /**
+   * disallow `<script context="module">` in favor of `<script module>`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-script-context-module/
+   */
+  'svelte/no-script-context-module'?: Linter.RuleEntry<[]>
+  /**
    * disallow shorthand style properties that override related longhand properties
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-shorthand-style-property-overrides/
    */
@@ -274,10 +299,20 @@ export interface RuleOptions {
    */
   'svelte/no-store-async'?: Linter.RuleEntry<[]>
   /**
+   * disallow `<svelte:component>`, since components are dynamic in runes mode
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-component/
+   */
+  'svelte/no-svelte-component'?: Linter.RuleEntry<[]>
+  /**
    * svelte/internal will be removed in Svelte 6.
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-internal/
    */
   'svelte/no-svelte-internal'?: Linter.RuleEntry<[]>
+  /**
+   * disallow `<svelte:self>` in favor of importing the component itself
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-self/
+   */
+  'svelte/no-svelte-self'?: Linter.RuleEntry<[]>
   /**
    * disallow `target="_blank"` attribute without `rel="noopener noreferrer"`
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-target-blank/
@@ -328,6 +363,11 @@ export interface RuleOptions {
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-useless-mustaches/
    */
   'svelte/no-useless-mustaches'?: Linter.RuleEntry<SvelteNoUselessMustaches>
+  /**
+   * require attachments (`{@attach}`) instead of actions (`use:`)
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/prefer-attachments/
+   */
+  'svelte/prefer-attachments'?: Linter.RuleEntry<[]>
   /**
    * require attribute interpolation instead of template literals
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/prefer-attribute-interpolation/

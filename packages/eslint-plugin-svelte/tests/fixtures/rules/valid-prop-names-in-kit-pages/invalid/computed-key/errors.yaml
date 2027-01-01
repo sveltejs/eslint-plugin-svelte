@@ -1,0 +1,12 @@
+- message: disallow invalid props in SvelteKit route components.
+  line: 3
+  column: 22
+  suggestions: null
+- message: disallow invalid props in SvelteKit route components.
+  line: 4
+  column: 22
+  suggestions: null
+- message: disallow invalid props in SvelteKit route components.
+  line: 5
+  column: 24
+  suggestions: null

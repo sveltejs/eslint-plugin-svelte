@@ -1,0 +1,4 @@
+- message: Unexpected string value in event handler.
+  line: 4
+  column: 20
+  suggestions: null

@@ -2,7 +2,7 @@ import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
 import { EVENT_NAMES } from '../utils/events.js';
-import { FindVariableContext } from '../utils/ast-utils.js';
+import { FindVariableContext, findAttribute } from '../utils/ast-utils.js';
 
 const PHRASES = {
 	ObjectExpression: 'object',
@@ -36,26 +36,46 @@ export default createRule('no-not-function-handler', {
 		type: 'problem'
 	},
 	create(context) {
-		/** Find data expression */
-		function findRootExpression(
-			ctx: FindVariableContext,
-			node: TSESTree.Expression
-		): TSESTree.Expression {
-			if (node.type !== 'Identifier') {
-				return node;
-			}
-			const variable = ctx.findVariable(node);
-			if (!variable || variable.defs.length !== 1) {
-				return node;
-			}
-			const def = variable.defs[0];
-			if (def.type === 'Variable') {
-				if (def.parent.kind === 'const' && def.node.init) {
-					const init = def.node.init;
-					return findRootExpression(ctx, init);
+		/** Get the phrase for the given value. Returns null if the value may be a function. */
+		function getPhrase(ctx: FindVariableContext, node: TSESTree.Expression): string | null {
+			if (node.type === 'Identifier') {
+				const variable = ctx.findVariable(node);
+				// `$handler` resolves to the store `handler`, but its value is not known.
+				if (!variable || variable.name !== node.name || variable.defs.length !== 1) {
+					return null;
 				}
+				const def = variable.defs[0];
+				if (
+					def.type !== 'Variable' ||
+					(def.parent.kind !== 'const' &&
+						// `{@const h = 1}`
+						(def.parent as unknown as AST.SvelteConstTag).type !== 'SvelteConstTag')
+				) {
+					return null;
+				}
+				if (!isConstTagInScope(def.parent as unknown as AST.SvelteConstTag, node)) {
+					return null;
+				}
+				const { parent } = def.name;
+				if (parent.type === 'RestElement') {
+					// `rest` in `const { ...rest } = value` is always an object, and in `const [...rest] = value` always an array.
+					return parent.parent.type === 'ObjectPattern' ? 'object' : 'array';
+				}
+				return def.node.id.type === 'Identifier' && def.node.init
+					? getPhrase(ctx, def.node.init)
+					: null;
 			}
-			return node;
+			if (
+				node.type !== 'ObjectExpression' &&
+				node.type !== 'ArrayExpression' &&
+				node.type !== 'ClassExpression' &&
+				node.type !== 'Literal' &&
+				node.type !== 'TemplateLiteral'
+			) {
+				return null;
+			}
+			const phrase = PHRASES[node.type];
+			return typeof phrase === 'function' ? phrase(node as never) : phrase;
 		}
 
 		/** Verify for `on:` directive value */
@@ -63,20 +83,7 @@ export default createRule('no-not-function-handler', {
 			if (!node) {
 				return;
 			}
-			const expression = findRootExpression(new FindVariableContext(context), node);
-
-			if (
-				expression.type !== 'ObjectExpression' &&
-				expression.type !== 'ArrayExpression' &&
-				expression.type !== 'ClassExpression' &&
-				expression.type !== 'Literal' &&
-				expression.type !== 'TemplateLiteral'
-			) {
-				return;
-			}
-			const phraseValue = PHRASES[expression.type];
-			const phrase =
-				typeof phraseValue === 'function' ? phraseValue(expression as never) : phraseValue;
+			const phrase = getPhrase(new FindVariableContext(context), node);
 			if (phrase == null) {
 				return;
 			}
@@ -111,3 +118,28 @@ export default createRule('no-not-function-handler', {
 		};
 	}
 });
+
+/**
+ * Checks whether a `{@const}` can be used at the node.
+ * One in the children of an element is not in scope in the attributes of the element.
+ * One in the children of a component is not in scope in the named slots and the snippets next to it.
+ */
+function isConstTagInScope(constTag: AST.SvelteConstTag, node: TSESTree.Node): boolean {
+	const element = constTag.parent;
+	if (element?.type !== 'SvelteElement') {
+		return true;
+	}
+	let child = node as TSESTree.Node | AST.SvelteNode;
+	while (child.parent && child.parent !== element) {
+		child = child.parent as TSESTree.Node | AST.SvelteNode;
+	}
+	const isComponent =
+		element.kind === 'component' ||
+		(element.kind === 'special' && ['svelte:component', 'svelte:self'].includes(element.name.name));
+	return !(
+		child.type === 'SvelteStartTag' ||
+		(isComponent &&
+			(child.type === 'SvelteSnippetBlock' ||
+				(child.type === 'SvelteElement' && findAttribute(child, 'slot'))))
+	);
+}

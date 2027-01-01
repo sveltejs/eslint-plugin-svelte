@@ -1,0 +1,17 @@
+- message: "`<svelte:self>` is deprecated. Import the component into itself instead."
+  line: 6
+  column: 2
+  suggestions:
+    - desc: Import the component. TypeScript then also checks the props of this
+        element.
+      messageId: useImport
+      output: >
+        <script>
+        	import { foo } from './foo.js';
+        	import SameLineInput from './same-line-input.svelte'; /* depth */ let { depth } = $props();
+        </script>
+
+
+        {#if depth > 0}
+        	<SameLineInput depth={foo(depth)} />
+        {/if}

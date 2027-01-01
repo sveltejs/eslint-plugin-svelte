@@ -347,3 +347,15 @@ export function getSvelteContext(context: RuleContext): SvelteContext | null {
 	svelteContextCache.set(filePath, result);
 	return result;
 }
+
+/** Checks `compilerOptions.customElement` of the Svelte config, which can be a function. */
+export function isCustomElementByConfig(context: RuleContext): boolean {
+	const customElement: unknown =
+		context.sourceCode.parserServices.svelteParseContext?.svelteConfig?.compilerOptions
+			?.customElement;
+	return Boolean(
+		typeof customElement === 'function'
+			? customElement({ filename: context.filename })
+			: customElement
+	);
+}

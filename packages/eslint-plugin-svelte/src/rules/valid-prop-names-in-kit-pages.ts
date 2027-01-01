@@ -3,7 +3,7 @@ import type { TSESTree } from '@typescript-eslint/types';
 import { createRule } from '../utils/index.js';
 import type { RuleContext } from '../types.js';
 import { getSvelteContext, getSvelteVersion } from '../utils/svelte-context.js';
-import { isModuleScript } from '../utils/ast-utils.js';
+import { isModuleScript, iterateIdentifiers } from '../utils/ast-utils.js';
 
 const PAGE_PROP_NAMES = ['data', 'form', 'params', 'snapshot'];
 const LEGACY_PAGE_PROP_NAMES = [...PAGE_PROP_NAMES, 'errors'];
@@ -19,6 +19,8 @@ function checkProp(
 	for (const p of node.id.properties) {
 		if (
 			p.type === 'Property' &&
+			// `k` in `{ [k]: foo }` is not the name of a prop.
+			!p.computed &&
 			p.key.type === 'Identifier' &&
 			!expectedPropNames.includes(p.key.name)
 		) {
@@ -96,6 +98,26 @@ export default createRule('valid-prop-names-in-kit-pages', {
 
 				// export let { xxx, yyy } = zzz
 				checkProp(node, context, LEGACY_PAGE_PROP_NAMES);
+
+				// export let { [key]: xxx } = zzz
+				// The name of the prop is the name of the variable.
+				if (node.id.type !== 'ObjectPattern') return;
+				const propNames =
+					isSvelte5 && fileType === '+error.svelte'
+						? ERROR_PROP_NAMES
+						: [...LEGACY_PAGE_PROP_NAMES, ...expectedPropNames];
+				for (const p of node.id.properties) {
+					if (p.type !== 'Property' || !p.computed) continue;
+					for (const id of iterateIdentifiers(p.value as TSESTree.DestructuringPattern)) {
+						if (!propNames.includes(id.name)) {
+							context.report({
+								node: id,
+								loc: id.loc,
+								messageId: 'unexpected'
+							});
+						}
+					}
+				}
 			},
 
 			// Svelte5

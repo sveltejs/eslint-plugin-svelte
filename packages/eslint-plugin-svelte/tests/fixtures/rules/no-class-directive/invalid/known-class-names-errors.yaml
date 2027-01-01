@@ -1,0 +1,47 @@
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 6
+  column: 33
+  suggestions: null
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 7
+  column: 40
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
+      output: >
+        <script>
+        	const base = 'btn rounded';
+        	let { rounded, extra } = $props();
+        </script>
+
+
+        <button class="rounded {extra}" class:rounded>No suggestion</button>
+
+        <button class={[['btn rounded', extra], { rounded }]}>Suggestion with a
+        note</button>
+
+        <button class={base} class:rounded>Suggestion with a note</button>
+- message: "`class:` directives are deprecated. Use a `class` attribute with an
+    object or array instead."
+  line: 8
+  column: 22
+  suggestions:
+    - desc: Use the `class` attribute. A class that is also in the existing `class`
+        value may not be removed when its condition is falsy.
+      messageId: useClassAttributeWithDynamicClass
+      output: >
+        <script>
+        	const base = 'btn rounded';
+        	let { rounded, extra } = $props();
+        </script>
+
+
+        <button class="rounded {extra}" class:rounded>No suggestion</button>
+
+        <button class={['btn rounded', extra]} class:rounded>Suggestion with a
+        note</button>
+
+        <button class={[base, { rounded }]}>Suggestion with a note</button>

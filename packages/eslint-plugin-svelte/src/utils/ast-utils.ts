@@ -648,50 +648,6 @@ export function isMathMLElement(node: SvAST.SvelteElement): boolean {
 	return mathmlElements.includes(getNodeName(node));
 }
 
-/** Checks whether the given identifier node is used as an expression. */
-export function isExpressionIdentifier(node: TSESTree.Identifier): boolean {
-	const parent = node.parent;
-	if (!parent) {
-		return true;
-	}
-	if (parent.type === 'MemberExpression') {
-		return !parent.computed || parent.property !== node;
-	}
-	if (
-		parent.type === 'Property' ||
-		parent.type === 'MethodDefinition' ||
-		parent.type === 'PropertyDefinition'
-	) {
-		return !parent.computed || parent.key !== node;
-	}
-	if (
-		parent.type === 'FunctionDeclaration' ||
-		parent.type === 'FunctionExpression' ||
-		parent.type === 'ClassDeclaration' ||
-		parent.type === 'ClassExpression'
-	) {
-		return parent.id !== node;
-	}
-	if (
-		parent.type === 'LabeledStatement' ||
-		parent.type === 'BreakStatement' ||
-		parent.type === 'ContinueStatement'
-	) {
-		return parent.label !== node;
-	}
-	if (parent.type === 'MetaProperty') {
-		return parent.property !== node;
-	}
-	if (parent.type === 'ImportSpecifier') {
-		return parent.imported !== node;
-	}
-	if (parent.type === 'ExportSpecifier') {
-		return parent.exported !== node;
-	}
-
-	return true;
-}
-
 function getSimpleNameFromNode(
 	node: SvAST.SvelteName | SvAST.SvelteMemberExpressionName | TSESTree.Identifier,
 	context?: RuleContext

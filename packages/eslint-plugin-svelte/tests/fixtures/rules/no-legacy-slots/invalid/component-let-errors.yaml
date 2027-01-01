@@ -1,0 +1,71 @@
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 8
+  column: 5
+  suggestions:
+    - desc: Use `{#snippet item(...)}`. The component also receives it as the prop
+        `item`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        	import Heading from './Heading.svelte';
+        	import Row from './Row.svelte';
+        </script>
+
+
+        <Card>
+        	{#snippet item({ item })}<p>{item}</p>{/snippet}
+        	<div slot="title"><Heading let:text>{text}</Heading></div>
+        	<div slot="body"><Row let:form><input type="checkbox" value="a" bind:group={form.selected} /></Row></div>
+        </Card>
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 9
+  column: 7
+  suggestions:
+    - desc: Use `{#snippet title(...)}`. The component also receives it as the prop
+        `title`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        	import Heading from './Heading.svelte';
+        	import Row from './Row.svelte';
+        </script>
+
+
+        <Card>
+        	<p slot="item" let:item>{item}</p>
+        	{#snippet title()}<div><Heading let:text>{text}</Heading></div>{/snippet}
+        	<div slot="body"><Row let:form><input type="checkbox" value="a" bind:group={form.selected} /></Row></div>
+        </Card>
+- message: "`let:` directives are deprecated. Use snippet parameters instead."
+  line: 9
+  column: 29
+  suggestions: null
+- message: Passing content with the `slot` attribute is deprecated. Use `{#snippet
+    ...}` instead.
+  line: 10
+  column: 7
+  suggestions:
+    - desc: Use `{#snippet body(...)}`. The component also receives it as the prop
+        `body`.
+      messageId: useSnippet
+      output: >
+        <script>
+        	import Card from './Card.svelte';
+        	import Heading from './Heading.svelte';
+        	import Row from './Row.svelte';
+        </script>
+
+
+        <Card>
+        	<p slot="item" let:item>{item}</p>
+        	<div slot="title"><Heading let:text>{text}</Heading></div>
+        	{#snippet body()}<div><Row let:form><input type="checkbox" value="a" bind:group={form.selected} /></Row></div>{/snippet}
+        </Card>
+- message: "`let:` directives are deprecated. Use snippet parameters instead."
+  line: 10
+  column: 24
+  suggestions: null

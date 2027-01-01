@@ -1,0 +1,4 @@
+- message: Destructure children from $folder for better change tracking & fewer redraws
+  line: 6
+  column: 8
+  suggestions: null

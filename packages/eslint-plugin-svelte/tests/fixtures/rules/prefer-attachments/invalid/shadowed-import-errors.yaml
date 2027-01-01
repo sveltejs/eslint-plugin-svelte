@@ -1,0 +1,17 @@
+- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+  line: 8
+  column: 7
+  suggestions:
+    - desc: Wrap the action with `fromAction`. Check that the element still works,
+        because attachments run in a different order.
+      messageId: useFromAction
+      output: |
+        <script>
+        	import { fromAction as attach, fromAction } from 'svelte/attachments';
+        	import { foo } from './foo.js';
+        	let { items } = $props();
+        </script>
+
+        {#each items as attach}
+        	<div {@attach fromAction(foo)}></div>
+        {/each}
