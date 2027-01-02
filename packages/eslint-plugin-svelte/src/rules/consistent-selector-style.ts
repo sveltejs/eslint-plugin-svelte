@@ -70,6 +70,11 @@ export default createRule('consistent-selector-style', {
 		}
 		const getStyleSelectorAST = sourceCode.parserServices.getStyleSelectorAST;
 		const styleSelectorNodeLoc = sourceCode.parserServices.styleSelectorNodeLoc;
+		const styleContext = sourceCode.parserServices.getStyleContext!();
+		if (styleContext.status !== 'success') {
+			// There are no selectors to check.
+			return {};
+		}
 
 		const checkGlobal = context.options[0]?.checkGlobal ?? false;
 		const style = context.options[0]?.style ?? ['type', 'id', 'class'];
@@ -91,18 +96,7 @@ export default createRule('consistent-selector-style', {
 			attributeName: 'class' | 'id'
 		): void {
 			// The last one wins.
-			const attribute = [...element.startTag.attributes]
-				.reverse()
-				.find(
-					(attr) =>
-						attr.type === 'SvelteSpreadAttribute' ||
-						((attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
-							attr.key.name.toLowerCase() === attributeName)
-				) as
-				| AST.SvelteAttribute
-				| AST.SvelteShorthandAttribute
-				| AST.SvelteSpreadAttribute
-				| undefined;
+			const attribute = findLastAttribute(element, attributeName);
 			if (attribute === undefined) {
 				return;
 			}
@@ -272,18 +266,32 @@ export default createRule('consistent-selector-style', {
 				}
 			},
 			'Program:exit'() {
-				const styleContext = sourceCode.parserServices.getStyleContext!();
-				if (
-					styleContext.status !== 'success' ||
-					sourceCode.parserServices.getStyleSelectorAST === undefined
-				) {
-					return;
-				}
 				checkSelectorsInPostCSSNode(styleContext.sourceAst);
 			}
 		};
 	}
 });
+
+/**
+ * Finds the attribute that sets the class or the ID of an element. The last one wins.
+ */
+function findLastAttribute(
+	element: HTMLElementLike,
+	name: 'class' | 'id'
+): AST.SvelteAttribute | AST.SvelteShorthandAttribute | AST.SvelteSpreadAttribute | undefined {
+	const { attributes } = element.startTag;
+	for (let i = attributes.length - 1; i >= 0; i--) {
+		const attr = attributes[i];
+		if (
+			attr.type === 'SvelteSpreadAttribute' ||
+			((attr.type === 'SvelteAttribute' || attr.type === 'SvelteShorthandAttribute') &&
+				attr.key.name.toLowerCase() === name)
+		) {
+			return attr;
+		}
+	}
+	return undefined;
+}
 
 /**
  * Checks whether an at-rule is `@keyframes` (also with a vendor prefix). Keyframe selectors such as `from` or `50%` don't select elements.
@@ -300,7 +308,12 @@ function addToArrayMap(
 	key: string,
 	value: HTMLElementLike
 ): void {
-	map.set(key, (map.get(key) ?? []).concat(value));
+	const values = map.get(key);
+	if (values) {
+		values.push(value);
+	} else {
+		map.set(key, [value]);
+	}
 }
 
 /**
