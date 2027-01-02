@@ -1,4 +1,5 @@
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 5
   column: 6
   suggestions:

@@ -1,4 +1,5 @@
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 6
   column: 6
   suggestions:
@@ -17,7 +18,8 @@
         <div use:actions.bar={{ value }}></div>
         <div use:foo={(value, 1)}></div>
         <div use:foo="{value}" use:actions.bar></div>
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 7
   column: 16
   suggestions:
@@ -36,11 +38,13 @@
         <div use:actions.bar={{ value }}></div>
         <div use:foo={(value, 1)}></div>
         <div use:foo="{value}" use:actions.bar></div>
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 8
   column: 6
   suggestions: null
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 9
   column: 6
   suggestions:
@@ -59,7 +63,8 @@
         <div use:actions.bar={{ value }}></div>
         <div {@attach fromAction(foo, () => (value, 1))}></div>
         <div use:foo="{value}" use:actions.bar></div>
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 10
   column: 6
   suggestions:
@@ -78,7 +83,8 @@
         <div use:actions.bar={{ value }}></div>
         <div use:foo={(value, 1)}></div>
         <div {@attach fromAction(foo, () => value)} use:actions.bar></div>
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 10
   column: 24
   suggestions: null

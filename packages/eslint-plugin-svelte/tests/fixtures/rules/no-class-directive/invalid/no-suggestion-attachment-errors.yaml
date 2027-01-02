@@ -1,5 +1,5 @@
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: "`class:` directives are deprecated since Svelte 5.62. Use a `class`
+    attribute with an object or array instead."
   line: 6
   column: 19
   suggestions: null
