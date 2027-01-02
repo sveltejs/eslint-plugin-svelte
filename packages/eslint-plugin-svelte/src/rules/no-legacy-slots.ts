@@ -1,4 +1,5 @@
 import type { AST } from 'svelte-eslint-parser';
+import type { Reference } from '@typescript-eslint/scope-manager';
 import type { TSESTree } from '@typescript-eslint/types';
 import type { Rule } from 'eslint';
 import { keyword } from 'esutils';
@@ -45,6 +46,8 @@ export default createRule('no-legacy-slots', {
 		/** The `variable` of each `bind:group={variable.value}`. */
 		const groupBindingVariables: TSESTree.Identifier[] = [];
 		let isCustomElement = isCustomElementByConfig(context);
+		/** They are the same for all slotted elements of the file. */
+		let identifiers: ReturnType<typeof collectIdentifiers> | undefined;
 
 		/** Prepares the suggestion that wraps the slotted element in a snippet. */
 		function getSnippetFix(
@@ -149,6 +152,28 @@ export default createRule('no-legacy-slots', {
 			);
 		}
 
+		/** Collects the identifiers of all scopes. */
+		function collectIdentifiers() {
+			const { scopes } = sourceCode.scopeManager;
+			const referencesByName = new Map<string, Reference['identifier'][]>();
+			for (const scope of scopes) {
+				for (const { identifier } of scope.references) {
+					const references = referencesByName.get(identifier.name);
+					if (references) {
+						references.push(identifier);
+					} else {
+						referencesByName.set(identifier.name, [identifier]);
+					}
+				}
+			}
+			return {
+				declaredIdentifiers: scopes.flatMap((scope) =>
+					scope.variables.flatMap((variable) => variable.identifiers)
+				),
+				referencesByName
+			};
+		}
+
 		/**
 		 * Checks whether a variable could mean something else in the snippet.
 		 * It only compares names, because `svelte-eslint-parser` can resolve variables in the
@@ -160,15 +185,11 @@ export default createRule('no-legacy-slots', {
 			name: string,
 			letDirectives: AST.SvelteLetDirective[]
 		): boolean {
-			const { scopes } = sourceCode.scopeManager;
-			const declarations = scopes
-				.flatMap((scope) => scope.variables)
-				.flatMap((variable) => variable.identifiers)
-				.filter((identifier) => isInRange(identifier.range, node.range));
+			const { declaredIdentifiers, referencesByName } = (identifiers ??= collectIdentifiers());
+			const declarations = declaredIdentifiers.filter((identifier) =>
+				isInRange(identifier.range, node.range)
+			);
 			const parameters = declarations.filter(isParameter).map((identifier) => identifier.name);
-			const references = scopes
-				.flatMap((scope) => scope.references)
-				.map((reference) => reference.identifier);
 
 			function isParameter(identifier: { range: [number, number] }): boolean {
 				return letDirectives.some((directive) => isInRange(identifier.range, directive.range));
@@ -176,9 +197,12 @@ export default createRule('no-legacy-slots', {
 
 			/** Checks for `name` and for `$name`, which reads the store `name`. */
 			function isUsed(snippetName: string, target: AST.SvelteElement): boolean {
+				const references = [
+					...(referencesByName.get(snippetName) ?? []),
+					...(referencesByName.get(`$${snippetName}`) ?? [])
+				];
 				return references.some(
 					(identifier) =>
-						(identifier.name === snippetName || identifier.name === `$${snippetName}`) &&
 						isInRange(identifier.range, target.range) &&
 						!(parameters.includes(snippetName) && isInRange(identifier.range, node.range))
 				);
