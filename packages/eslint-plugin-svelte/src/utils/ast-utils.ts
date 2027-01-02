@@ -233,8 +233,9 @@ export function getLangValue(
  * Find the variable of a given name.
  */
 export function findVariable(context: RuleContext, node: TSESTree.Identifier): Variable | null {
-	const initialScope = eslintUtils.getInnermostScope(getScope(context, node), node);
-	const variable = eslintUtils.findVariable(initialScope, node);
+	const initialScope = getInnermostScope(getScope(context, node), node);
+	// Pass the name instead of the node, because the node makes it search for the innermost scope again.
+	const variable = eslintUtils.findVariable(initialScope, node.name);
 	if (variable) {
 		return variable;
 	}
@@ -243,6 +244,93 @@ export function findVariable(context: RuleContext, node: TSESTree.Identifier): V
 	}
 	// Remove the $ and search for the variable again, as it may be a store access variable.
 	return eslintUtils.findVariable(initialScope, node.name.slice(1));
+}
+
+/**
+ * The source text divided at the borders of child scopes.
+ * `scopes[i]` is the child scope for the locations from `starts[i]` to `starts[i + 1]`.
+ */
+type ChildScopeIndex = { starts: number[]; scopes: (Scope | undefined)[] };
+
+/** The value is null if the child scopes can't be indexed. */
+const childScopeIndexes = new WeakMap<Scope, ChildScopeIndex | null>();
+
+/**
+ * Child scopes can be nested, e.g. the scope of `{:else}` is next to the scope of `{#if}`.
+ * In that case, the first one in `childScopes` is used.
+ */
+function createChildScopeIndex({ childScopes }: Scope): ChildScopeIndex | null {
+	const starts: number[] = [];
+	const scopes: (Scope | undefined)[] = [];
+	const stack: { end: number; order: number }[] = [];
+
+	function closeUntil(location: number) {
+		while (stack.length && stack[stack.length - 1].end <= location) {
+			starts.push(stack.pop()!.end);
+			scopes.push(stack.length ? childScopes[stack[stack.length - 1].order] : undefined);
+		}
+	}
+
+	const sorted = childScopes
+		.map(({ block: { range } }, order) => ({ start: range[0], end: range[1], order }))
+		.sort((a, b) => a.start - b.start || b.end - a.end);
+	for (const { start, end, order } of sorted) {
+		closeUntil(start);
+		const outer = stack.length ? stack[stack.length - 1] : null;
+		if (outer && outer.end < end) {
+			return null;
+		}
+		const first = outer ? Math.min(outer.order, order) : order;
+		stack.push({ end, order: first });
+		starts.push(start);
+		scopes.push(childScopes[first]);
+	}
+	closeUntil(Infinity);
+	return { starts, scopes };
+}
+
+/**
+ * Finds the child scope that contains the given location.
+ * The top-level scope of a large file has many child scopes, so it uses a binary search for them.
+ */
+function findChildScope(scope: Scope, location: number): Scope | undefined {
+	let index: ChildScopeIndex | null | undefined = null;
+	if (scope.childScopes.length > 8) {
+		index = childScopeIndexes.get(scope);
+		if (index === undefined) {
+			index = createChildScopeIndex(scope);
+			childScopeIndexes.set(scope, index);
+		}
+	}
+	if (!index) {
+		return scope.childScopes.find(
+			({ block }) => block.range[0] <= location && location < block.range[1]
+		);
+	}
+	const { starts, scopes } = index;
+	let low = 0;
+	let high = starts.length;
+	while (low < high) {
+		const mid = (low + high) >> 1;
+		if (starts[mid] <= location) {
+			low = mid + 1;
+		} else {
+			high = mid;
+		}
+	}
+	return low > 0 ? scopes[low - 1] : undefined;
+}
+
+/**
+ * Get the innermost scope which contains the start of the given node.
+ */
+function getInnermostScope(initialScope: Scope, node: TSESTree.Node): Scope {
+	let scope = initialScope;
+	let child: Scope | undefined;
+	while ((child = findChildScope(scope, node.range[0]))) {
+		scope = child;
+	}
+	return scope;
 }
 
 /**
