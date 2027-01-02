@@ -26,6 +26,12 @@ export type IndentContext = {
 	offsets: OffsetContext;
 };
 
+/** A listener for all node types that pass the test. */
+export type CommonListener = {
+	test: (type: string) => boolean;
+	listener: (node: never) => void;
+};
+
 /**
  * Get the first and last tokens of the given node.
  * If the node is parenthesized, this gets the outermost parentheses.

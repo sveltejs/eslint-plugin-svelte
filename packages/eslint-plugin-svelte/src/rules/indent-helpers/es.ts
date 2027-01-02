@@ -1,6 +1,6 @@
 import type { AST } from 'svelte-eslint-parser';
 import type { TSESTree } from '@typescript-eslint/types';
-import type { IndentContext } from './commons.js';
+import type { CommonListener, IndentContext } from './commons.js';
 import { getFirstAndLastTokens } from './commons.js';
 import {
 	isArrowToken,
@@ -24,9 +24,12 @@ type NodeListener = ESNodeListener;
  * Creates AST event handlers for ES nodes.
  *
  * @param context The rule context.
- * @returns AST event handlers.
+ * @returns AST event handlers. The common listeners must run after the node listener.
  */
-export function defineVisitor(context: IndentContext): NodeListener {
+export function defineVisitor(context: IndentContext): {
+	nodes: NodeListener;
+	commons: CommonListener[];
+} {
 	const { sourceCode, offsets, options } = context;
 
 	/**
@@ -917,46 +920,67 @@ export function defineVisitor(context: IndentContext): NodeListener {
 		}
 	};
 
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ignore
-	const commonVisitor: any = {
-		':statement, PropertyDefinition'(node: TSESTree.Statement) {
-			const firstToken = sourceCode.getFirstToken(node);
-			const lastToken = sourceCode.getLastToken(node);
-			if (isSemicolonToken(lastToken) && firstToken !== lastToken) {
-				const next = sourceCode.getTokenAfter(lastToken);
-				if (!next || lastToken.loc.start.line < next.loc.start.line) {
-					// End of line semicolons
-					offsets.setOffsetToken(lastToken, 0, firstToken);
+	const commons: CommonListener[] = [
+		{
+			test: isStatementType,
+			listener(node: TSESTree.Statement) {
+				const firstToken = sourceCode.getFirstToken(node);
+				const lastToken = sourceCode.getLastToken(node);
+				if (isSemicolonToken(lastToken) && firstToken !== lastToken) {
+					const next = sourceCode.getTokenAfter(lastToken);
+					if (!next || lastToken.loc.start.line < next.loc.start.line) {
+						// End of line semicolons
+						offsets.setOffsetToken(lastToken, 0, firstToken);
+					}
 				}
 			}
 		},
-		':expression'(node: TSESTree.Expression) {
-			// Proc parentheses.
-			let leftToken = sourceCode.getTokenBefore(node);
-			let rightToken = sourceCode.getTokenAfter(node);
-			let firstToken = sourceCode.getFirstToken(node);
+		{
+			test: isExpressionType,
+			listener(node: TSESTree.Expression) {
+				if (node.type === 'Identifier' && node.parent.type === 'MetaProperty') {
+					return;
+				}
+				// Proc parentheses.
+				let leftToken = sourceCode.getTokenBefore(node);
+				let rightToken = sourceCode.getTokenAfter(node);
+				let firstToken = sourceCode.getFirstToken(node);
 
-			while (
-				leftToken &&
-				isOpeningParenToken(leftToken) &&
-				rightToken &&
-				isClosingParenToken(rightToken)
-			) {
-				offsets.setOffsetToken(firstToken, 1, leftToken);
-				offsets.setOffsetToken(rightToken, 0, leftToken);
+				while (
+					leftToken &&
+					isOpeningParenToken(leftToken) &&
+					rightToken &&
+					isClosingParenToken(rightToken)
+				) {
+					offsets.setOffsetToken(firstToken, 1, leftToken);
+					offsets.setOffsetToken(rightToken, 0, leftToken);
 
-				firstToken = leftToken;
-				leftToken = sourceCode.getTokenBefore(leftToken);
-				rightToken = sourceCode.getTokenAfter(rightToken);
+					firstToken = leftToken;
+					leftToken = sourceCode.getTokenBefore(leftToken);
+					rightToken = sourceCode.getTokenAfter(rightToken);
+				}
 			}
 		}
-	};
-	const v: NodeListener = visitor;
+	];
 
-	return {
-		...v,
-		...commonVisitor
-	};
+	return { nodes: visitor, commons };
+}
+
+/** Checks the same types as the `:statement` selector, and `PropertyDefinition`. */
+function isStatementType(type: string): boolean {
+	return (
+		type.endsWith('Statement') || type.endsWith('Declaration') || type === 'PropertyDefinition'
+	);
+}
+
+/** Checks the same types as the `:expression` selector. */
+function isExpressionType(type: string): boolean {
+	return (
+		type.endsWith('Expression') ||
+		type.endsWith('Literal') ||
+		type === 'Identifier' ||
+		type === 'MetaProperty'
+	);
 }
 
 /**

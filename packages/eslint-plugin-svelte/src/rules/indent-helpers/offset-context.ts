@@ -221,7 +221,7 @@ export class OffsetContext {
 		return new OffsetCalculator({
 			offsets: this.offsets,
 			options: this.options,
-			ignoreRanges: [...this.ignoreRanges]
+			ignoreRanges: mergeRanges([...this.ignoreRanges])
 		});
 	}
 }
@@ -231,6 +231,7 @@ export class OffsetCalculator {
 
 	private readonly offsets: Map<number, OffsetData>;
 
+	/** The ranges are sorted and do not overlap. */
 	private readonly ignoreRanges: [number, number][];
 
 	public constructor(arg: {
@@ -243,21 +244,34 @@ export class OffsetCalculator {
 		this.ignoreRanges = arg.ignoreRanges;
 	}
 
-	/**
-	 * Calculate correct indentation of the given index.
-	 */
-	private getExpectedIndentFromIndex(index: number): number | null {
-		const offsetInfo = this.offsets.get(index);
-		if (offsetInfo == null) {
-			return null;
+	/** Checks whether the given index is in the ignored ranges with a binary search. */
+	private isIgnored(index: number): boolean {
+		const ranges = this.ignoreRanges;
+		let low = 0;
+		let high = ranges.length;
+		while (low < high) {
+			const mid = (low + high) >> 1;
+			if (ranges[mid][1] <= index) {
+				low = mid + 1;
+			} else {
+				high = mid;
+			}
 		}
+		return low < ranges.length && ranges[low][0] <= index;
+	}
+
+	/**
+	 * Calculate correct indentation of the given offset data.
+	 */
+	private getExpectedIndent(offsetInfo: OffsetData): number | null {
 		if (offsetInfo.expectedIndent != null) {
 			return offsetInfo.expectedIndent;
 		}
 		if (offsetInfo.type === OffsetDataType.start) {
 			return offsetInfo.offset * this.options.indentSize;
 		}
-		const baseIndent = this.getExpectedIndentFromIndex(offsetInfo.base);
+		const baseInfo = this.offsets.get(offsetInfo.base);
+		const baseIndent = baseInfo ? this.getExpectedIndent(baseInfo) : null;
 		if (baseIndent == null) {
 			return null;
 		}
@@ -268,37 +282,56 @@ export class OffsetCalculator {
 	}
 
 	/**
-	 * Calculate correct indentation of the given token.
+	 * Calculate correct indentation of the line of the given tokens, and save it for the lines based on this line.
+	 * @returns The expected indent of the first token that has one, and the smallest one of all tokens.
+	 *   `null` if the line is ignored. In that case, the actual indent is saved.
 	 */
-	public getExpectedIndentFromToken(token: AnyToken): number | null {
-		return this.getExpectedIndentFromIndex(token.range[0]);
-	}
-
-	/**
-	 * Calculate correct indentation of the line of the given tokens.
-	 */
-	public getExpectedIndentFromTokens(tokens: AnyToken[]): null | number {
+	public calculateLine(
+		tokens: AnyToken[],
+		actualIndent: number
+	): { expectedIndent: number; lineExpectedIndent: number } | null {
+		const offsetInfos: OffsetData[] = [];
+		let expectedIndent: number | null = null;
+		let lineExpectedIndent = Infinity;
+		let ignored = false;
 		for (const token of tokens) {
 			const index = token.range[0];
-			if (this.ignoreRanges.some(([f, t]) => f <= index && index < t)) {
-				return null;
+			if (expectedIndent == null && !ignored) {
+				ignored = this.isIgnored(index);
 			}
-			const expectedIndent = this.getExpectedIndentFromIndex(index);
-			if (expectedIndent != null) {
-				return expectedIndent;
-			}
-		}
-		return null;
-	}
-
-	/** Save expected indent to give tokens */
-	public saveExpectedIndent(tokens: AnyToken[], expectedIndent: number): void {
-		for (const token of tokens) {
-			const offsetInfo = this.offsets.get(token.range[0]);
-			if (offsetInfo == null) {
+			const offsetInfo = this.offsets.get(index);
+			if (!offsetInfo) {
 				continue;
 			}
-			offsetInfo.expectedIndent = offsetInfo.expectedIndent ?? expectedIndent;
+			offsetInfos.push(offsetInfo);
+			if (ignored) {
+				continue;
+			}
+			const indent = this.getExpectedIndent(offsetInfo);
+			if (indent != null) {
+				expectedIndent ??= indent;
+				lineExpectedIndent = Math.min(lineExpectedIndent, indent);
+			}
+		}
+
+		const savedIndent = expectedIndent == null ? actualIndent : lineExpectedIndent;
+		for (const offsetInfo of offsetInfos) {
+			offsetInfo.expectedIndent ??= savedIndent;
+		}
+		return expectedIndent == null ? null : { expectedIndent, lineExpectedIndent };
+	}
+}
+
+/** Sorts the ranges and merges the overlapping ones. */
+function mergeRanges(ranges: [number, number][]): [number, number][] {
+	const result: [number, number][] = [];
+	for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+		const last = result[result.length - 1];
+		if (last && start <= last[1]) {
+			last[1] = Math.max(last[1], end);
+		} else {
+			result.push([start, end]);
 		}
 	}
+	return result;
 }
