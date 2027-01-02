@@ -31,7 +31,8 @@ export default createRule('no-class-directive', {
 		hasSuggestions: true,
 		schema: [],
 		messages: {
-			unexpected: 'Use a `class` attribute with an object or array instead of `class:` directives.',
+			unexpected:
+				'`class:` directives are deprecated since Svelte 5.62. Use a `class` attribute with an object or array instead.',
 			useClassAttribute: 'Use the `class` attribute.',
 			useClassAttributeWithDynamicClass:
 				'Use the `class` attribute. A class that is also in the existing `class` value may not be removed when its condition is falsy.'

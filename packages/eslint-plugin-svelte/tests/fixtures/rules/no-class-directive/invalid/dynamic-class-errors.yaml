@@ -1,5 +1,5 @@
-- message: Use a `class` attribute with an object or array instead of `class:`
-    directives.
+- message: "`class:` directives are deprecated since Svelte 5.62. Use a `class`
+    attribute with an object or array instead."
   line: 5
   column: 20
   suggestions:
@@ -15,8 +15,8 @@
         <div class="card {klass}" class:active>a</div>
         <div class="card size-{size ? 1 : 2}" class:active>a</div>
         <div class={['a', klass]} class:active>a</div>
-- message: Use a `class` attribute with an object or array instead of `class:`
-    directives.
+- message: "`class:` directives are deprecated since Svelte 5.62. Use a `class`
+    attribute with an object or array instead."
   line: 6
   column: 27
   suggestions:
@@ -32,8 +32,8 @@
         <div class={[`card ${klass ?? ''}`, { active }]}>a</div>
         <div class="card size-{size ? 1 : 2}" class:active>a</div>
         <div class={['a', klass]} class:active>a</div>
-- message: Use a `class` attribute with an object or array instead of `class:`
-    directives.
+- message: "`class:` directives are deprecated since Svelte 5.62. Use a `class`
+    attribute with an object or array instead."
   line: 7
   column: 39
   suggestions:
@@ -49,8 +49,8 @@
         <div class="card {klass}" class:active>a</div>
         <div class={[`card size-${size ? 1 : 2}`, { active }]}>a</div>
         <div class={['a', klass]} class:active>a</div>
-- message: Use a `class` attribute with an object or array instead of `class:`
-    directives.
+- message: "`class:` directives are deprecated since Svelte 5.62. Use a `class`
+    attribute with an object or array instead."
   line: 8
   column: 27
   suggestions:

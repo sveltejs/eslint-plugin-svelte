@@ -21,7 +21,8 @@ export default createRule('prefer-attachments', {
 		hasSuggestions: true,
 		schema: [],
 		messages: {
-			unexpected: 'Use an attachment (`{@attach}`) instead of an action (`use:`).',
+			unexpected:
+				'Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment (`{@attach}`) instead.',
 			useFromAction:
 				'Wrap the action with `fromAction`. Check that the element still works, because attachments run in a different order.'
 		},

@@ -1,20 +1,25 @@
-- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 7
   column: 6
   suggestions: null
-- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 8
   column: 6
   suggestions: null
-- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 9
   column: 6
   suggestions: null
-- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 10
   column: 6
   suggestions: null
-- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
+- message: Actions (`use:`) are deprecated since Svelte 5.62. Use an attachment
+    (`{@attach}`) instead.
   line: 14
   column: 6
   suggestions:
