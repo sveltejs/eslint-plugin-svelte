@@ -47,6 +47,25 @@ function isDestructured(node: TSESTree.CallExpression): boolean {
 	return parent.type === 'VariableDeclarator' && parent.id.type !== 'Identifier';
 }
 
+/** Checks whether the given expression is a call of a rune other than `$props()`. */
+function isRuneCallExceptProps(node: TSESTree.Node | null): boolean {
+	let value = node;
+	while (value && isTSWrapper(value)) {
+		value = value.expression;
+	}
+	if (value?.type !== 'CallExpression') {
+		return false;
+	}
+	const { callee } = value;
+	// e.g. `$derived.by()`
+	const rune = callee.type === 'MemberExpression' ? callee.object : callee;
+	return (
+		rune.type === 'Identifier' &&
+		rune.name.startsWith('$') &&
+		(rune !== callee || rune.name !== '$props')
+	);
+}
+
 /** Binary operators that convert their operands to strings or numbers. */
 const CONVERTING_BINARY_OPERATORS = new Set([
 	...['+', '-', '*', '/', '%', '**', '<', '<=', '>', '>='],
@@ -108,6 +127,7 @@ export default createRule('no-constant-derived', {
 		]
 	},
 	create(context) {
+		const sourceCode = context.sourceCode;
 		const variableKinds = new Map<Variable, ValueKind>();
 
 		/** Checks whether the given expression evaluates without reading any reactive value. */
@@ -232,14 +252,37 @@ export default createRule('no-constant-derived', {
 			return 'constant';
 		}
 
-		/** Checks whether the given callee is the `$derived` rune, not a local binding with that name. */
+		/**
+		 * Checks whether the given callee is the `$derived` rune, not a local binding with that name
+		 * or a subscription to a store named `derived`.
+		 */
 		function isDerivedRune(callee: TSESTree.Expression): boolean {
 			if (callee.type !== 'Identifier' || callee.name !== '$derived') {
 				return false;
 			}
-			// `findVariable()` also finds the variable of a store, such as the `derived` import for `$derived`.
 			const variable = findVariable(context, callee);
-			return variable?.name !== '$derived' || variable.defs.length === 0;
+			if (variable?.name === '$derived' && variable.defs.length > 0) {
+				return false;
+			}
+			if (!sourceCode.parserServices?.isSvelte) {
+				// Only components can subscribe to stores with `$`.
+				return true;
+			}
+			// Only top-level variables can be subscribed to.
+			const store = sourceCode.scopeManager?.scopes
+				.find((scope) => scope.type === 'module')
+				?.set.get('derived');
+			if (!store) {
+				return true;
+			}
+			// Svelte reads `derived` as a store, except in these cases.
+			return store.defs.every(
+				(def) =>
+					(def.type === 'ImportBinding' &&
+						def.parent.type === 'ImportDeclaration' &&
+						def.parent.source.value === 'svelte/store') ||
+					(def.type === 'Variable' && isRuneCallExceptProps(def.node.init))
+			);
 		}
 
 		/**

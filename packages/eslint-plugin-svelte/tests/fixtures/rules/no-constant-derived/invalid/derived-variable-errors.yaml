@@ -1,0 +1,12 @@
+- message: This `$derived()` does not read any reactive values, so it never
+    updates. Use `$state()` instead, or no rune at all if the value is never
+    reassigned.
+  line: 2
+  column: 27
+  suggestions: null
+- message: This `$derived()` does not read any reactive values, so it never
+    updates. Use `$state()` instead, or no rune at all if the value is never
+    reassigned.
+  line: 5
+  column: 24
+  suggestions: null
