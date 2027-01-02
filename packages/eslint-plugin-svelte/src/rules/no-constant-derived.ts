@@ -195,13 +195,19 @@ export default createRule('no-constant-derived', {
 			return 'constant';
 		}
 
+		/** Checks whether the given callee is the `$derived` rune, not a local binding with that name. */
+		function isDerivedRune(callee: TSESTree.Expression): boolean {
+			if (callee.type !== 'Identifier' || callee.name !== '$derived') {
+				return false;
+			}
+			// `findVariable()` also finds the variable of a store, such as the `derived` import for `$derived`.
+			const variable = findVariable(context, callee);
+			return variable?.name !== '$derived' || variable.defs.length === 0;
+		}
+
 		return {
 			CallExpression(node: TSESTree.CallExpression) {
-				if (
-					node.callee.type !== 'Identifier' ||
-					node.callee.name !== '$derived' ||
-					node.arguments.length !== 1
-				) {
+				if (!isDerivedRune(node.callee) || node.arguments.length !== 1) {
 					return;
 				}
 				const argument = node.arguments[0];
