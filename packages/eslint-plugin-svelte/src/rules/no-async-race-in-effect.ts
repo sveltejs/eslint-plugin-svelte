@@ -63,8 +63,11 @@ export default createRule('no-async-race-in-effect', {
 
 		return {
 			CallExpression(node: TSESTree.CallExpression) {
-				const [callback] = node.arguments;
-				if (!isEffect(node.callee) || !callback || !isFunction(callback)) return;
+				if (!isEffect(node.callee)) return;
+				const [argument] = node.arguments;
+				const variable = argument?.type === 'Identifier' ? getVariable(argument) : null;
+				const callback = variable ? getFunctionOfVariable(variable) : argument;
+				if (!callback || !isFunction(callback)) return;
 				const write = findRace(callback);
 				if (write) {
 					context.report({ node: write, messageId: 'unexpected', data: { name: write.name } });
