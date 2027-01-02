@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { before, describe, it } from 'node:test';
 import plugin from '../../../src/index.js';
 import { loadESLint, type ESLint as ESLintClass } from 'eslint';
 

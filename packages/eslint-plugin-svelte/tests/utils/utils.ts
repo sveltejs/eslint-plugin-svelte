@@ -187,10 +187,25 @@ export function loadTestCases(
 		}
 	}
 
+	// `node:test` ignores `only` without the `--test-only` flag, so focus the cases here.
+	if ([...valid, ...invalid].some((test) => test.only)) {
+		return {
+			valid: takeFocused(valid),
+			invalid: takeFocused(invalid)
+		};
+	}
+
 	return {
 		valid,
 		invalid
 	};
+}
+
+/**
+ * Get the cases marked with `only`, without the mark
+ */
+function takeFocused<T extends RuleTester.ValidTestCase>(cases: T[]): T[] {
+	return cases.filter((test) => test.only).map((test) => ({ ...test, only: false }));
 }
 
 function listupInput(rootDir: string) {

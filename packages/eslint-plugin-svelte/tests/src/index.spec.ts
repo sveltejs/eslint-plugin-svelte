@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { describe, it } from 'node:test';
 import { shouldRun } from '../../src/utils/index.js';
 
 const actualSvelte3: Parameters<typeof shouldRun>[0] = {

@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { describe, it } from 'node:test';
 import plugin from '../../src/index.js';
 import { version } from '../../package.json';
 const expectedMeta = {

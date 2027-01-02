@@ -23,8 +23,8 @@ Run from the **repo root** unless noted:
 
 Run from `packages/eslint-plugin-svelte`:
 
-- `pnpm test` — run the mocha suite (`tests/src/**/*.ts`, 60s timeout, dot reporter).
-- `pnpm test -- -g <pattern>` — run only tests matching the mocha grep pattern (typically the rule name, e.g. `pnpm test -- -g indent`).
+- `pnpm test` — run the `node:test` suite (`tests/src/**/*.ts`) in a single process via `tools/run-tests.ts`.
+- `pnpm test <pattern>` — run only the test files whose path contains the pattern (typically the rule name, e.g. `pnpm test indent`).
 - `pnpm test:update-fixtures` — regenerate missing `*-errors.json` / `*-output.svelte` fixture files. Also re-run after intentionally changing rule output, after first deleting the stale files.
 - `pnpm test:debug` — same as `pnpm test` but with debug env from `.env-cmdrc.json`.
 - `pnpm lint` / `pnpm lint-fix` — ESLint over the package (it lints itself).
@@ -62,7 +62,7 @@ The generators live in `packages/eslint-plugin-svelte/tools/`. `tools/update.ts`
 
 ## Tests
 
-Mocha + a fixture-driven `RuleTester` wrapper from `tests/utils/eslint-compat.ts`. A rule test typically does:
+`node:test` + a fixture-driven `RuleTester` wrapper from `tests/utils/eslint-compat.ts`. A rule test typically does:
 
 ```ts
 tester.run('<rule-id>', rule, loadTestCases('<rule-id>'));
@@ -73,7 +73,7 @@ tester.run('<rule-id>', rule, loadTestCases('<rule-id>'));
 - Input files end in `-input.svelte` (or `-input.svelte.ts`, `-input.svelte.js`).
 - Per-test config: a sibling `<name>-config.json`. Directory-wide config: `_config.json`.
 - For invalid tests, expected errors live in `<name>-errors.json` and expected fix output in `<name>-output.svelte`. **If these files are missing they are auto-generated on the next test run** — verify the generated content, commit it, and re-run to confirm green.
-- To focus on a single fixture, add `{"only": true}` to its `-config.json`. Remove before opening a PR.
+- To focus on a single fixture, add `{"only": true}` to its `-config.json` and run `pnpm test <rule-id>`. Remove before opening a PR.
 
 ## Release flow
 
