@@ -1,0 +1,120 @@
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 5
+  column: 24
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 6
+  column: 35
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 7
+  column: 25
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 8
+  column: 27
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 9
+  column: 27
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 10
+  column: 22
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 11
+  column: 27
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 12
+  column: 24
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 13
+  column: 28
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 14
+  column: 25
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 15
+  column: 28
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 16
+  column: 24
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 17
+  column: 24
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 18
+  column: 26
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 19
+  column: 25
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 20
+  column: 24
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 21
+  column: 30
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 22
+  column: 24
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 23
+  column: 28
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 24
+  column: 41
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 25
+  column: 23
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 26
+  column: 27
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 27
+  column: 21
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 28
+  column: 24
+  suggestions: null

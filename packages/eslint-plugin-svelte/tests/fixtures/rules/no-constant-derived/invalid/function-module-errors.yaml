@@ -1,0 +1,38 @@
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 2
+  column: 28
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 3
+  column: 27
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 4
+  column: 27
+  suggestions: null
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 5
+  column: 28
+  suggestions:
+    - desc: Use `$derived.by()` instead.
+      messageId: useDerivedBy
+      output: |
+        let count = $state(0);
+        const increment = $derived(() => count++);
+        const exported = $derived(() => count);
+        const inObject = $derived(() => count);
+        const converted = $derived.by(() => count);
+
+        export function getHandler() {
+        	return increment;
+        }
+
+        export function getObject() {
+        	return { inObject, text: `${converted}` };
+        }
+
+        export { exported };

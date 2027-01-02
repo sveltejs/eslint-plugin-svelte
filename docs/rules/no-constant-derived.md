@@ -16,7 +16,7 @@ description: 'disallow `$derived()` with an argument that never changes'
 
 `$derived()` recomputes its value when the reactive values it reads change. When its argument reads no reactive values, the derived value is computed once and never updates, so `$derived()` only adds overhead and suggests a dependency that doesn't exist. Use `$state()` (or `$state.raw()`) for a value you reassign, and a plain variable for a value you don't.
 
-A common case is passing a function to `$derived()`. This makes the derived value the function itself, which never changes. Use `$derived.by()` to derive the value the function returns.
+A common case is passing a function to `$derived()`. This makes the derived value the function itself, which never changes. Use `$derived.by()` to derive the value the function returns. The rule only suggests this edit when the variable is not used as a function, because calls such as `doubled()` must be changed to `doubled` at the same time.
 
 This rule reports `$derived()` calls whose argument is built only from:
 

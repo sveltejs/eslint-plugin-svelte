@@ -1,7 +1,8 @@
 import type { TSESTree } from '@typescript-eslint/types';
 import type { Definition, Variable } from '@typescript-eslint/scope-manager';
+import type { AST } from 'svelte-eslint-parser';
 import { createRule } from '../utils/index.js';
-import { findVariable } from '../utils/ast-utils.js';
+import { findVariable, isIn } from '../utils/ast-utils.js';
 
 /** Globals that always hold the same primitive value. */
 const CONSTANT_GLOBALS = new Set(['undefined', 'NaN', 'Infinity']);
@@ -44,6 +45,42 @@ function isDestructured(node: TSESTree.CallExpression): boolean {
 		parent = parent.parent;
 	}
 	return parent.type === 'VariableDeclarator' && parent.id.type !== 'Identifier';
+}
+
+/** Binary operators that convert their operands to strings or numbers. */
+const CONVERTING_BINARY_OPERATORS = new Set([
+	...['+', '-', '*', '/', '%', '**', '<', '<=', '>', '>='],
+	...['&', '|', '^', '<<', '>>', '>>>']
+]);
+
+/**
+ * Checks whether the given reference only reads the variable as a value that is not a function,
+ * e.g. by rendering it. Anything else, such as calls, props, event handlers and `return`, may use
+ * the variable as a function.
+ */
+function isNonFunctionUse(identifier: TSESTree.Node): boolean {
+	let node = identifier;
+	while (node.parent && isTSWrapper(node.parent)) {
+		node = node.parent;
+	}
+	const parent = node.parent as TSESTree.Node | AST.SvelteNode;
+	switch (parent.type) {
+		case 'SvelteMustacheTag':
+			// Attributes may be event handlers or component props.
+			return parent.parent.type !== 'SvelteAttribute';
+		case 'SvelteIfBlock':
+		case 'SvelteEachBlock':
+		case 'SvelteKeyBlock':
+			return (parent.expression as TSESTree.Node) === node;
+		case 'TemplateLiteral':
+			return parent.parent?.type !== 'TaggedTemplateExpression';
+		case 'UnaryExpression':
+			return ['+', '-', '~', '!'].includes(parent.operator);
+		case 'BinaryExpression':
+			return CONVERTING_BINARY_OPERATORS.has(parent.operator);
+		default:
+			return false;
+	}
 }
 
 export default createRule('no-constant-derived', {
@@ -205,6 +242,33 @@ export default createRule('no-constant-derived', {
 			return variable?.name !== '$derived' || variable.defs.length === 0;
 		}
 
+		/**
+		 * Checks whether the declaration the given `$derived()` call initializes is known to use it only
+		 * as a value that is not a function, so that it can hold the return value instead.
+		 */
+		function isUsedOnlyAsNonFunction(node: TSESTree.CallExpression): boolean {
+			const declarator = node.parent;
+			if (
+				declarator.type !== 'VariableDeclarator' ||
+				// The type annotation describes the function, not its return value.
+				declarator.id.typeAnnotation ||
+				declarator.parent.parent?.type === 'ExportNamedDeclaration'
+			) {
+				return false;
+			}
+			const { id } = declarator;
+			if (id.type !== 'Identifier') {
+				// Destructuring reads properties of the function, so the function itself can't be used.
+				return true;
+			}
+			const uses = findVariable(context, id)?.references.filter((ref) => ref.identifier !== id);
+			return (
+				uses != null &&
+				uses.length > 0 &&
+				uses.every((ref) => isNonFunctionUse(ref.identifier) && !isIn(ref.identifier, node))
+			);
+		}
+
 		return {
 			CallExpression(node: TSESTree.CallExpression) {
 				if (!isDerivedRune(node.callee) || node.arguments.length !== 1) {
@@ -239,7 +303,9 @@ export default createRule('no-constant-derived', {
 						argument.type === 'ArrowFunctionExpression' &&
 						argument.params.length === 0 &&
 						!argument.async &&
-						!typeArguments
+						!typeArguments &&
+						// Code that uses the variable as a function would break.
+						isUsedOnlyAsNonFunction(node)
 							? [
 									{
 										messageId: 'useDerivedBy',

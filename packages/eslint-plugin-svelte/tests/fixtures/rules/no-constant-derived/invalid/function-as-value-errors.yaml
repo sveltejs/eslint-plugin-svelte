@@ -1,0 +1,162 @@
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 3
+  column: 26
+  suggestions:
+    - desc: Use `$derived.by()` instead.
+      messageId: useDerivedBy
+      output: >
+        <script lang="ts">
+        	let count = $state(1);
+        	let rendered = $derived.by(() => count * 2);
+        	let html = $derived(() => `<b>${count}</b>`);
+        	let converted = $derived(() => count * 3);
+        	let asserted = $derived(() => count as number | undefined);
+        	let visible = $derived(() => count > 1);
+        	let items = $derived(() => [count]);
+
+        	const label = $derived(`${converted}, ${-converted}, ${converted + 1}`);
+        	const next = $derived(asserted! + 1);
+        </script>
+
+
+        {rendered}{@html html}{label}{next}
+
+        {#if visible}{#each items as item}{item}{/each}{/if}
+
+        {#key rendered}{!visible}{/key}
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 4
+  column: 22
+  suggestions:
+    - desc: Use `$derived.by()` instead.
+      messageId: useDerivedBy
+      output: >
+        <script lang="ts">
+        	let count = $state(1);
+        	let rendered = $derived(() => count * 2);
+        	let html = $derived.by(() => `<b>${count}</b>`);
+        	let converted = $derived(() => count * 3);
+        	let asserted = $derived(() => count as number | undefined);
+        	let visible = $derived(() => count > 1);
+        	let items = $derived(() => [count]);
+
+        	const label = $derived(`${converted}, ${-converted}, ${converted + 1}`);
+        	const next = $derived(asserted! + 1);
+        </script>
+
+
+        {rendered}{@html html}{label}{next}
+
+        {#if visible}{#each items as item}{item}{/each}{/if}
+
+        {#key rendered}{!visible}{/key}
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 5
+  column: 27
+  suggestions:
+    - desc: Use `$derived.by()` instead.
+      messageId: useDerivedBy
+      output: >
+        <script lang="ts">
+        	let count = $state(1);
+        	let rendered = $derived(() => count * 2);
+        	let html = $derived(() => `<b>${count}</b>`);
+        	let converted = $derived.by(() => count * 3);
+        	let asserted = $derived(() => count as number | undefined);
+        	let visible = $derived(() => count > 1);
+        	let items = $derived(() => [count]);
+
+        	const label = $derived(`${converted}, ${-converted}, ${converted + 1}`);
+        	const next = $derived(asserted! + 1);
+        </script>
+
+
+        {rendered}{@html html}{label}{next}
+
+        {#if visible}{#each items as item}{item}{/each}{/if}
+
+        {#key rendered}{!visible}{/key}
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 6
+  column: 26
+  suggestions:
+    - desc: Use `$derived.by()` instead.
+      messageId: useDerivedBy
+      output: >
+        <script lang="ts">
+        	let count = $state(1);
+        	let rendered = $derived(() => count * 2);
+        	let html = $derived(() => `<b>${count}</b>`);
+        	let converted = $derived(() => count * 3);
+        	let asserted = $derived.by(() => count as number | undefined);
+        	let visible = $derived(() => count > 1);
+        	let items = $derived(() => [count]);
+
+        	const label = $derived(`${converted}, ${-converted}, ${converted + 1}`);
+        	const next = $derived(asserted! + 1);
+        </script>
+
+
+        {rendered}{@html html}{label}{next}
+
+        {#if visible}{#each items as item}{item}{/each}{/if}
+
+        {#key rendered}{!visible}{/key}
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 7
+  column: 25
+  suggestions:
+    - desc: Use `$derived.by()` instead.
+      messageId: useDerivedBy
+      output: >
+        <script lang="ts">
+        	let count = $state(1);
+        	let rendered = $derived(() => count * 2);
+        	let html = $derived(() => `<b>${count}</b>`);
+        	let converted = $derived(() => count * 3);
+        	let asserted = $derived(() => count as number | undefined);
+        	let visible = $derived.by(() => count > 1);
+        	let items = $derived(() => [count]);
+
+        	const label = $derived(`${converted}, ${-converted}, ${converted + 1}`);
+        	const next = $derived(asserted! + 1);
+        </script>
+
+
+        {rendered}{@html html}{label}{next}
+
+        {#if visible}{#each items as item}{item}{/each}{/if}
+
+        {#key rendered}{!visible}{/key}
+- message: This `$derived()` holds the function itself, which never updates. Use
+    `$derived.by()` to derive the value the function returns.
+  line: 8
+  column: 23
+  suggestions:
+    - desc: Use `$derived.by()` instead.
+      messageId: useDerivedBy
+      output: >
+        <script lang="ts">
+        	let count = $state(1);
+        	let rendered = $derived(() => count * 2);
+        	let html = $derived(() => `<b>${count}</b>`);
+        	let converted = $derived(() => count * 3);
+        	let asserted = $derived(() => count as number | undefined);
+        	let visible = $derived(() => count > 1);
+        	let items = $derived.by(() => [count]);
+
+        	const label = $derived(`${converted}, ${-converted}, ${converted + 1}`);
+        	const next = $derived(asserted! + 1);
+        </script>
+
+
+        {rendered}{@html html}{label}{next}
+
+        {#if visible}{#each items as item}{item}{/each}{/if}
+
+        {#key rendered}{!visible}{/key}
