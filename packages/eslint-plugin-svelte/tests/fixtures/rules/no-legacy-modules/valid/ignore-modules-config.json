@@ -1,0 +1,7 @@
+{
+	"options": [
+		{
+			"ignoreModules": ["svelte/store", "$app/stores"]
+		}
+	]
+}

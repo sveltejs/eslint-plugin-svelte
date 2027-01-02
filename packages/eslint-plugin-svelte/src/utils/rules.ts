@@ -43,6 +43,7 @@ import noInlineStyles from '../rules/no-inline-styles.js';
 import noInnerDeclarations from '../rules/no-inner-declarations.js';
 import noInspect from '../rules/no-inspect.js';
 import noLegacyComponentCreation from '../rules/no-legacy-component-creation.js';
+import noLegacyModules from '../rules/no-legacy-modules.js';
 import noLegacySlots from '../rules/no-legacy-slots.js';
 import noNavigationWithoutBase from '../rules/no-navigation-without-base.js';
 import noNavigationWithoutResolve from '../rules/no-navigation-without-resolve.js';
@@ -140,6 +141,7 @@ export const rules = [
 	noInnerDeclarations,
 	noInspect,
 	noLegacyComponentCreation,
+	noLegacyModules,
 	noLegacySlots,
 	noNavigationWithoutBase,
 	noNavigationWithoutResolve,
