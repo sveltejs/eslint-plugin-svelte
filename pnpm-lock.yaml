@@ -258,7 +258,7 @@ importers:
   packages/eslint-plugin-svelte:
     dependencies:
       '@eslint-community/eslint-utils':
-        specifier: ^4.6.1
+        specifier: ^4.7.0
         version: 4.9.0(eslint@9.39.1(jiti@2.6.1))
       '@jridgewell/sourcemap-codec':
         specifier: ^1.5.0

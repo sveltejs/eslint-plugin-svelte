@@ -1,0 +1,8 @@
+- message: Do not call getContext except during component initialization.
+  line: 6
+  column: 15
+  suggestions: null
+- message: Do not call getContext except during component initialization.
+  line: 14
+  column: 12
+  suggestions: null

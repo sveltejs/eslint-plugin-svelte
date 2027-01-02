@@ -474,6 +474,11 @@ export interface RuleOptions {
    */
   'svelte/valid-compile'?: Linter.RuleEntry<SvelteValidCompile>
   /**
+   * require context functions to be called during component initialization
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/valid-context-access/
+   */
+  'svelte/valid-context-access'?: Linter.RuleEntry<[]>
+  /**
    * enforce keys to use variables defined in the `{#each}` block
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/valid-each-key/
    */
