@@ -1,0 +1,5 @@
+- message: This component has too many effects (6). Maximum allowed is 4. Use
+    `$derived` or event handlers instead, or split the component.
+  line: 14
+  column: 2
+  suggestions: null

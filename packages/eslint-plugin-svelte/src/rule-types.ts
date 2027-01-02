@@ -96,6 +96,11 @@ export interface RuleOptions {
    */
   'svelte/max-attributes-per-line'?: Linter.RuleEntry<SvelteMaxAttributesPerLine>
   /**
+   * enforce a maximum number of `$effect` calls in a component
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/max-effects/
+   */
+  'svelte/max-effects'?: Linter.RuleEntry<SvelteMaxEffects>
+  /**
    * enforce maximum number of lines in svelte component blocks
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/max-lines-per-block/
    */
@@ -579,6 +584,10 @@ type SvelteIndent = []|[{
 type SvelteMaxAttributesPerLine = []|[{
   multiline?: number
   singleline?: number
+}]
+// ----- svelte/max-effects -----
+type SvelteMaxEffects = []|[{
+  max?: number
 }]
 // ----- svelte/max-lines-per-block -----
 type SvelteMaxLinesPerBlock = []|[{

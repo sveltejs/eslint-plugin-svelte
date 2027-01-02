@@ -18,6 +18,7 @@ import htmlSelfClosing from '../rules/html-self-closing.js';
 import indent from '../rules/indent.js';
 import infiniteReactiveLoop from '../rules/infinite-reactive-loop.js';
 import maxAttributesPerLine from '../rules/max-attributes-per-line.js';
+import maxEffects from '../rules/max-effects.js';
 import maxLinesPerBlock from '../rules/max-lines-per-block.js';
 import mustacheSpacing from '../rules/mustache-spacing.js';
 import noAddEventListener from '../rules/no-add-event-listener.js';
@@ -115,6 +116,7 @@ export const rules = [
 	indent,
 	infiniteReactiveLoop,
 	maxAttributesPerLine,
+	maxEffects,
 	maxLinesPerBlock,
 	mustacheSpacing,
 	noAddEventListener,
