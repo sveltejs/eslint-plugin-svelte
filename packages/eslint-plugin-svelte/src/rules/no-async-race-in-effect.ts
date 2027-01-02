@@ -89,8 +89,9 @@ export default createRule('no-async-race-in-effect', {
 			const visited = new Map<FunctionNode, Mode[]>();
 			/** Variables that hold the result of a promise, in addition to the ones set from `await`. */
 			const results = new Set<Variable>();
+			/** Variables that are set before the effect waits. They keep their value for the next run. */
 			const assigned = new Set<Variable>();
-			/** Variables in conditions that are checked before the effect waits. */
+			/** Variables that are checked before the effect waits, and that can stop the effect. */
 			const checked = new Set<Variable>();
 			let canAbort = false;
 
@@ -107,7 +108,7 @@ export default createRule('no-async-race-in-effect', {
 			}
 			return writes[0] ?? null;
 
-			function visitFunction(fn: FunctionNode, mode: Mode): void {
+			function visitFunction(fn: FunctionNode, mode: Mode, outerWaits: TSESTree.Node[] = []): void {
 				const modes = visited.get(fn) ?? [];
 				if (
 					modes.some((other) => other.isTracked === mode.isTracked && other.isLate === mode.isLate)
@@ -115,7 +116,7 @@ export default createRule('no-async-race-in-effect', {
 					return;
 				}
 				visited.set(fn, [...modes, mode]);
-				const waits = getWaits(fn);
+				const waits = [...outerWaits, ...getWaits(fn)];
 
 				for (const param of fn.params) visit(param);
 				visit(fn.body);
@@ -126,7 +127,7 @@ export default createRule('no-async-race-in-effect', {
 						(wait) =>
 							wait.range[0] < node.range[1] &&
 							// The argument of `await` runs before waiting.
-							!(wait.range[0] < node.range[0] && node.range[1] <= wait.range[1]) &&
+							!isIn(node, wait) &&
 							!areInDifferentBranches(wait, node)
 					);
 					return {
@@ -137,7 +138,7 @@ export default createRule('no-async-race-in-effect', {
 
 				function visit(node: TSESTree.Node): void {
 					if (isFunction(node)) {
-						visitNestedFunction(node, getModeAt(node));
+						visitNestedFunction(node, getModeAt(node), waits);
 						return;
 					}
 					if (node.type === 'Identifier') {
@@ -145,9 +146,12 @@ export default createRule('no-async-race-in-effect', {
 						return;
 					}
 					if (isAbort(node)) canAbort = true;
-					const test = getTest(node);
-					if (test && !getModeAt(test).isLate) {
-						for (const variable of getVariables(test)) checked.add(variable);
+					if (
+						node.type === 'IfStatement' &&
+						(exits(node.consequent) || hasCall(node.consequent)) &&
+						!getModeAt(node.test).isLate
+					) {
+						for (const variable of getVariables(node.test)) checked.add(variable);
 					}
 					if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression') {
 						visitAssignment(node, getModeAt(node), waits);
@@ -174,11 +178,11 @@ export default createRule('no-async-race-in-effect', {
 				}
 			}
 
-			function visitNestedFunction(fn: FunctionNode, mode: Mode): void {
+			function visitNestedFunction(fn: FunctionNode, mode: Mode, waits: TSESTree.Node[]): void {
 				const { parent } = fn;
 				if (parent.type !== 'CallExpression') return;
 				if (parent.callee === (fn as TSESTree.Node)) {
-					visitFunction(fn, mode);
+					visitFunction(fn, mode, waits);
 				} else if (parent.callee.type === 'MemberExpression') {
 					const name = getPropertyName(parent.callee) ?? '';
 					if (PROMISE_METHODS.has(name)) {
@@ -186,10 +190,10 @@ export default createRule('no-async-race-in-effect', {
 						visitFunction(fn, { isTracked: false, isLate: true });
 					} else if (ARRAY_METHODS.has(name)) {
 						if (hasResult(parent.callee.object)) fn.params.forEach(addResults);
-						visitFunction(fn, mode);
+						visitFunction(fn, mode, waits);
 					}
 				} else if (parent.callee.type === 'Identifier' && parent.callee.name === 'untrack') {
-					visitFunction(fn, { ...mode, isTracked: false });
+					visitFunction(fn, { ...mode, isTracked: false }, waits);
 				}
 			}
 
@@ -224,7 +228,7 @@ export default createRule('no-async-race-in-effect', {
 				)) {
 					const variable = getVariable(target);
 					if (!variable) continue;
-					assigned.add(variable);
+					if (!mode.isLate && !belongsToRun(variable)) assigned.add(variable);
 					if (!isReactive(variable) || isIn(variable.defs[0].name, effect)) continue;
 					writtenVariables.add(variable);
 					if (isOverwritten) writes.push(target);
@@ -274,6 +278,7 @@ export default createRule('no-async-race-in-effect', {
 						!waits.some(
 							(wait) =>
 								test.range[1] <= wait.range[0] &&
+								!isIn(node, wait) &&
 								wait.range[0] < node.range[1] &&
 								!areInDifferentBranches(wait, node)
 						) && readsOther(test)
@@ -304,12 +309,19 @@ export default createRule('no-async-race-in-effect', {
 			}
 
 			function addResults(pattern: TSESTree.Node): void {
-				if (pattern.type === 'Identifier') {
-					const variable = getVariable(pattern);
+				const target =
+					pattern.type === 'VariableDeclaration' ? pattern.declarations[0].id : pattern;
+				for (const identifier of iterateIdentifiers(target as TSESTree.DestructuringPattern)) {
+					const variable = getVariable(identifier);
 					if (variable) results.add(variable);
-					return;
 				}
-				for (const child of getReadChildren(pattern)) addResults(child);
+			}
+
+			/** Checks for variables that each run creates again. Others hold the current values. */
+			function belongsToRun(variable: Variable): boolean {
+				const [definition] = variable.defs;
+				const fn = definition && getFunctionAround(definition.name);
+				return fn != null && (fn === effect || !isIn(effect, fn));
 			}
 
 			/** Checks whether the value comes from a promise. */
@@ -329,8 +341,7 @@ export default createRule('no-async-race-in-effect', {
 				const [definition] = variable.defs;
 				return (
 					definition?.type === 'Variable' &&
-					// The variables of the component hold the current values.
-					getFunctionAround(definition.name) != null &&
+					belongsToRun(variable) &&
 					variable.references.some(
 						(reference) => reference.writeExpr != null && hasResult(reference.writeExpr, seen)
 					)
@@ -365,6 +376,10 @@ export default createRule('no-async-race-in-effect', {
 						(!child.type.startsWith('TS') || 'expression' in child)
 				);
 			});
+		}
+
+		function hasCall(node: TSESTree.Node): boolean {
+			return node.type === 'CallExpression' || getChildren(node).some(hasCall);
 		}
 
 		function getVariables(node: TSESTree.Node): Variable[] {
@@ -490,12 +505,6 @@ function getLastName(callee: TSESTree.Expression): string | null {
 /** A dynamic import always has the same result. */
 function isDynamicImport(node: TSESTree.Node): boolean {
 	return node.type === 'ImportExpression';
-}
-
-/** Get the condition that decides whether other code runs. */
-function getTest(node: TSESTree.Node): TSESTree.Expression | null {
-	if (node.type === 'IfStatement' || node.type === 'ConditionalExpression') return node.test;
-	return node.type === 'LogicalExpression' ? node.left : null;
 }
 
 /** Checks for `$effect` and `$effect.pre`. */
