@@ -362,6 +362,7 @@ These rules relate to better ways of doing things to help you avoid problems:
 | [svelte/no-inspect](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-inspect/) | Warns against the use of `$inspect` directive | :star: |
 | [svelte/no-legacy-component-creation](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-component-creation/) | disallow creating components with `new` in favor of `mount` or `hydrate` |  |
 | [svelte/no-legacy-slots](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-slots/) | disallow slots in favor of snippets | :bulb: |
+| [svelte/no-legacy-svelte-ignore](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-svelte-ignore/) | disallow legacy kebab-case codes in svelte-ignore comments | :wrench: |
 | [svelte/no-reactive-functions](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-reactive-functions/) | it's not necessary to define functions in reactive statements | :star::bulb: |
 | [svelte/no-reactive-literals](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-reactive-literals/) | don't assign literal values in reactive statements | :star::bulb: |
 | [svelte/no-script-context-module](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-script-context-module/) | disallow `<script context="module">` in favor of `<script module>` | :wrench: |

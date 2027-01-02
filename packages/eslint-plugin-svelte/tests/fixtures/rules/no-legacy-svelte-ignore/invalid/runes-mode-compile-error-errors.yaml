@@ -1,0 +1,4 @@
+- message: Use `a11y_autofocus` instead of the legacy code `a11y-autofocus`.
+  line: 6
+  column: 20
+  suggestions: null
