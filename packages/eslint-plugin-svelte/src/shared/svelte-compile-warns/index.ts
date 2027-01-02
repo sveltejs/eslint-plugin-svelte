@@ -52,6 +52,8 @@ type TransformedStyles = {
 	transformResults: TransformResult[];
 };
 const stylesCache = new WeakMap<AST.SvelteProgram, TransformedStyles>();
+/** Some rules need the same warnings, and compiling is slow. */
+const compileWarningsCache = new WeakMap<AST.SvelteProgram, SvelteCompileWarnings>();
 export type SvelteCompileWarnings = {
 	warnings: Warning[];
 	kind: 'warn' | 'error';
@@ -87,8 +89,14 @@ export type Warning = (
  * `svelte-ignore` comments are kept in the code, so the compiler itself applies them.
  */
 export function getSvelteCompileWarnings(context: RuleContext): SvelteCompileWarnings {
-	const { stripStyleElements } = transformStyles(context);
-	return compile(context, buildStrippedText(context, [], stripStyleElements));
+	const program = context.sourceCode.ast;
+	let result = compileWarningsCache.get(program);
+	if (!result) {
+		const { stripStyleElements } = transformStyles(context);
+		result = compile(context, buildStrippedText(context, [], stripStyleElements));
+		compileWarningsCache.set(program, result);
+	}
+	return result;
 }
 
 /**
