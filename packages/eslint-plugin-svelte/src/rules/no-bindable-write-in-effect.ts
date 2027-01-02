@@ -8,6 +8,8 @@ type FunctionNode =
 	| TSESTree.FunctionExpression
 	| TSESTree.FunctionDeclaration;
 
+type AwaitNode = TSESTree.AwaitExpression | TSESTree.ForOfStatement;
+
 /** Array methods that call their callback right away. */
 const ARRAY_METHODS = new Set([
 	'every',
@@ -49,13 +51,11 @@ export default createRule('no-bindable-write-in-effect', {
 		const { sourceCode } = context;
 		const bindables: Variable[] = [];
 		/** The places where each function waits. */
-		const awaits = new Map<FunctionNode, TSESTree.Node[]>();
+		const awaits = new Map<FunctionNode, AwaitNode[]>();
 
-		function addAwait(node: TSESTree.AwaitExpression | TSESTree.ForOfStatement) {
+		function addAwait(node: AwaitNode) {
 			const fn = getFunction(node);
-			if (!fn) return;
-			const operand = node.type === 'AwaitExpression' ? node.argument : node.right;
-			awaits.set(fn, [...(awaits.get(fn) ?? []), operand]);
+			if (fn) awaits.set(fn, [...(awaits.get(fn) ?? []), node]);
 		}
 
 		/** Checks whether the assignment runs while the effect runs, and not later. */
@@ -63,7 +63,7 @@ export default createRule('no-bindable-write-in-effect', {
 			let node: TSESTree.Node = getAssignment(identifier);
 			for (let fn = getFunction(node); fn; fn = getFunction(node)) {
 				const current = node;
-				if (awaits.get(fn)?.some((operand) => isAfterAwait(current, operand))) return false;
+				if (awaits.get(fn)?.some((wait) => isAfterAwait(current, wait))) return false;
 				if (isEffectCallback(fn)) return true;
 				const { parent } = fn;
 				if (parent.type !== 'CallExpression' || !isCalledRightAway(fn, parent)) return false;
@@ -86,15 +86,14 @@ export default createRule('no-bindable-write-in-effect', {
 			) {
 				return false;
 			}
-			return sourceCode
-				.getDeclaredVariables(declaration)
-				.some(
-					(variable) =>
-						variable.defs[0]?.node === declaration &&
-						variable.references.some((reference) =>
-							isEffectArgument(reference.identifier as TSESTree.Node)
-						)
-				);
+			return sourceCode.getDeclaredVariables(declaration).some(
+				(variable) =>
+					// Not a parameter
+					variable.defs[0]?.name === declaration.id &&
+					variable.references.some((reference) =>
+						isEffectArgument(reference.identifier as TSESTree.Node)
+					)
+			);
 		}
 
 		return {
@@ -151,12 +150,11 @@ function getFunction(node: TSESTree.Node): FunctionNode | null {
 	return parent ?? null;
 }
 
-/** Checks whether the function waits before the node runs. The operand of `await` runs before waiting. */
-function isAfterAwait(node: TSESTree.Node, operand: TSESTree.Node): boolean {
-	return (
-		operand.range[0] < node.range[1] &&
-		!(operand.range[0] <= node.range[0] && node.range[1] <= operand.range[1])
-	);
+/** Checks whether the function waits before the node runs. */
+function isAfterAwait(node: TSESTree.Node, wait: AwaitNode): boolean {
+	// This part runs before waiting. The variable of `for await` is set after it.
+	const { range } = wait.type === 'AwaitExpression' ? wait.argument : wait.right;
+	return wait.range[0] < node.range[1] && !(range[0] <= node.range[0] && node.range[1] <= range[1]);
 }
 
 function isEffectArgument(node: TSESTree.Node): boolean {
