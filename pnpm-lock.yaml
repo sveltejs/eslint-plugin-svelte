@@ -111,8 +111,8 @@ importers:
         specifier: ^7.28.2
         version: 7.28.4
       '@fontsource/fira-mono':
-        specifier: ^5.2.6
-        version: 5.2.7
+        specifier: ^6.0.0
+        version: 6.0.2
       '@ota-meshi/eslint-plugin':
         specifier: ^0.19.0
         version: 0.19.0(@eslint-community/eslint-plugin-eslint-comments@4.7.1(eslint@10.17.0(jiti@2.6.1)))(eslint-plugin-regexp@3.3.3(eslint@10.17.0(jiti@2.6.1)))(eslint@10.17.0(jiti@2.6.1))
@@ -1162,8 +1162,8 @@ packages:
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
-  '@fontsource/fira-mono@5.2.7':
-    resolution: {integrity: sha512-wYrAn6i3nH6luqQBZxtWUpl4UTUvs9AEbEeZxksPMwIqyjRRaxHTNW3c2VfM50gabS2IS7pT8lVWS2USB4ukYA==}
+  '@fontsource/fira-mono@6.0.2':
+    resolution: {integrity: sha512-gtay6MrtCKIOqt94kMvLH0+H8BOWs5Jhzq/UrFOWM0oXWM52Gs0WgB6cBIVfZM+NoJe0jXAgLBNEPqFci6jvkg==}
 
   '@formatjs/ecma402-abstract@2.3.6':
     resolution: {integrity: sha512-HJnTFeRM2kVFVr5gr5kH1XP6K0JcJtE7Lzvtr3FS/so5f1kpsqqqxy5JF+FRaO6H2qmcMfAUIox7AJteieRtVw==}
@@ -5044,7 +5044,7 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@fontsource/fira-mono@5.2.7': {}
+  '@fontsource/fira-mono@6.0.2': {}
 
   '@formatjs/ecma402-abstract@2.3.6':
     dependencies:
