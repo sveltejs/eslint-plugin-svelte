@@ -1,0 +1,5 @@
+- message: Use runes, such as `$state` in a `.svelte.js` file, instead of
+    `svelte/store`.
+  line: 1
+  column: 37
+  suggestions: null

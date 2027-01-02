@@ -1,0 +1,18 @@
+- message: Use `$app/state` instead of `$app/stores`, which was removed in SvelteKit 3.
+  line: 1
+  column: 8
+  suggestions: null
+- message: "`svelte/legacy` is deprecated. It only exists to help with the
+    migration to Svelte 5."
+  line: 2
+  column: 8
+  suggestions: null
+- message: Use runes, such as `$state` in a `.svelte.js` file, instead of
+    `svelte/store`.
+  line: 3
+  column: 16
+  suggestions: null
+- message: Use `$app/state` instead of `$app/stores`, which was removed in SvelteKit 3.
+  line: 5
+  column: 16
+  suggestions: null

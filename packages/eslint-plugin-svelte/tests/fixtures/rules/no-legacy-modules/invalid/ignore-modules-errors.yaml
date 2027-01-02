@@ -1,0 +1,4 @@
+- message: Use `$app/state` instead of `$app/stores`, which was removed in SvelteKit 3.
+  line: 3
+  column: 23
+  suggestions: null

@@ -1,0 +1,10 @@
+- message: Use runes, such as `$state` in a `.svelte.js` file, instead of
+    `svelte/store`.
+  line: 1
+  column: 26
+  suggestions: null
+- message: "`svelte/legacy` is deprecated. It only exists to help with the
+    migration to Svelte 5."
+  line: 2
+  column: 15
+  suggestions: null

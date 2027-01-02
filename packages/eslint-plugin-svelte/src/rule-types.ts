@@ -223,6 +223,11 @@ export interface RuleOptions {
    */
   'svelte/no-legacy-component-creation'?: Linter.RuleEntry<[]>
   /**
+   * disallow importing from `svelte/store`, `svelte/legacy` and `$app/stores`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-modules/
+   */
+  'svelte/no-legacy-modules'?: Linter.RuleEntry<SvelteNoLegacyModules>
+  /**
    * disallow slots in favor of snippets
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-slots/
    */
@@ -605,6 +610,10 @@ type SvelteNoInlineStyles = []|[{
 // ----- svelte/no-inner-declarations -----
 type SvelteNoInnerDeclarations = []|[("functions" | "both")]|[("functions" | "both"), {
   blockScopedFunctions?: ("allow" | "disallow")
+}]
+// ----- svelte/no-legacy-modules -----
+type SvelteNoLegacyModules = []|[{
+  ignoreModules?: ("svelte/store" | "svelte/legacy" | "$app/stores")[]
 }]
 // ----- svelte/no-navigation-without-base -----
 type SvelteNoNavigationWithoutBase = []|[{

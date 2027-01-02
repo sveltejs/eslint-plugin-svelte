@@ -362,6 +362,7 @@ These rules relate to better ways of doing things to help you avoid problems:
 | [svelte/no-inline-styles](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-inline-styles/) | disallow attributes and directives that produce inline styles |  |
 | [svelte/no-inspect](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-inspect/) | Warns against the use of `$inspect` directive | :star: |
 | [svelte/no-legacy-component-creation](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-component-creation/) | disallow creating components with `new` in favor of `mount` or `hydrate` |  |
+| [svelte/no-legacy-modules](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-modules/) | disallow importing from `svelte/store`, `svelte/legacy` and `$app/stores` |  |
 | [svelte/no-legacy-slots](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-slots/) | disallow slots in favor of snippets | :bulb: |
 | [svelte/no-reactive-functions](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-reactive-functions/) | it's not necessary to define functions in reactive statements | :star::bulb: |
 | [svelte/no-reactive-literals](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-reactive-literals/) | don't assign literal values in reactive statements | :star::bulb: |
