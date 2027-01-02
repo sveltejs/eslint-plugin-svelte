@@ -25,6 +25,7 @@ import noAtConstTags from '../rules/no-at-const-tags.js';
 import noAtDebugTags from '../rules/no-at-debug-tags.js';
 import noAtHtmlTags from '../rules/no-at-html-tags.js';
 import noBindValueOnCheckableInputs from '../rules/no-bind-value-on-checkable-inputs.js';
+import noBindableWriteInEffect from '../rules/no-bindable-write-in-effect.js';
 import noClassDirective from '../rules/no-class-directive.js';
 import noConflictingModuleNames from '../rules/no-conflicting-module-names.js';
 import noDomManipulating from '../rules/no-dom-manipulating.js';
@@ -122,6 +123,7 @@ export const rules = [
 	noAtDebugTags,
 	noAtHtmlTags,
 	noBindValueOnCheckableInputs,
+	noBindableWriteInEffect,
 	noClassDirective,
 	noConflictingModuleNames,
 	noDomManipulating,

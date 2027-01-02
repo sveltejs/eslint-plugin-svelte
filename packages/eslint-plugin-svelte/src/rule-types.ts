@@ -131,6 +131,11 @@ export interface RuleOptions {
    */
   'svelte/no-bind-value-on-checkable-inputs'?: Linter.RuleEntry<[]>
   /**
+   * disallow assigning to `$bindable` props in `$effect`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-bindable-write-in-effect/
+   */
+  'svelte/no-bindable-write-in-effect'?: Linter.RuleEntry<[]>
+  /**
    * disallow `class:` directives in favor of the `class` attribute
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-class-directive/
    */
