@@ -6,7 +6,6 @@ import plugin from '../../src/index.js';
 import { applyFixes } from './source-code-fixer.js';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import semver from 'semver';
-import { writeAndFormat } from '../../tools/lib/write.js';
 import { Linter } from 'eslint';
 import * as svelteParser from 'svelte-eslint-parser';
 import * as typescriptParser from '@typescript-eslint/parser';
@@ -290,9 +289,9 @@ function writeFixtures(
 	);
 
 	if (force || !fs.existsSync(errorFile)) {
-		void writeAndFormat(
+		fs.writeFileSync(
 			errorFile,
-			`${stringifyYaml(
+			stringifyYaml(
 				result.map((m) => ({
 					message: m.message,
 					line: m.line,
@@ -306,7 +305,8 @@ function writeFixtures(
 							}))
 						: null
 				}))
-			)}`
+			),
+			'utf8'
 		);
 	}
 

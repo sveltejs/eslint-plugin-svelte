@@ -29,3 +29,48 @@ describe('Fixture test names', () => {
 		assert.deepStrictEqual(names, expected);
 	});
 });
+
+describe('Focused fixtures', () => {
+	/** Load one plain valid case and one plain invalid case, plus the given focused cases */
+	function load({ valid = false, invalid = false }: { valid?: boolean; invalid?: boolean }) {
+		const code = '{@html a}';
+		const errors = [{ messageId: 'unexpected' }];
+		const cases = loadTestCases('no-at-html-tags', {
+			additionals: {
+				valid: [{ code: 'plain valid' }, ...(valid ? [{ code: 'focused valid', only: true }] : [])],
+				invalid: [
+					{ code, name: 'plain invalid', errors },
+					...(invalid ? [{ code, name: 'focused invalid', errors, only: true }] : [])
+				]
+			}
+		});
+		for (const test of [...cases.valid, ...cases.invalid]) {
+			assert.ok(!test.only, '`only` should be cleared');
+		}
+		return {
+			valid: cases.valid.map((test) => test.code),
+			invalid: cases.invalid.map((test) => test.name)
+		};
+	}
+
+	it('keeps every case when nothing is focused', () => {
+		const { valid, invalid } = load({});
+		assert.ok(valid.length > 1 && valid.includes('plain valid'));
+		assert.ok(invalid.length > 1 && invalid.includes('plain invalid'));
+	});
+
+	it('keeps only the focused valid case', () => {
+		assert.deepStrictEqual(load({ valid: true }), { valid: ['focused valid'], invalid: [] });
+	});
+
+	it('keeps only the focused invalid case', () => {
+		assert.deepStrictEqual(load({ invalid: true }), { valid: [], invalid: ['focused invalid'] });
+	});
+
+	it('keeps the focused cases of both kinds', () => {
+		assert.deepStrictEqual(load({ valid: true, invalid: true }), {
+			valid: ['focused valid'],
+			invalid: ['focused invalid']
+		});
+	});
+});

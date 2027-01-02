@@ -74,7 +74,7 @@ The test runner (`tests/utils/utils.ts → loadTestCases`) discovers fixtures au
 
 - **Input files** go in `tests/fixtures/rules/<rule-id>/{valid,invalid}/` and must end with `-input.svelte` (or `-input.svelte.ts`, `-input.ts`, etc. — anything matching `*-input.*`).
 - For invalid fixtures, `-errors.yaml` and `-output.svelte` are **generated automatically** the first time you run tests. Delete those files and rerun to regenerate when the rule changes.
-- To force regeneration of all fixture outputs: `pnpm run test:update-fixtures -- -g <rule-id>` (or set `UPDATE_FIXTURES=1`).
+- To force regeneration of all fixture outputs: `pnpm run test:update-fixtures <rule-id>` (or set `UPDATE_FIXTURES=1`).
 - Per-fixture config: drop a JSON file beside the input, named `<basename>-config.json` (e.g. `case01-config.json`) for options/parser settings. To apply config to all fixtures in a directory, use `_config.json`.
 - Per-fixture environment requirements: drop `<basename>-requirements.json` with `{ "svelte": ">=5.55.9" }` etc. Fixtures whose requirements don't match the currently installed deps are skipped silently.
 - Use `{"only": true}` in a config file to focus a single fixture during dev — **remove before committing**.
@@ -90,13 +90,13 @@ Make sure to cover at least:
 Always run tests scoped to the rule to keep feedback fast:
 
 ```sh
-pnpm run mocha "tests/src/**/*.ts" --reporter dot --timeout 60000 -- -g <rule-id>
+pnpm run test <rule-id>
 ```
 
 To regenerate fixtures while running:
 
 ```sh
-UPDATE_FIXTURES=1 pnpm run mocha "tests/src/**/*.ts" --reporter dot --timeout 60000 -- -g <rule-id>
+UPDATE_FIXTURES=1 pnpm run test <rule-id>
 ```
 
 Inspect the generated `*-errors.yaml` and `*-output.svelte` — they encode the rule's behavior contract. Don't blindly accept them; verify they match intent.
@@ -179,7 +179,7 @@ Skip any fixture/doc that wasn't intentionally changed (revert with `git checkou
 - [ ] `pnpm run new <rule-id>` scaffolded.
 - [ ] Rule implemented in `src/rules/<rule-id>.ts` with `meta`, `messages`, `conditions` (if version-sensitive), and visitors.
 - [ ] At least one valid + one invalid fixture.
-- [ ] `pnpm run mocha "tests/src/**/*.ts" -- -g <rule-id>` passes.
+- [ ] `pnpm run test <rule-id>` passes.
 - [ ] Generated `*-errors.yaml` and `*-output.svelte` reviewed.
 - [ ] `pnpm run update` completed; `src/utils/rules.ts` lists the rule.
 - [ ] Full `pnpm run test` passes.
