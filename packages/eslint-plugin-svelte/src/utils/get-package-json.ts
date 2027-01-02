@@ -14,8 +14,8 @@ type PackageJson = {
 };
 
 const isRunOnBrowser = !fs.readFileSync;
-const packageJsonCache = createCache<PackageJson | null>();
-const packageJsonsCache = createCache<PackageJson[]>();
+/** The `package.json` files of each directory and its ancestors, the nearest first. */
+const packageJsonsCache = createCache<readonly PackageJson[]>();
 
 /**
  * Reads the `package.json` data in a given path.
@@ -44,43 +44,28 @@ function readPackageJson(dir: string): PackageJson | null {
 }
 
 /**
- * Gets a `package.json` data.
- * The data is cached if found, then it's used after.
+ * Gets the `package.json` data of the directory of the given file and its ancestors, the nearest first.
+ * The data is cached for each directory, because the files of a project share most of them.
  * @param startPath A file path to lookup.
- * @returns A found `package.json` data or `null`.
- *      This object have additional property `filePath`.
+ * @returns The found `package.json` data.
+ *      The objects have additional property `filePath`.
  */
-export function getPackageJsons(startPath = 'a.js'): PackageJson[] {
+export function getPackageJsons(startPath = 'a.js'): readonly PackageJson[] {
 	if (isRunOnBrowser) return [];
 
-	const cached = packageJsonsCache.get(startPath);
+	return getPackageJsonsFromDir(path.dirname(path.resolve(startPath)));
+}
+
+function getPackageJsonsFromDir(dir: string): readonly PackageJson[] {
+	const cached = packageJsonsCache.get(dir);
 	if (cached) {
 		return cached;
 	}
 
-	const packageJsons: PackageJson[] = [];
-	const startDir = path.dirname(path.resolve(startPath));
-	let dir = startDir;
-	let prevDir = '';
-	let data = null;
-
-	do {
-		data = packageJsonCache.get(dir);
-		if (data) {
-			packageJsons.push(data);
-		}
-
-		data = readPackageJson(dir);
-		if (data) {
-			packageJsonCache.set(dir, data);
-			packageJsons.push(data);
-		}
-
-		// Go to next.
-		prevDir = dir;
-		dir = path.resolve(dir, '..');
-	} while (dir !== prevDir);
-
-	packageJsonsCache.set(startDir, packageJsons);
+	const parentDir = path.dirname(dir);
+	const ancestors = parentDir === dir ? [] : getPackageJsonsFromDir(parentDir);
+	const data = readPackageJson(dir);
+	const packageJsons = data ? [data, ...ancestors] : ancestors;
+	packageJsonsCache.set(dir, packageJsons);
 	return packageJsons;
 }
