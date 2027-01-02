@@ -43,15 +43,15 @@ export default createRule('no-legacy-modules', {
 		const ignoreModules: string[] = context.options[0]?.ignoreModules ?? [];
 
 		/** Reports the module, unless only allowed names are used from it. */
-		function check(source: TSESTree.Node | null, names: (string | null)[] | null) {
+		function check(source: TSESTree.Node | null, names: (string | null)[] = []) {
 			if (source?.type !== 'Literal' || typeof source.value !== 'string') return;
 			const messageId = LEGACY_MODULES.get(source.value);
 			if (
 				!messageId ||
 				ignoreModules.includes(source.value) ||
-				names?.every(
-					(name) => messageId === 'store' && name != null && ALLOWED_STORE_NAMES.includes(name)
-				)
+				(messageId === 'store' &&
+					names.length > 0 &&
+					names.every((name) => name != null && ALLOWED_STORE_NAMES.includes(name)))
 			) {
 				return;
 			}
@@ -60,37 +60,40 @@ export default createRule('no-legacy-modules', {
 
 		return {
 			ImportDeclaration(node: TSESTree.ImportDeclaration) {
-				if (node.importKind === 'type') return;
+				const specifiers = node.specifiers.filter(
+					(specifier) => specifier.type !== 'ImportSpecifier' || specifier.importKind !== 'type'
+				);
+				if (node.importKind === 'type' || hasOnlyTypes(node.specifiers, specifiers)) return;
 				check(
 					node.source,
-					node.specifiers
-						.filter(
-							(specifier) => specifier.type !== 'ImportSpecifier' || specifier.importKind !== 'type'
-						)
-						.map((specifier) =>
-							specifier.type === 'ImportSpecifier' ? getName(specifier.imported) : null
-						)
+					specifiers.map((specifier) =>
+						specifier.type === 'ImportSpecifier' ? getName(specifier.imported) : null
+					)
 				);
 			},
 			ExportNamedDeclaration(node: TSESTree.ExportNamedDeclaration) {
-				if (node.exportKind === 'type') return;
+				const specifiers = node.specifiers.filter((specifier) => specifier.exportKind !== 'type');
+				if (node.exportKind === 'type' || hasOnlyTypes(node.specifiers, specifiers)) return;
 				check(
 					node.source,
-					node.specifiers
-						.filter((specifier) => specifier.exportKind !== 'type')
-						.map((specifier) => getName(specifier.local))
+					specifiers.map((specifier) => getName(specifier.local))
 				);
 			},
 			ExportAllDeclaration(node: TSESTree.ExportAllDeclaration) {
 				if (node.exportKind === 'type') return;
-				check(node.source, null);
+				check(node.source);
 			},
 			ImportExpression(node: TSESTree.ImportExpression) {
-				check(node.source, null);
+				check(node.source);
 			}
 		};
 	}
 });
+
+/** Checks for `import { type A }`. `import {}` and `import 'module'` still load the module. */
+function hasOnlyTypes(specifiers: unknown[], valueSpecifiers: unknown[]): boolean {
+	return specifiers.length > 0 && valueSpecifiers.length === 0;
+}
 
 function getName(node: TSESTree.Identifier | TSESTree.StringLiteral): string {
 	return node.type === 'Identifier' ? node.name : node.value;
