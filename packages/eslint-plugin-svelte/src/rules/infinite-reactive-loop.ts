@@ -50,15 +50,13 @@ function extractTaskReferences(
 }
 
 /**
- * If `node` is inside of `maybeAncestorNode`, return true.
+ * If `node` is inside of one of `maybeAncestorNodes`, return true.
  */
-function isChildNode(
-	maybeAncestorNode: TSESTree.Node | AST.SvelteNode,
-	node: TSESTree.Node
-): boolean {
+function isInsideOfAny(maybeAncestorNodes: Set<TSESTree.Node>, node: TSESTree.Node): boolean {
+	if (!maybeAncestorNodes.size) return false;
 	let parent = node.parent;
 	while (parent) {
-		if (parent === maybeAncestorNode) return true;
+		if (maybeAncestorNodes.has(parent)) return true;
 		parent = parent.parent;
 	}
 	return false;
@@ -78,11 +76,11 @@ function isFunctionCall(node: TSESTree.Node): boolean {
  * Return true if `node` is a reactive variable.
  */
 function isReactiveVariableNode(
-	reactiveVariableReferences: TSESTree.Identifier[],
+	reactiveVariableReferences: Set<TSESTree.Node>,
 	node: TSESTree.Node
 ): node is TSESTree.Identifier {
 	if (node.type !== 'Identifier') return false;
-	return reactiveVariableReferences.includes(node);
+	return reactiveVariableReferences.has(node);
 }
 
 /**
@@ -145,13 +143,13 @@ function getReactiveVariableReferences(context: RuleContext) {
 }
 
 /**
- * Get all tracked reactive variables.
+ * Get the names of all tracked reactive variables.
  */
-function getTrackedVariableNodes(
-	reactiveVariableReferences: TSESTree.Identifier[],
+function getTrackedVariableNames(
+	reactiveVariableReferences: Set<TSESTree.Identifier>,
 	ast: AST.SvelteReactiveStatement
 ) {
-	const reactiveVariableNodes: Set<TSESTree.Identifier> = new Set();
+	const reactiveVariableNames = new Set<string>();
 	for (const identifier of reactiveVariableReferences) {
 		if (
 			// If the identifier is within the reactive statement range,
@@ -159,10 +157,10 @@ function getTrackedVariableNodes(
 			ast.range[0] <= identifier.range[0] &&
 			identifier.range[1] <= ast.range[1]
 		) {
-			reactiveVariableNodes.add(identifier);
+			reactiveVariableNames.add(identifier.name);
 		}
 	}
-	return reactiveVariableNodes;
+	return reactiveVariableNames;
 }
 
 /**  */
@@ -251,13 +249,10 @@ function doLint(
 	context: RuleContext,
 	ast: TSESTree.Node,
 	callFuncIdentifiers: TSESTree.Identifier[],
-	tickCallExpressions: { node: TSESTree.CallExpression; name: string }[],
-	taskReferences: {
-		node: TSESTree.CallExpression;
-		name: string;
-	}[],
-	reactiveVariableNames: string[],
-	reactiveVariableReferences: TSESTree.Identifier[],
+	/** The calls of `tick`, `setTimeout`, `setInterval` and `queueMicrotask` */
+	differentMicroTaskCalls: Set<TSESTree.Node>,
+	reactiveVariableNames: Set<string>,
+	reactiveVariableReferences: Set<TSESTree.Node>,
 	pIsSameTask: boolean
 ) {
 	const processed = new Set<TSESTree.Node>();
@@ -277,22 +272,20 @@ function doLint(
 
 		let isSameMicroTask = pIsSameTask;
 
-		const differentMicroTaskEnterNodes: TSESTree.Node[] = [];
+		const differentMicroTaskEnterNodes = new Set<TSESTree.Node>();
 
 		traverseNodes(ast, {
 			enterNode(node) {
 				// Promise.then() or Promise.catch() is called.
 				if (isPromiseThenOrCatchBody(node)) {
-					differentMicroTaskEnterNodes.push(node);
+					differentMicroTaskEnterNodes.add(node);
 					isSameMicroTask = false;
 				}
 
 				// `tick`, `setTimeout`, `setInterval` , `queueMicrotask` is called
-				for (const { node: callExpression } of [...tickCallExpressions, ...taskReferences]) {
-					if (isChildNode(callExpression, node)) {
-						differentMicroTaskEnterNodes.push(node);
-						isSameMicroTask = false;
-					}
+				if (isInsideOfAny(differentMicroTaskCalls, node)) {
+					differentMicroTaskEnterNodes.add(node);
+					isSameMicroTask = false;
 				}
 
 				// left side of await block
@@ -301,7 +294,7 @@ function doLint(
 					node.parent?.right.type === 'AwaitExpression' &&
 					node.parent?.left === node
 				) {
-					differentMicroTaskEnterNodes.push(node);
+					differentMicroTaskEnterNodes.add(node);
 					isSameMicroTask = false;
 				}
 
@@ -320,7 +313,7 @@ function doLint(
 				if (!isSameMicroTask) {
 					if (
 						isReactiveVariableNode(reactiveVariableReferences, node) &&
-						reactiveVariableNames.includes(node.name) &&
+						reactiveVariableNames.has(node.name) &&
 						isNodeForAssign(node)
 					) {
 						context.report({
@@ -354,7 +347,7 @@ function doLint(
 					}
 				}
 
-				if (differentMicroTaskEnterNodes.includes(node)) {
+				if (differentMicroTaskEnterNodes.has(node)) {
 					isSameMicroTask = true;
 				}
 			}
@@ -389,20 +382,25 @@ export default createRule('infinite-reactive-loop', {
 		]
 	},
 	create(context) {
+		// These are the same for all reactive statements of the file.
+		let differentMicroTaskCalls: Set<TSESTree.Node> | undefined,
+			reactiveVariableReferences: Set<TSESTree.Identifier> | undefined;
+
 		return {
 			['SvelteReactiveStatement']: (ast: AST.SvelteReactiveStatement) => {
-				const tickCallExpressions = extractTickReferences(context);
-				const taskReferences = extractTaskReferences(context);
-				const reactiveVariableReferences = getReactiveVariableReferences(context);
-				const trackedVariableNodes = getTrackedVariableNodes(reactiveVariableReferences, ast);
+				differentMicroTaskCalls ??= new Set(
+					[...extractTickReferences(context), ...extractTaskReferences(context)].map(
+						({ node }) => node
+					)
+				);
+				reactiveVariableReferences ??= new Set(getReactiveVariableReferences(context));
 
 				doLint(
 					context,
 					ast.body,
 					[],
-					tickCallExpressions,
-					taskReferences,
-					Array.from(trackedVariableNodes).map((node) => node.name),
+					differentMicroTaskCalls,
+					getTrackedVariableNames(reactiveVariableReferences, ast),
 					reactiveVariableReferences,
 					true
 				);
