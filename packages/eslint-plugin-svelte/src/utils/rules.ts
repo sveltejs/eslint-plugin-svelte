@@ -26,6 +26,7 @@ import noAtDebugTags from '../rules/no-at-debug-tags.js';
 import noAtHtmlTags from '../rules/no-at-html-tags.js';
 import noBindValueOnCheckableInputs from '../rules/no-bind-value-on-checkable-inputs.js';
 import noClassDirective from '../rules/no-class-directive.js';
+import noComponentImportRename from '../rules/no-component-import-rename.js';
 import noConflictingModuleNames from '../rules/no-conflicting-module-names.js';
 import noDomManipulating from '../rules/no-dom-manipulating.js';
 import noDupeElseIfBlocks from '../rules/no-dupe-else-if-blocks.js';
@@ -122,6 +123,7 @@ export const rules = [
 	noAtHtmlTags,
 	noBindValueOnCheckableInputs,
 	noClassDirective,
+	noComponentImportRename,
 	noConflictingModuleNames,
 	noDomManipulating,
 	noDupeElseIfBlocks,
