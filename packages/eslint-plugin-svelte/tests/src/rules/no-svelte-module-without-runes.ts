@@ -12,5 +12,7 @@ const tester = new RuleTester({
 tester.run(
 	'no-svelte-module-without-runes',
 	rule as any,
-	loadTestCases('no-svelte-module-without-runes')
+	loadTestCases('no-svelte-module-without-runes', {
+		additionals: { valid: [{ filename: 'Button.d.svelte.ts', code: 'export default Button;' }] }
+	})
 );

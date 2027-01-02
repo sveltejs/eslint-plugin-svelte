@@ -34,6 +34,10 @@ export default createRule('no-svelte-module-without-runes', {
 		conditions: [{ svelteVersions: ['5'], svelteFileTypes: ['.svelte.[js|ts]'] }]
 	},
 	create(context) {
+		// `Button.d.svelte.ts` has the types of `Button.svelte`.
+		if (context.filename.endsWith('.d.svelte.ts')) {
+			return {};
+		}
 		const { sourceCode } = context;
 		return {
 			Program(node) {
@@ -42,7 +46,12 @@ export default createRule('no-svelte-module-without-runes', {
 					body.length === 0 ||
 					body.some(loadsReactiveModule) ||
 					sourceCode.scopeManager.scopes.some((scope) =>
-						scope.references.some((reference) => RUNES.has(reference.identifier.name))
+						scope.references.some(
+							({ identifier, resolved }) =>
+								RUNES.has(identifier.name) &&
+								// Not a local variable with the name of a rune.
+								(resolved == null || resolved.defs.length === 0)
+						)
 					)
 				) {
 					return;
