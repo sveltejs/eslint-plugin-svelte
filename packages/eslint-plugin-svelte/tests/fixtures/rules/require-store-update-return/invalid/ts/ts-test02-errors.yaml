@@ -1,0 +1,24 @@
+- message: Expected the store `update` callback to return a value. Otherwise, the
+    store is set to `undefined`.
+  line: 9
+  column: 25
+  suggestions: null
+- message: Expected the store `update` callback to return a value.
+  line: 15
+  column: 4
+  suggestions: null
+- message: Expected the store `update` callback to return a value. Otherwise, the
+    store is set to `undefined`.
+  line: 20
+  column: 26
+  suggestions: null
+- message: Expected the store `update` callback to return a value. Otherwise, the
+    store is set to `undefined`.
+  line: 24
+  column: 25
+  suggestions: null
+- message: Expected the store `update` callback to return a value. Otherwise, the
+    store is set to `undefined`.
+  line: 27
+  column: 13
+  suggestions: null
