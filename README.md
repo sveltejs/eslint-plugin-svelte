@@ -359,6 +359,7 @@ These rules relate to better ways of doing things to help you avoid problems:
 | [svelte/no-event-directive](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-event-directive/) | disallow `on:` directives in favor of event attributes and callback props |  |
 | [svelte/no-ignored-unsubscribe](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-ignored-unsubscribe/) | disallow ignoring the unsubscribe method returned by the `subscribe()` on Svelte stores. |  |
 | [svelte/no-immutable-reactive-statements](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-immutable-reactive-statements/) | disallow reactive statements that don't reference reactive values. | :star: |
+| [svelte/no-index-as-each-key](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-index-as-each-key/) | disallow using the index as the key of an `{#each}` block |  |
 | [svelte/no-inline-styles](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-inline-styles/) | disallow attributes and directives that produce inline styles |  |
 | [svelte/no-inspect](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-inspect/) | Warns against the use of `$inspect` directive | :star: |
 | [svelte/no-legacy-component-creation](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-component-creation/) | disallow creating components with `new` in favor of `mount` or `hydrate` |  |
