@@ -1,0 +1,18 @@
+- message: "`data` is set after waiting for a promise. If the effect runs again in
+    the meantime, the older result can overwrite the newer one. Cancel the older
+    run with `getAbortSignal()` or a teardown function."
+  line: 9
+  column: 4
+  suggestions: null
+- message: "`data` is set after waiting for a promise. If the effect runs again in
+    the meantime, the older result can overwrite the newer one. Cancel the older
+    run with `getAbortSignal()` or a teardown function."
+  line: 14
+  column: 3
+  suggestions: null
+- message: "`data` is set after waiting for a promise. If the effect runs again in
+    the meantime, the older result can overwrite the newer one. Cancel the older
+    run with `getAbortSignal()` or a teardown function."
+  line: 20
+  column: 5
+  suggestions: null
