@@ -44,8 +44,8 @@ type Mode = {
 	isGuarded: boolean;
 };
 
-/** A variable and the name of its property, or `null` for the whole value. */
-type Path = { variable: Variable; name: string | null };
+/** A variable and the names of the properties after it. `null` is an unknown name, e.g. `a[b]`. */
+type Path = { variable: Variable; names: (string | null)[] };
 
 export default createRule('no-async-race-in-effect', {
 	meta: {
@@ -100,9 +100,9 @@ export default createRule('no-async-race-in-effect', {
 			/** Variables that hold the result of a promise, in addition to the ones set from `await`. */
 			const results = new Set<Variable>();
 			/** Variables that are set before the effect waits. They keep their value for the next run. */
-			const assigned = new Set<Variable>();
+			const assigned: Path[] = [];
 			/** Variables that are checked before the effect waits, and that can stop the effect. */
-			const checked = new Set<Variable>();
+			const checked: Path[] = [];
 			let canAbort = false;
 
 			visitFunction(effect, { isTracked: true, isLate: false, isGuarded: false });
@@ -110,7 +110,7 @@ export default createRule('no-async-race-in-effect', {
 			if (
 				canAbort ||
 				// The effect does not start a second request, e.g. `if (isLoading) return; isLoading = true;`.
-				[...checked].some((variable) => assigned.has(variable)) ||
+				checked.some((check) => assigned.some((write) => includesPath(write, check))) ||
 				// If the effect only depends on what it sets itself, nothing else starts it again.
 				reads.every((read) => written.some((write) => isSamePath(read, write)))
 			) {
@@ -169,15 +169,22 @@ export default createRule('no-async-race-in-effect', {
 						(exits(node.consequent) || hasCall(node.consequent)) &&
 						!getModeAt(node.test).isLate
 					) {
-						for (const variable of getVariables(node.test)) checked.add(variable);
+						checked.push(...getPaths(node.test));
 					}
 					if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression') {
 						visitAssignment(node, getModeAt(node), waits);
 					} else if (node.type === 'CallExpression') {
 						visitCall(node, getModeAt(node), waits);
 					} else if (node.type === 'ForOfStatement' && node.await) {
-						if (node.left.type === 'VariableDeclaration') addResults(node.left);
-						else addWrites(node.left, { ...mode, isLate: true }, !mode.isGuarded);
+						if (node.left.type === 'VariableDeclaration') {
+							addResults(node.left);
+						} else {
+							getTargets(node.left)
+								.filter((target) => getNames(target).length === 0)
+								.forEach(addResults);
+							// The loop waits before each value, so an earlier check does not help.
+							addWrites(node.left, { isTracked: false, isLate: true, isGuarded: false }, true);
+						}
 					} else if (node.type === 'CatchClause' && node.param && getModeAt(node).isLate) {
 						addResults(node.param);
 					}
@@ -263,7 +270,7 @@ export default createRule('no-async-race-in-effect', {
 					) &&
 					isReactiveRead(node, variable)
 				) {
-					for (const name of getReadNames(node)) reads.push({ variable, name });
+					for (const names of getReadNames(node)) reads.push({ variable, names });
 				}
 			}
 
@@ -294,10 +301,12 @@ export default createRule('no-async-race-in-effect', {
 			function addWrites(pattern: TSESTree.Node, mode: Mode, isOverwritten: boolean): void {
 				for (const target of getTargets(pattern)) {
 					const variable = getVariable(target);
-					if (!variable) continue;
-					if (!mode.isLate && !belongsToRun(variable)) assigned.add(variable);
-					if (!isReactive(variable) || isIn(variable.defs[0].name, effect)) continue;
-					written.push({ variable, name: getMemberName(target) });
+					// Older runs have their own variable.
+					if (!variable || belongsToRun(variable)) continue;
+					const path = { variable, names: getNames(target) };
+					if (!mode.isLate) assigned.push(path);
+					if (!isReactive(variable)) continue;
+					written.push(path);
 					if (isOverwritten) writes.push(target);
 				}
 			}
@@ -482,12 +491,13 @@ export default createRule('no-async-race-in-effect', {
 			return node.type === 'CallExpression' || getChildren(node).some(hasCall);
 		}
 
-		function getVariables(node: TSESTree.Node): Variable[] {
+		/** Get what the node reads. */
+		function getPaths(node: TSESTree.Node): Path[] {
 			if (node.type === 'Identifier') {
 				const variable = getVariable(node);
-				return variable ? [variable] : [];
+				return variable ? [{ variable, names: getNames(node) }] : [];
 			}
-			return getReadChildren(node).flatMap(getVariables);
+			return getReadChildren(node).flatMap(getPaths);
 		}
 
 		/** Get the children without the names of properties. */
@@ -674,26 +684,67 @@ function getPattern(node: TSESTree.Node): TSESTree.ObjectPattern | TSESTree.Arra
 	return pattern?.type === 'ObjectPattern' || pattern?.type === 'ArrayPattern' ? pattern : null;
 }
 
-/** Get `b` of `a.b`. */
-function getMemberName(node: TSESTree.Identifier): string | null {
-	return node.parent.type === 'MemberExpression' && node.parent.object === node
-		? getPropertyName(node.parent)
-		: null;
+/** Get `a.b.c` of `a`. */
+function getWholeMember(node: TSESTree.Node): TSESTree.Node {
+	const { parent } = node;
+	return parent &&
+		((parent.type === 'MemberExpression' && parent.object === node) ||
+			parent.type === 'ChainExpression' ||
+			parent.type === 'TSNonNullExpression')
+		? getWholeMember(parent)
+		: node;
 }
 
-/** Get the names of the properties that are read from the variable. */
-function getReadNames(node: TSESTree.Identifier): (string | null)[] {
-	const pattern = getPattern(node);
-	return pattern?.type === 'ObjectPattern'
-		? pattern.properties.map((property) =>
-				property.type === 'Property' ? getPropertyName(property) : null
-			)
-		: [getMemberName(node)];
+/** Get `b` and `c` of `a.b.c`. */
+function getNames(identifier: TSESTree.Identifier): (string | null)[] {
+	const names: (string | null)[] = [];
+	let node = getWholeMember(identifier);
+	while (node !== identifier) {
+		if (node.type === 'MemberExpression') {
+			names.unshift(getPropertyName(node));
+			node = node.object;
+		} else {
+			node = (node as TSESTree.ChainExpression | TSESTree.TSNonNullExpression).expression;
+		}
+	}
+	return names;
+}
+
+/** Get the names of each property that is read from the variable. */
+function getReadNames(identifier: TSESTree.Identifier): (string | null)[][] {
+	const names = getNames(identifier);
+	const pattern = getPattern(getWholeMember(identifier));
+	return pattern ? getPatternNames(pattern).map((other) => [...names, ...other]) : [names];
+}
+
+function getPatternNames(pattern: TSESTree.Node): (string | null)[][] {
+	if (pattern.type === 'AssignmentPattern') return getPatternNames(pattern.left);
+	if (pattern.type !== 'ObjectPattern') return [[]];
+	return pattern.properties.flatMap((property) =>
+		property.type === 'Property'
+			? getPatternNames(property.value).map((names) => [getPropertyName(property), ...names])
+			: [[]]
+	);
 }
 
 /** Checks whether a write to one path changes the other one. */
 function isSamePath(a: Path, b: Path): boolean {
-	return a.variable === b.variable && (a.name == null || b.name == null || a.name === b.name);
+	return (
+		a.variable === b.variable &&
+		a.names.every(
+			(name, index) =>
+				index >= b.names.length || name == null || b.names[index] == null || name === b.names[index]
+		)
+	);
+}
+
+/** Checks whether the second path is the first one or a part of it. */
+function includesPath(a: Path, b: Path): boolean {
+	return (
+		a.variable === b.variable &&
+		a.names.length <= b.names.length &&
+		a.names.every((name, index) => name === b.names[index])
+	);
 }
 
 /** Get the variables that the assignment changes, e.g. `a` of `a.b = value`. */
