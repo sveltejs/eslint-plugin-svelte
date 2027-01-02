@@ -203,6 +203,11 @@ export interface RuleOptions {
    */
   'svelte/no-immutable-reactive-statements'?: Linter.RuleEntry<[]>
   /**
+   * disallow using the index as the key of an `{#each}` block
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-index-as-each-key/
+   */
+  'svelte/no-index-as-each-key'?: Linter.RuleEntry<[]>
+  /**
    * disallow attributes and directives that produce inline styles
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-inline-styles/
    */

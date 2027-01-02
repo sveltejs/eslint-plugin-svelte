@@ -39,6 +39,7 @@ import noExtraReactiveCurlies from '../rules/no-extra-reactive-curlies.js';
 import noGotoWithoutBase from '../rules/no-goto-without-base.js';
 import noIgnoredUnsubscribe from '../rules/no-ignored-unsubscribe.js';
 import noImmutableReactiveStatements from '../rules/no-immutable-reactive-statements.js';
+import noIndexAsEachKey from '../rules/no-index-as-each-key.js';
 import noInlineStyles from '../rules/no-inline-styles.js';
 import noInnerDeclarations from '../rules/no-inner-declarations.js';
 import noInspect from '../rules/no-inspect.js';
@@ -136,6 +137,7 @@ export const rules = [
 	noGotoWithoutBase,
 	noIgnoredUnsubscribe,
 	noImmutableReactiveStatements,
+	noIndexAsEachKey,
 	noInlineStyles,
 	noInnerDeclarations,
 	noInspect,

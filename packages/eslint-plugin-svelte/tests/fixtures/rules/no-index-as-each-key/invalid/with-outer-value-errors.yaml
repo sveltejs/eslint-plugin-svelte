@@ -1,0 +1,12 @@
+- message: Do not use the index as a key. It does not identify the item, so the
+    state of the elements stays at the same position when items move. Use a
+    unique value of the item.
+  line: 6
+  column: 26
+  suggestions: null
+- message: Do not use the index as a key. It does not identify the item, so the
+    state of the elements stays at the same position when items move. Use a
+    unique value of the item.
+  line: 9
+  column: 31
+  suggestions: null
