@@ -38,9 +38,13 @@ export default createRule('no-restricted-svelte-ignore', {
 			restricted: 'Ignoring `{{code}}` is not allowed.',
 			restrictedWithMessage: '{{message}}'
 		},
-		type: 'suggestion'
+		type: 'suggestion',
+		conditions: [{ svelteFileTypes: ['.svelte', '.svelte.[js|ts]'] }]
 	},
 	create(context) {
+		if (context.options.length === 0) {
+			return {};
+		}
 		const { sourceCode } = context;
 		const restrictions = (context.options as (string | Restriction)[])
 			.map((option): Restriction => (typeof option === 'string' ? { codes: [option] } : option))
