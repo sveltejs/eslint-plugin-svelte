@@ -1,0 +1,6 @@
+- message: Do not assign to the bindable prop `pending` in an effect. It changes
+    the state of the parent from an effect of the child, and can start an
+    endless loop. Assign it in an event handler, or use a function binding.
+  line: 8
+  column: 6
+  suggestions: null

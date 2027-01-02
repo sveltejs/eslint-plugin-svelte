@@ -355,6 +355,7 @@ These rules relate to better ways of doing things to help you avoid problems:
 | [svelte/no-add-event-listener](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-add-event-listener/) | Warns against the use of `addEventListener` | :bulb: |
 | [svelte/no-at-const-tags](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-at-const-tags/) | disallow the use of `{@const}` in favor of `{const ...}` declaration tags | :wrench: |
 | [svelte/no-at-debug-tags](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-at-debug-tags/) | disallow the use of `{@debug}` | :star::bulb: |
+| [svelte/no-bindable-write-in-effect](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-bindable-write-in-effect/) | disallow assigning to `$bindable` props in `$effect` |  |
 | [svelte/no-class-directive](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-class-directive/) | disallow `class:` directives in favor of the `class` attribute | :bulb: |
 | [svelte/no-event-directive](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-event-directive/) | disallow `on:` directives in favor of event attributes and callback props |  |
 | [svelte/no-ignored-unsubscribe](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-ignored-unsubscribe/) | disallow ignoring the unsubscribe method returned by the `subscribe()` on Svelte stores. |  |
