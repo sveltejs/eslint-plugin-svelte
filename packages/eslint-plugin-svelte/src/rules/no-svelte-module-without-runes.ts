@@ -49,6 +49,8 @@ export default createRule('no-svelte-module-without-runes', {
 						scope.references.some(
 							({ identifier, resolved }) =>
 								RUNES.has(identifier.name) &&
+								// `typeof $state.snapshot` is only a type.
+								!['TSQualifiedName', 'TSTypeQuery'].includes(identifier.parent.type) &&
 								// Not a local variable with the name of a rune.
 								(resolved == null || resolved.defs.length === 0)
 						)
