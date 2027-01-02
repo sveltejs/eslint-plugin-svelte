@@ -33,7 +33,12 @@ type Scope = {
 	isGlobalBlock: boolean;
 	/** Whether the selector or a parent selector has `:global`. */
 	hasGlobal: boolean;
+	/** Whether the element that the selector matches has to be `:root`. */
+	hasRoot: boolean;
 };
+
+/** What `&` stands for. */
+type Parent = { isScoped: boolean; hasRoot: boolean; isSCSS: boolean };
 
 export default createRule('no-unscoped-global-selector', {
 	meta: {
@@ -65,7 +70,7 @@ export default createRule('no-unscoped-global-selector', {
 				const isSCSS = styleContext.sourceLang === 'scss';
 				checkChildren(
 					styleContext.sourceAst,
-					[{ isScoped: false, isGlobalBlock: false, hasGlobal: false }],
+					[{ isScoped: false, isGlobalBlock: false, hasGlobal: false, hasRoot: false }],
 					isSCSS
 				);
 			}
@@ -102,36 +107,54 @@ export default createRule('no-unscoped-global-selector', {
 
 function getScope(selector: Selector, parents: Scope[], isSCSS: boolean): Scope {
 	const isInGlobalBlock = parents.some((parent) => parent.isGlobalBlock);
+	const parent: Parent = {
+		isScoped: parents.every(({ isScoped }) => isScoped),
+		hasRoot: parents.some(({ hasRoot }) => hasRoot),
+		isSCSS
+	};
 	return {
 		isScoped:
-			(!isInGlobalBlock && hasScopedPart(selector, isSCSS)) ||
-			parents.every((parent) => parent.isScoped),
+			requiresComponent(selector, parent, isInGlobalBlock) ||
+			// Without `&`, the parent selector is added at the start.
+			(parent.isScoped && !contains(selector, isNesting)),
 		isGlobalBlock: isInGlobalBlock || contains(selector, isGlobalWithoutArguments),
-		hasGlobal: parents.some((parent) => parent.hasGlobal) || contains(selector, isGlobal)
+		hasGlobal: parents.some((parent) => parent.hasGlobal) || contains(selector, isGlobal),
+		hasRoot: hasRoot(getCompounds(selector).at(-1) ?? [], parent)
 	};
 }
 
-/** Checks whether the selector needs an element of the component. */
-function hasScopedPart(selector: Selector, isSCSS: boolean): boolean {
+/**
+ * Checks whether the selector needs an element of the component.
+ * In global parts, only `&` can stand for such an element.
+ */
+function requiresComponent(selector: Selector, parent: Parent, isGlobalPart: boolean): boolean {
+	let isGlobalCompound = isGlobalPart;
 	for (const compound of getCompounds(selector)) {
 		// Everything after `:global` is global.
-		if (compound.some(isGlobalWithoutArguments)) return false;
-		const hasRoot = compound.some((node) => isPseudo(node, ':root'));
-		if (
-			(!hasRoot && isScopedCompound(compound, isSCSS)) ||
-			compound.some(
-				(node) =>
-					node.type === 'pseudo' &&
-					// Of a selector with `:root`, Svelte only changes the argument of `:has()`.
-					(hasRoot ? node.value === ':has' : TRANSPARENT_PSEUDO_CLASSES.has(node.value)) &&
-					node.nodes.length > 0 &&
-					node.nodes.every((child) => hasScopedPart(child, isSCSS))
-			)
-		) {
-			return true;
+		isGlobalCompound ||= compound.some(isGlobalWithoutArguments);
+		if (parent.isScoped && compound.some(isNesting)) return true;
+		const isRoot = hasRoot(compound, parent);
+		if (!isGlobalCompound && !isRoot && isScopedCompound(compound, parent.isSCSS)) return true;
+		for (const node of compound) {
+			if (node.type !== 'pseudo' || node.nodes.length === 0) continue;
+			if (!isGlobal(node) && !TRANSPARENT_PSEUDO_CLASSES.has(node.value)) continue;
+			const isGlobalArgument =
+				isGlobalCompound ||
+				isGlobal(node) ||
+				// Of a selector with `:root`, Svelte only changes the argument of `:has()`.
+				(isRoot && node.value !== ':has');
+			if (node.nodes.every((child) => requiresComponent(child, parent, isGlobalArgument))) {
+				return true;
+			}
 		}
 	}
 	return false;
+}
+
+function hasRoot(compound: SelectorNode[], parent: Parent): boolean {
+	return compound.some(
+		(node) => isPseudo(node, ':root') || (parent.isSCSS && parent.hasRoot && isNesting(node))
+	);
 }
 
 /** Splits the selector at its combinators. */
@@ -147,7 +170,7 @@ function getCompounds(selector: Selector): SelectorNode[][] {
 /** Checks whether Svelte adds its class to the selector. */
 function isScopedCompound(compound: SelectorNode[], isSCSS: boolean): boolean {
 	const hasScopedType = compound.some((node) => SCOPED_TYPES.has(node.type));
-	if (compound.some((node) => node.type === 'nesting')) {
+	if (compound.some(isNesting)) {
 		// Svelte does not change `&.a`, but SCSS replaces the `&` before Svelte reads it.
 		return isSCSS && hasScopedType;
 	}
@@ -155,10 +178,14 @@ function isScopedCompound(compound: SelectorNode[], isSCSS: boolean): boolean {
 		hasScopedType ||
 		// `:hover` is the same as `*:hover`.
 		!(
-			compound.some(isGlobal) ||
+			isGlobal(compound[0]) ||
 			(compound.length === 1 && (isPseudo(compound[0], ':is') || isPseudo(compound[0], ':where')))
 		)
 	);
+}
+
+function isNesting(node: SelectorNode): boolean {
+	return node.type === 'nesting';
 }
 
 function isPseudo(node: SelectorNode, name: string): boolean {
@@ -184,6 +211,8 @@ function hasStyles(container: Container): boolean {
 	return (container.nodes ?? []).some((node) => {
 		// `$name: value` only sets a variable of SCSS.
 		if (node.type === 'decl') return !node.prop.startsWith('$');
+		// `font: { size: 1rem; }` in SCSS
+		if (node.type === 'rule') return node.selector.endsWith(':') && hasStyles(node);
 		if (node.type !== 'atrule') return false;
 		const name = node.name.toLowerCase();
 		return STYLE_AT_RULES.has(name) || (GROUP_AT_RULES.has(name) && hasStyles(node));
