@@ -67,52 +67,38 @@ export type IgnoreItem = {
 	token: AST.Token | AST.Comment;
 };
 
-/** Extract all svelte-ignore comment items */
-export function getSvelteIgnoreItems(context: RuleContext): (IgnoreItem | IgnoreItemWithoutCode)[] {
-	const sourceCode = context.sourceCode;
-
-	const ignoreComments: (IgnoreItem | IgnoreItemWithoutCode)[] = [];
-	for (const comment of sourceCode.getAllComments()) {
-		const match = SVELTE_IGNORE_PATTERN.exec(comment.value);
-		if (!match) {
-			continue;
-		}
-		const codeListStart = match.index + match[0].length;
-		const codeList = comment.value.slice(codeListStart);
-		if (hasMissingCodeIgnore(codeList)) {
-			ignoreComments.push({
-				range: comment.range,
-				code: null,
-				token: comment
-			});
-		} else {
-			const ignores = extractSvelteIgnore(comment.range[0] + 2, comment, codeList, codeListStart);
-			if (ignores) {
-				ignoreComments.push(...ignores);
-			}
+/** Extract all svelte-ignore comments with the text after `svelte-ignore` */
+export function* getSvelteIgnoreComments(
+	context: RuleContext
+): Iterable<{ token: AST.Token | AST.Comment; codeList: string; codeListStart: number }> {
+	const { sourceCode } = context;
+	for (const token of [
+		...sourceCode.getAllComments(),
+		...sourceCode.ast.tokens.filter(({ type }) => type === 'HTMLComment')
+	]) {
+		const isHTMLComment = token.type === 'HTMLComment';
+		const text = isHTMLComment ? token.value.slice(4, -3) : token.value;
+		const match = SVELTE_IGNORE_PATTERN.exec(text);
+		if (match) {
+			const start = match.index + match[0].length;
+			yield {
+				token,
+				codeList: text.slice(start),
+				// `<!--` or `//`
+				codeListStart: token.range[0] + (isHTMLComment ? 4 : 2) + start
+			};
 		}
 	}
-	for (const token of sourceCode.ast.tokens) {
-		if (token.type === 'HTMLComment') {
-			const text = token.value.slice(4, -3);
-			const match = SVELTE_IGNORE_PATTERN.exec(text);
-			if (!match) {
-				continue;
-			}
-			const codeListStart = match.index + match[0].length;
-			const codeList = text.slice(codeListStart);
-			if (hasMissingCodeIgnore(codeList)) {
-				ignoreComments.push({
-					range: token.range,
-					code: null,
-					token
-				});
-			} else {
-				const ignores = extractSvelteIgnore(token.range[0] + 4, token, codeList, codeListStart);
-				if (ignores) {
-					ignoreComments.push(...ignores);
-				}
-			}
+}
+
+/** Extract all svelte-ignore comment items */
+export function getSvelteIgnoreItems(context: RuleContext): (IgnoreItem | IgnoreItemWithoutCode)[] {
+	const ignoreComments: (IgnoreItem | IgnoreItemWithoutCode)[] = [];
+	for (const { token, codeList, codeListStart } of getSvelteIgnoreComments(context)) {
+		if (hasMissingCodeIgnore(codeList)) {
+			ignoreComments.push({ range: token.range, code: null, token });
+		} else {
+			ignoreComments.push(...extractSvelteIgnore(token, codeList, codeListStart));
 		}
 	}
 	ignoreComments.sort((a, b) => b.range[0] - a.range[0]);
@@ -121,12 +107,10 @@ export function getSvelteIgnoreItems(context: RuleContext): (IgnoreItem | Ignore
 
 /** Extract svelte-ignore rule names */
 function extractSvelteIgnore(
-	startIndex: number,
 	token: AST.Token | AST.Comment,
 	codeList: string,
-	ignoreStart: number
-): IgnoreItem[] | null {
-	const start = startIndex + ignoreStart;
+	start: number
+): IgnoreItem[] {
 	const results: IgnoreItem[] = [];
 	const runesModeCodeStarts = getRunesModeCodeStarts(codeList);
 	// Replace parenthetical notes (e.g., "(because of reasons)") with spaces of the same length

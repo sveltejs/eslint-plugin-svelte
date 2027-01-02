@@ -1,0 +1,2 @@
+<!-- svelte-ignore -->
+<input autofocus />

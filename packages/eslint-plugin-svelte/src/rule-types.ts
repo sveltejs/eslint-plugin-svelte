@@ -449,6 +449,11 @@ export interface RuleOptions {
    */
   'svelte/require-stores-init'?: Linter.RuleEntry<[]>
   /**
+   * require a description in `svelte-ignore` comments
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/require-svelte-ignore-description/
+   */
+  'svelte/require-svelte-ignore-description'?: Linter.RuleEntry<[]>
+  /**
    * enforce use of shorthand syntax in attribute
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/shorthand-attribute/
    */
