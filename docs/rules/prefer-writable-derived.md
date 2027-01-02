@@ -43,6 +43,38 @@ The rule specifically looks for patterns where:
 
 When this pattern is detected, the rule suggests refactoring to use `$derived()` instead, which provides the same functionality in a more concise way.
 
+`$state` makes arrays and plain objects [deeply reactive](https://svelte.dev/docs/svelte/$state#Deep-state), but [`$derived` does not](https://svelte.dev/docs/svelte/$derived#Deriveds-and-reactivity). So the rule does not report a variable when its object may be changed:
+
+- The code changes it, for example `value.name = 'foo'`, `value.push(x)` or `bind:value={value.name}`. The rule also follows values that share the object, for example `const { items } = value`, `{#each value as item}`, `value.filter((item) => item.done)` and `[...value]`.
+- Other code gets the whole object, for example `save(value)`, `<Child {value} />` or `return value`.
+
+If the rule can tell that a variable only gets primitives, such as `count * 2`, it reports the variable even when other code gets it.
+
+<!--eslint-skip-->
+
+```svelte
+<script>
+  /* eslint svelte/prefer-writable-derived: "error" */
+  const { data } = $props();
+
+  // ✓ GOOD
+  let user = $state(data.user);
+  $effect(() => {
+    user = data.user;
+  });
+</script>
+
+<input bind:value={user.name} />
+```
+
+### Limitations
+
+- The rule only reports a variable when it knows that every use only reads the object. So it does not report some rare read-only code.
+- The rule can't know what other code does with an object. So it does not report `value` for `save(value)`, even if `save` only reads it.
+- The rule assumes that other code only reads a property, for example `save(value.user)` or `<Child user={value.user} />`. If that code changes the property, ignore the report.
+- The rule doesn't follow a property that your own function returns, for example `getFirst().name = 'foo'` for `const getFirst = () => value[0]`.
+- The rule assumes that the object is data. If it has getters or methods that change it, such as `value.save()`, ignore the report.
+
 ## :wrench: Options
 
 Nothing.

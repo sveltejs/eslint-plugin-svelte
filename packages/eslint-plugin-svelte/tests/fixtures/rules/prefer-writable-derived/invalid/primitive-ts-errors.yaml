@@ -1,0 +1,82 @@
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 6
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: >
+        <script lang="ts">
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let mode = $derived(data.loading ? ('busy' as const) : ('idle' as const));
+        	;
+
+        	let isList = $state(Array.isArray(data.list));
+        	$effect(() => {
+        		isList = Array.isArray(data.list);
+        	});
+
+        	let count = $state(Number.parseInt(data.count, 10));
+        	$effect(() => {
+        		count = Number.parseInt(data.count, 10);
+        	});
+        </script>
+
+
+        <Child {mode} {isList} {count} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 11
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script lang="ts">
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let mode = $state('idle');
+        	$effect(() => {
+        		mode = data.loading ? ('busy' as const) : ('idle' as const);
+        	});
+
+        	let isList = $derived(Array.isArray(data.list));
+        	;
+
+        	let count = $state(Number.parseInt(data.count, 10));
+        	$effect(() => {
+        		count = Number.parseInt(data.count, 10);
+        	});
+        </script>
+
+        <Child {mode} {isList} {count} />
+- message: Prefer using writable $derived instead of $state and $effect
+  line: 16
+  column: 6
+  suggestions:
+    - desc: Rewrite $state and $effect to $derived
+      messageId: suggestRewrite
+      output: |
+        <script lang="ts">
+        	import Child from './Child.svelte';
+
+        	const { data } = $props();
+
+        	let mode = $state('idle');
+        	$effect(() => {
+        		mode = data.loading ? ('busy' as const) : ('idle' as const);
+        	});
+
+        	let isList = $state(Array.isArray(data.list));
+        	$effect(() => {
+        		isList = Array.isArray(data.list);
+        	});
+
+        	let count = $derived(Number.parseInt(data.count, 10));
+        	;
+        </script>
+
+        <Child {mode} {isList} {count} />
