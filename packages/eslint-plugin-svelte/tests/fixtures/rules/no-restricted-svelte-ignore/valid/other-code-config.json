@@ -1,0 +1,8 @@
+{
+	"options": [
+		"a11y_hidden",
+		{
+			"codes": ["/^css_/"]
+		}
+	]
+}

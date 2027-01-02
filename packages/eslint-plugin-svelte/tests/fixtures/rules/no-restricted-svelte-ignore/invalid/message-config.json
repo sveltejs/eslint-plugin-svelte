@@ -1,0 +1,8 @@
+{
+	"options": [
+		{
+			"codes": ["/^a11y_/"],
+			"message": "Fix the accessibility problem instead."
+		}
+	]
+}

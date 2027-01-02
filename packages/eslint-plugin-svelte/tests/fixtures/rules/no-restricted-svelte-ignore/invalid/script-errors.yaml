@@ -1,0 +1,8 @@
+- message: Ignoring `unused_export_let` is not allowed.
+  line: 2
+  column: 19
+  suggestions: null
+- message: Ignoring `unused_export_let` is not allowed.
+  line: 4
+  column: 19
+  suggestions: null
