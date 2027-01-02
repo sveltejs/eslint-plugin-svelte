@@ -18,6 +18,8 @@ This rule aims to replace a style attribute with the style directive.
 
 Style directive were added in Svelte v3.46.
 
+The fix replaces the whole `style` attribute with style directives. There is only a fix if all of the attribute is static, because an update of a dynamic value works in another way in a style directive. It also has to be simple CSS, such as `color: red; width: 10px`. There is no fix for text that can have another meaning in a style directive, such as comments, `!important`, double quotes or invalid CSS. There is also no fix if the element already has a style directive, or if a selector in `<style>` uses the `style` attribute or can't be checked, for example because of an unknown `lang`.
+
 <!-- prettier-ignore-start -->
 
 <!--eslint-skip-->

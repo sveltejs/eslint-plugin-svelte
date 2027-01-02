@@ -1,1 +1,1 @@
-<div style:color="{r}e{d}">...</div>
+<div style="color: {r}e{d}">...</div>

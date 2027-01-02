@@ -1,0 +1,4 @@
+- message: Can use style directives instead.
+  line: 12
+  column: 36
+  suggestions: null
