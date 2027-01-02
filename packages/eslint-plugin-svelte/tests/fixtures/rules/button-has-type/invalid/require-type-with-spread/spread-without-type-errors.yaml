@@ -1,0 +1,12 @@
+- message: Missing an explicit type attribute for button.
+  line: 6
+  column: 2
+  suggestions: null
+- message: Missing an explicit type attribute for button.
+  line: 7
+  column: 2
+  suggestions: null
+- message: A value must be set for button type attribute.
+  line: 8
+  column: 21
+  suggestions: null

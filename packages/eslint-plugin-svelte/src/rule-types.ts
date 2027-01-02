@@ -510,6 +510,7 @@ type SvelteButtonHasType = []|[{
   button?: boolean
   submit?: boolean
   reset?: boolean
+  requireTypeWithSpread?: boolean
 }]
 // ----- svelte/comment-directive -----
 type SvelteCommentDirective = []|[{
