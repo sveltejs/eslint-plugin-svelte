@@ -22,9 +22,19 @@ export default createRule('no-index-as-each-key', {
 		return {
 			SvelteEachBlock(node: AST.SvelteEachBlock) {
 				if (!node.key || !node.index || !node.context) return;
-				const variables = sourceCode.scopeManager.acquire(node as never)?.variables ?? [];
-				const { range } = node.index;
-				const index = variables.find(({ defs }) => defs[0].name.range[0] === range[0]);
+				const { context: item, index: indexNode } = node;
+				// The scope also has the variables of `{@const}` and `{#snippet}`.
+				const variables = (sourceCode.scopeManager.acquire(node as never)?.variables ?? []).filter(
+					({ defs }) =>
+						defs.some(
+							({ name }) =>
+								name.range[0] === indexNode.range[0] ||
+								(item.range[0] <= name.range[0] && name.range[1] <= item.range[1])
+						)
+				);
+				const index = variables.find(({ defs }) =>
+					defs.some(({ name }) => name.range[0] === indexNode.range[0])
+				);
 				// If the block does not use the item, it does not matter which item an element belongs to.
 				const usesItem = variables.some(
 					(variable) => variable !== index && variable.references.length > 0
