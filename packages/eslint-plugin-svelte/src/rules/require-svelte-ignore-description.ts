@@ -13,7 +13,8 @@ export default createRule('require-svelte-ignore-description', {
 			missingDescription:
 				'Explain why the warning is ignored. Write the reason in parentheses after the last code, e.g. `svelte-ignore code (reason)`.'
 		},
-		type: 'suggestion'
+		type: 'suggestion',
+		conditions: [{ svelteFileTypes: ['.svelte', '.svelte.[js|ts]'] }]
 	},
 	create(context) {
 		return {
