@@ -61,7 +61,11 @@ export default createRule('no-restricted-svelte-ignore', {
 					if (item.code == null || (isRunesMode && !item.readInRunesMode)) continue;
 					const { code, codeForV5, range } = item;
 					const restriction = restrictions.find(({ patterns }) =>
-						patterns.some((pattern) => pattern.test(codeForV5) || pattern.test(code))
+						patterns.some((pattern) => {
+							// With the flag `g`, the next test would start after the last match.
+							if (pattern instanceof RegExp) pattern.lastIndex = 0;
+							return pattern.test(codeForV5);
+						})
 					);
 					if (!restriction) continue;
 					context.report({
