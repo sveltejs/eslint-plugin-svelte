@@ -384,6 +384,11 @@ export interface RuleOptions {
    */
   'svelte/prefer-const'?: Linter.RuleEntry<SveltePreferConst>
   /**
+   * require `createContext` instead of `setContext` and `getContext`
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/prefer-create-context/
+   */
+  'svelte/prefer-create-context'?: Linter.RuleEntry<[]>
+  /**
    * disallow unnecessary `$derived.by()` when `$derived()` is sufficient
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/prefer-derived-over-derived-by/
    */
