@@ -75,6 +75,7 @@ import preferAttachments from '../rules/prefer-attachments.js';
 import preferAttributeInterpolation from '../rules/prefer-attribute-interpolation.js';
 import preferClassDirective from '../rules/prefer-class-directive.js';
 import preferConst from '../rules/prefer-const.js';
+import preferCreateContext from '../rules/prefer-create-context.js';
 import preferDerivedOverDerivedBy from '../rules/prefer-derived-over-derived-by.js';
 import preferDestructuredStoreProps from '../rules/prefer-destructured-store-props.js';
 import preferStyleDirective from '../rules/prefer-style-directive.js';
@@ -172,6 +173,7 @@ export const rules = [
 	preferAttributeInterpolation,
 	preferClassDirective,
 	preferConst,
+	preferCreateContext,
 	preferDerivedOverDerivedBy,
 	preferDestructuredStoreProps,
 	preferStyleDirective,

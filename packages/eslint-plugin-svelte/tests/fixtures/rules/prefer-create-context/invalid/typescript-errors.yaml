@@ -1,0 +1,5 @@
+- message: Use `createContext` instead of `getContext`. It is type-safe and does
+    not need a key.
+  line: 4
+  column: 15
+  suggestions: null
