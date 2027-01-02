@@ -1,0 +1,6 @@
+- message: "`data` is set after waiting for a promise. If the effect runs again in
+    the meantime, the older result can overwrite the newer one. Cancel the older
+    run with `getAbortSignal()` or a teardown function."
+  line: 8
+  column: 4
+  suggestions: null

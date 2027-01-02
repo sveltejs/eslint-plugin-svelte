@@ -111,6 +111,11 @@ export interface RuleOptions {
    */
   'svelte/no-add-event-listener'?: Linter.RuleEntry<[]>
   /**
+   * disallow setting state after an `await` in `$effect` if an older run can overwrite the result of a newer one
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-async-race-in-effect/
+   */
+  'svelte/no-async-race-in-effect'?: Linter.RuleEntry<[]>
+  /**
    * disallow the use of `{@const}` in favor of `{const ...}` declaration tags
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-at-const-tags/
    */

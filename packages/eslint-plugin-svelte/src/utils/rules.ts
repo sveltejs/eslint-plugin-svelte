@@ -21,6 +21,7 @@ import maxAttributesPerLine from '../rules/max-attributes-per-line.js';
 import maxLinesPerBlock from '../rules/max-lines-per-block.js';
 import mustacheSpacing from '../rules/mustache-spacing.js';
 import noAddEventListener from '../rules/no-add-event-listener.js';
+import noAsyncRaceInEffect from '../rules/no-async-race-in-effect.js';
 import noAtConstTags from '../rules/no-at-const-tags.js';
 import noAtDebugTags from '../rules/no-at-debug-tags.js';
 import noAtHtmlTags from '../rules/no-at-html-tags.js';
@@ -118,6 +119,7 @@ export const rules = [
 	maxLinesPerBlock,
 	mustacheSpacing,
 	noAddEventListener,
+	noAsyncRaceInEffect,
 	noAtConstTags,
 	noAtDebugTags,
 	noAtHtmlTags,
