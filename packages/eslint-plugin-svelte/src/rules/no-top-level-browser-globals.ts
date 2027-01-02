@@ -6,6 +6,8 @@ import type { TSESTree } from '@typescript-eslint/types';
 import { findVariable, getScope } from '../utils/ast-utils.js';
 import type { AST } from 'svelte-eslint-parser';
 
+const browserGlobals = new Set(getBrowserGlobals());
+
 export default createRule('no-top-level-browser-globals', {
 	meta: {
 		docs: {
@@ -22,9 +24,9 @@ export default createRule('no-top-level-browser-globals', {
 	},
 	create(context) {
 		const sourceCode = context.sourceCode;
-		const blowerGlobals = getBrowserGlobals();
+		const globalScope = sourceCode.scopeManager.globalScope!;
 
-		const referenceTracker = new ReferenceTracker(sourceCode.scopeManager.globalScope!, {
+		const referenceTracker = new ReferenceTracker(globalScope, {
 			// Specifies the global variables that are allowed to prevent `window.window` from being iterated over.
 			globalObjectNames: ['globalThis']
 		});
@@ -36,25 +38,6 @@ export default createRule('no-top-level-browser-globals', {
 			browserEnvironment: boolean;
 		};
 		const maybeGuards: MaybeGuard[] = [];
-
-		const functions: (TSESTree.FunctionLike | AST.SvelteSnippetBlock)[] = [];
-		const typeAnnotations: (
-			| TSESTree.TypeNode
-			| TSESTree.TSTypeAnnotation
-			| TSESTree.TSTypeParameterInstantiation
-		)[] = [];
-
-		function enterFunction(node: TSESTree.FunctionLike | AST.SvelteSnippetBlock) {
-			if (isTopLevelLocation(node)) {
-				functions.push(node);
-			}
-		}
-
-		function enterTypeAnnotation(node: TSESTree.TypeNode | TSESTree.TSTypeParameterInstantiation) {
-			if (!isInTypeAnnotation(node)) {
-				typeAnnotations.push(node);
-			}
-		}
 
 		function enterMetaProperty(node: TSESTree.MetaProperty) {
 			if (node.meta.name !== 'import' || node.property.name !== 'meta') return;
@@ -124,10 +107,6 @@ export default createRule('no-top-level-browser-globals', {
 		}
 
 		return {
-			':function': enterFunction,
-			SvelteSnippetBlock: enterFunction,
-			'*.typeAnnotation': enterTypeAnnotation,
-			'*.typeArguments': enterTypeAnnotation,
 			MetaProperty: enterMetaProperty,
 			'Program:exit': verifyGlobalReferences
 		};
@@ -142,32 +121,6 @@ export default createRule('no-top-level-browser-globals', {
 					if (guard.browserEnvironment || guard.reference?.name === ref.name) {
 						return true;
 					}
-				}
-			}
-			return false;
-		}
-
-		/**
-		 * Checks whether the node is in a top-level location.
-		 * @returns `true` if the node is in a top-level location.
-		 */
-		function isTopLevelLocation(node: TSESTree.Node | AST.SvelteSnippetBlock) {
-			for (const func of functions) {
-				if (func.range[0] <= node.range[0] && node.range[1] <= func.range[1]) {
-					return false;
-				}
-			}
-			return true;
-		}
-
-		/**
-		 * Checks whether the node is in type annotation.
-		 * @returns `true` if the node is in type annotation.
-		 */
-		function isInTypeAnnotation(node: TSESTree.Node) {
-			for (const typeAnnotation of typeAnnotations) {
-				if (typeAnnotation.range[0] <= node.range[0] && node.range[1] <= typeAnnotation.range[1]) {
-					return true;
 				}
 			}
 			return false;
@@ -213,16 +166,18 @@ export default createRule('no-top-level-browser-globals', {
 		 * Iterate over the used references of global variables.
 		 */
 		function* iterateBrowserGlobalReferences(): Iterable<TrackedReferences<unknown>> {
-			yield* referenceTracker.iterateGlobalReferences(
-				Object.fromEntries(
-					blowerGlobals.map((name) => [
-						name,
-						{
-							[ReferenceTracker.READ]: true
-						}
-					])
-				)
+			// `globalThis.name` can refer to a global that has no references by itself.
+			const usesGlobalThis = Boolean(globalScope.set.get('globalThis')?.references.length);
+			// There are hundreds of browser globals, so track only the ones that the file uses.
+			const names = usesGlobalThis
+				? [...browserGlobals]
+				: globalScope.variables
+						.filter((variable) => variable.references.length && browserGlobals.has(variable.name))
+						.map((variable) => variable.name);
+			const traceMap = Object.fromEntries(
+				names.map((name) => [name, { [ReferenceTracker.READ]: true }])
 			);
+			yield* referenceTracker.iterateGlobalReferences(traceMap);
 		}
 
 		/**
@@ -402,13 +357,52 @@ export default createRule('no-top-level-browser-globals', {
 /**
  * Get the list of browser-specific globals.
  */
-function getBrowserGlobals() {
+function getBrowserGlobals(): string[] {
 	const nodeGlobals = new Set(Object.keys(globals.node));
 	return [
 		'window',
 		'document',
 		...Object.keys(globals.browser).filter((name) => !nodeGlobals.has(name))
 	];
+}
+
+/**
+ * Checks whether the node is in a top-level location.
+ * @returns `true` if the node is in a top-level location.
+ */
+function isTopLevelLocation(node: TSESTree.Node): boolean {
+	let parent = node.parent as TSESTree.Node | AST.SvelteNode | null | undefined;
+	while (parent) {
+		if (
+			parent.type === 'FunctionDeclaration' ||
+			parent.type === 'FunctionExpression' ||
+			parent.type === 'ArrowFunctionExpression' ||
+			parent.type === 'SvelteSnippetBlock'
+		) {
+			return false;
+		}
+		parent = parent.parent as TSESTree.Node | AST.SvelteNode | null | undefined;
+	}
+	return true;
+}
+
+/**
+ * Checks whether the node is in type annotation.
+ * @returns `true` if the node is in type annotation.
+ */
+function isInTypeAnnotation(node: TSESTree.Node): boolean {
+	let current: TSESTree.Node | undefined = node;
+	while (current?.parent) {
+		const parent: TSESTree.Node = current.parent;
+		if (
+			('typeAnnotation' in parent && parent.typeAnnotation === current) ||
+			('typeArguments' in parent && parent.typeArguments === current)
+		) {
+			return true;
+		}
+		current = parent;
+	}
+	return false;
 }
 
 /**
