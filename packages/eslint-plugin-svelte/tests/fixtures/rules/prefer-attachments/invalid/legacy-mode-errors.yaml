@@ -1,4 +1,4 @@
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
   line: 6
   column: 6
   suggestions:
@@ -14,7 +14,7 @@
 
         <div {@attach fromAction(foo)}></div>
         <div use:foo={value}></div>
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
   line: 7
   column: 6
   suggestions: null

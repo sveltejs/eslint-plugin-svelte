@@ -1,5 +1,5 @@
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 5
   column: 34
   suggestions:
@@ -23,8 +23,8 @@
         <div class="size-{active && name}" class:active></div>
 
         <div class="size-{name!}" class:active></div>
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 6
   column: 30
   suggestions:
@@ -48,8 +48,8 @@
         <div class="size-{active && name}" class:active></div>
 
         <div class="size-{name!}" class:active></div>
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 7
   column: 37
   suggestions:
@@ -73,8 +73,8 @@
         <div class="size-{active && name}" class:active></div>
 
         <div class="size-{name!}" class:active></div>
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 8
   column: 33
   suggestions:
@@ -98,8 +98,8 @@
         <div class="size-{active && name}" class:active></div>
 
         <div class="size-{name!}" class:active></div>
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 9
   column: 36
   suggestions:
@@ -123,8 +123,8 @@
         <div class={[`size-${(active && name) ?? ''}`, { active }]}></div>
 
         <div class="size-{name!}" class:active></div>
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 10
   column: 27
   suggestions:

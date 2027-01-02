@@ -1,4 +1,4 @@
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
   line: 13
   column: 6
   suggestions:
@@ -21,11 +21,11 @@
         <div {@attach fromAction(actions.foo)}></div>
         <div use:tracker.track></div>
         <div use:actions.group.foo></div>
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
   line: 14
   column: 6
   suggestions: null
-- message: Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.
+- message: Use an attachment (`{@attach}`) instead of an action (`use:`).
   line: 15
   column: 6
   suggestions: null

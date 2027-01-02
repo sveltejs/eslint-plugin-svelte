@@ -21,7 +21,7 @@ export default createRule('prefer-attachments', {
 		hasSuggestions: true,
 		schema: [],
 		messages: {
-			unexpected: 'Actions (`use:`) are deprecated. Use an attachment (`{@attach}`) instead.',
+			unexpected: 'Use an attachment (`{@attach}`) instead of an action (`use:`).',
 			useFromAction:
 				'Wrap the action with `fromAction`. Check that the element still works, because attachments run in a different order.'
 		},

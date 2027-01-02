@@ -1,15 +1,15 @@
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 5
   column: 29
   suggestions: null
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 6
   column: 29
   suggestions: null
-- message: "`class:` directives are deprecated. Use a `class` attribute with an
-    object or array instead."
+- message: Use a `class` attribute with an object or array instead of `class:`
+    directives.
   line: 7
   column: 29
   suggestions:
