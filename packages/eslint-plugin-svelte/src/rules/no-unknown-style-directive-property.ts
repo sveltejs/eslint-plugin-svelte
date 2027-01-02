@@ -3,6 +3,8 @@ import { all as allKnownCSSProperties } from 'known-css-properties';
 import { toRegExp } from '../utils/regexp.js';
 import { hasVendorPrefix } from '../utils/css-utils/index.js';
 
+const knownProperties = new Set<string>(allKnownCSSProperties);
+
 export default createRule('no-unknown-style-directive-property', {
 	meta: {
 		docs: {
@@ -35,7 +37,6 @@ export default createRule('no-unknown-style-directive-property', {
 	create(context) {
 		const ignoreProperties = [...(context.options[0]?.ignoreProperties ?? [])].map(toRegExp);
 		const ignorePrefixed: boolean = context.options[0]?.ignorePrefixed ?? true;
-		const knownProperties = new Set<string>(allKnownCSSProperties);
 
 		/** Checks whether given name is valid */
 		function validName(name: string) {
