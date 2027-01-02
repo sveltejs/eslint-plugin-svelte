@@ -48,27 +48,53 @@ export default createRule('no-bindable-write-in-effect', {
 	create(context) {
 		const { sourceCode } = context;
 		const bindables: Variable[] = [];
-		const awaits = new Map<FunctionNode, number[]>();
+		/** The places where each function waits. */
+		const awaits = new Map<FunctionNode, TSESTree.Node[]>();
 
-		/** Remembers where the function waits. */
 		function addAwait(node: TSESTree.AwaitExpression | TSESTree.ForOfStatement) {
 			const fn = getFunction(node);
-			if (fn) awaits.set(fn, [...(awaits.get(fn) ?? []), node.range[0]]);
+			if (!fn) return;
+			const operand = node.type === 'AwaitExpression' ? node.argument : node.right;
+			awaits.set(fn, [...(awaits.get(fn) ?? []), operand]);
 		}
 
 		/** Checks whether the assignment runs while the effect runs, and not later. */
 		function isInEffect(identifier: TSESTree.Node): boolean {
 			let node: TSESTree.Node = getAssignment(identifier);
 			for (let fn = getFunction(node); fn; fn = getFunction(node)) {
-				const end = node.range[1];
-				if (awaits.get(fn)?.some((start) => start < end)) return false;
+				const current = node;
+				if (awaits.get(fn)?.some((operand) => isAfterAwait(current, operand))) return false;
+				if (isEffectCallback(fn)) return true;
 				const { parent } = fn;
-				if (parent.type !== 'CallExpression') return false;
-				if (parent.arguments[0] === fn && isEffect(parent.callee)) return true;
-				if (!isCalledRightAway(fn, parent)) return false;
+				if (parent.type !== 'CallExpression' || !isCalledRightAway(fn, parent)) return false;
 				node = parent;
 			}
 			return false;
+		}
+
+		/** Checks for `$effect(() => {})`, and for `$effect(fn)` with a function of the same file. */
+		function isEffectCallback(fn: FunctionNode): boolean {
+			if (isEffectArgument(fn)) return true;
+			const declaration = fn.type === 'FunctionDeclaration' ? fn : fn.parent;
+			if (
+				declaration !== fn &&
+				!(
+					declaration.type === 'VariableDeclarator' &&
+					declaration.init === fn &&
+					declaration.parent.kind === 'const'
+				)
+			) {
+				return false;
+			}
+			return sourceCode
+				.getDeclaredVariables(declaration)
+				.some(
+					(variable) =>
+						variable.defs[0]?.node === declaration &&
+						variable.references.some((reference) =>
+							isEffectArgument(reference.identifier as TSESTree.Node)
+						)
+				);
 		}
 
 		return {
@@ -125,6 +151,21 @@ function getFunction(node: TSESTree.Node): FunctionNode | null {
 	return parent ?? null;
 }
 
+/** Checks whether the function waits before the node runs. The operand of `await` runs before waiting. */
+function isAfterAwait(node: TSESTree.Node, operand: TSESTree.Node): boolean {
+	return (
+		operand.range[0] < node.range[1] &&
+		!(operand.range[0] <= node.range[0] && node.range[1] <= operand.range[1])
+	);
+}
+
+function isEffectArgument(node: TSESTree.Node): boolean {
+	const { parent } = node;
+	return (
+		parent?.type === 'CallExpression' && parent.arguments[0] === node && isEffect(parent.callee)
+	);
+}
+
 /** Get the assignment of the written variable. The variable is set at its end. */
 function getAssignment(identifier: TSESTree.Node): TSESTree.Node {
 	let node: TSESTree.Node | undefined = identifier;
@@ -146,8 +187,17 @@ function isCalledRightAway(fn: FunctionNode, call: TSESTree.CallExpression): boo
 	if (call.arguments[0] !== fn) return false;
 	const { callee } = call;
 	return callee.type === 'MemberExpression'
-		? ARRAY_METHODS.has(getPropertyName(callee) ?? '')
+		? ARRAY_METHODS.has(getPropertyName(callee) ?? '') && !isObservable(callee.object)
 		: callee.type === 'Identifier' && callee.name === 'untrack';
+}
+
+/** Checks for `target.when('click')`, which has methods with the same names as arrays. */
+function isObservable(node: TSESTree.Expression): boolean {
+	return (
+		node.type === 'CallExpression' &&
+		node.callee.type === 'MemberExpression' &&
+		(getPropertyName(node.callee) === 'when' || isObservable(node.callee.object))
+	);
 }
 
 /** Checks for `$effect` and `$effect.pre`. */

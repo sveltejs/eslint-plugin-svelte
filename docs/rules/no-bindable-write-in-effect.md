@@ -34,7 +34,7 @@ This rule reports assignments to `$bindable` props in `$effect` and `$effect.pre
 <input bind:value={() => value, (text) => (value = text.trim())} />
 ```
 
-Only assignments to the prop itself are reported, not changes of its properties, such as `value.name = 'Svelte'`. Assignments that run later, such as in a timer, in an event handler, after an `await` or in another function, are not reported.
+Only assignments to the prop itself are reported, not changes of its properties, such as `value.name = 'Svelte'`. Assignments that run later, such as in a timer, in an event handler, after an `await` or in another function that the effect calls, are not reported.
 
 ## :wrench: Options
 
