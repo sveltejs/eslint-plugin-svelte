@@ -67,6 +67,11 @@ export type IgnoreItem = {
 	token: AST.Token | AST.Comment;
 };
 
+/** Converts a code of Svelte v3/v4 to the code of Svelte v5. Returns other codes as they are. */
+export function toV5Code(code: string): string {
+	return V5_REPLACEMENTS[code] || code.replace(/-/gu, '_');
+}
+
 /** Extract all svelte-ignore comment items */
 export function getSvelteIgnoreItems(context: RuleContext): (IgnoreItem | IgnoreItemWithoutCode)[] {
 	const sourceCode = context.sourceCode;
@@ -156,7 +161,7 @@ function extractSvelteIgnore(
 		}
 		results.push({
 			code,
-			codeForV5: V5_REPLACEMENTS[code] || code.replace(/-/gu, '_'),
+			codeForV5: toV5Code(code),
 			readInRunesMode: runesModeCodeStarts.has(codeStart),
 			range: [start + codeStart, start + codeEnd],
 			token

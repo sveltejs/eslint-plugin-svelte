@@ -279,6 +279,11 @@ export interface RuleOptions {
    */
   'svelte/no-restricted-html-elements'?: Linter.RuleEntry<SvelteNoRestrictedHtmlElements>
   /**
+   * disallow specific warning codes in `svelte-ignore` comments
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-restricted-svelte-ignore/
+   */
+  'svelte/no-restricted-svelte-ignore'?: Linter.RuleEntry<SvelteNoRestrictedSvelteIgnore>
+  /**
    * disallow `<script context="module">` in favor of `<script module>`
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-script-context-module/
    */
@@ -634,6 +639,12 @@ type SvelteNoRestrictedHtmlElements = [(string | {
   elements?: [string, ...(string)[]]
   message?: string
 }))[]]
+// ----- svelte/no-restricted-svelte-ignore -----
+type SvelteNoRestrictedSvelteIgnore = (string | {
+  
+  codes: [string, ...(string)[]]
+  message?: string
+})[]
 // ----- svelte/no-target-blank -----
 type SvelteNoTargetBlank = []|[{
   allowReferrer?: boolean

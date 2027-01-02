@@ -54,6 +54,7 @@ import noReactiveFunctions from '../rules/no-reactive-functions.js';
 import noReactiveLiterals from '../rules/no-reactive-literals.js';
 import noReactiveReassign from '../rules/no-reactive-reassign.js';
 import noRestrictedHtmlElements from '../rules/no-restricted-html-elements.js';
+import noRestrictedSvelteIgnore from '../rules/no-restricted-svelte-ignore.js';
 import noScriptContextModule from '../rules/no-script-context-module.js';
 import noShorthandStylePropertyOverrides from '../rules/no-shorthand-style-property-overrides.js';
 import noSpacesAroundEqualSignsInAttribute from '../rules/no-spaces-around-equal-signs-in-attribute.js';
@@ -151,6 +152,7 @@ export const rules = [
 	noReactiveLiterals,
 	noReactiveReassign,
 	noRestrictedHtmlElements,
+	noRestrictedSvelteIgnore,
 	noScriptContextModule,
 	noShorthandStylePropertyOverrides,
 	noSpacesAroundEqualSignsInAttribute,

@@ -365,6 +365,7 @@ These rules relate to better ways of doing things to help you avoid problems:
 | [svelte/no-legacy-slots](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-legacy-slots/) | disallow slots in favor of snippets | :bulb: |
 | [svelte/no-reactive-functions](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-reactive-functions/) | it's not necessary to define functions in reactive statements | :star::bulb: |
 | [svelte/no-reactive-literals](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-reactive-literals/) | don't assign literal values in reactive statements | :star::bulb: |
+| [svelte/no-restricted-svelte-ignore](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-restricted-svelte-ignore/) | disallow specific warning codes in `svelte-ignore` comments |  |
 | [svelte/no-script-context-module](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-script-context-module/) | disallow `<script context="module">` in favor of `<script module>` | :wrench: |
 | [svelte/no-svelte-component](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-component/) | disallow `<svelte:component>`, since components are dynamic in runes mode | :wrench: |
 | [svelte/no-svelte-internal](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-internal/) | svelte/internal will be removed in Svelte 6. | :star: |

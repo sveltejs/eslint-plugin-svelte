@@ -1,0 +1,8 @@
+- message: Ignoring `a11y-autofocus` is not allowed.
+  line: 1
+  column: 20
+  suggestions: null
+- message: Ignoring `non-top-level-reactive-declaration` is not allowed.
+  line: 4
+  column: 20
+  suggestions: null

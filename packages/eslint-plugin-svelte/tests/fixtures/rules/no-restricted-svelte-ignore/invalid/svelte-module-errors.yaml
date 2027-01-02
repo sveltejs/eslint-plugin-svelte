@@ -1,0 +1,4 @@
+- message: Ignoring `state_referenced_locally` is not allowed.
+  line: 2
+  column: 18
+  suggestions: null
