@@ -149,7 +149,8 @@ export default createRule('require-store-update-return', {
 							getPropertyName(property) === 'update'
 						) {
 							const variable = findVariable(context, property.value);
-							if (variable) {
+							// A reassigned variable may no longer hold the store's `update`.
+							if (variable?.references.every((ref) => ref.init || !ref.isWrite())) {
 								updateVariables.add(variable);
 							}
 						}
