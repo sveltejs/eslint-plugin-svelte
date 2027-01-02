@@ -4,4 +4,8 @@
 	:root :global(.x) {
 		color: red;
 	}
+
+	:root:is(.a, .b) :global(.x) {
+		color: red;
+	}
 </style>

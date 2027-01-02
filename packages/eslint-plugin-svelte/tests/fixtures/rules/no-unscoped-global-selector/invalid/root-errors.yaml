@@ -4,3 +4,9 @@
   line: 4
   column: 2
   suggestions: null
+- message: This selector applies to the whole app. Combine it with an element of
+    this component, e.g. `.wrapper :global(.foo)`, or move it to a global CSS
+    file.
+  line: 8
+  column: 2
+  suggestions: null
