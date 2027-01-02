@@ -43,21 +43,11 @@ export default createRule('html-closing-bracket-spacing', {
 		const src = ctx.sourceCode;
 
 		/**
-		 * Returns true if string contains newline characters
-		 */
-		function containsNewline(string: string): boolean {
-			return string.includes('\n');
-		}
-
-		/**
 		 * Report
 		 */
-		function report(node: AST.SvelteStartTag | AST.SvelteEndTag, shouldHave: boolean) {
-			const tagSrc = src.getText(node);
-			const match = /(\s*)\/?>$/.exec(tagSrc);
-
+		function report(node: AST.SvelteStartTag | AST.SvelteEndTag, start: number, spaces: string) {
+			const shouldHave = !spaces;
 			const end = node.range[1];
-			const start = node.range[1] - match![0].length;
 			const loc = {
 				start: src.getLocFromIndex(start),
 				end: src.getLocFromIndex(end)
@@ -70,8 +60,6 @@ export default createRule('html-closing-bracket-spacing', {
 					if (shouldHave) {
 						yield fixer.insertTextBeforeRange([start, end], ' ');
 					} else {
-						const spaces = match![1];
-
 						yield fixer.removeRange([start, start + spaces.length]);
 					}
 				}
@@ -89,14 +77,19 @@ export default createRule('html-closing-bracket-spacing', {
 
 				if (options[tagType] === 'ignore') return;
 
-				const tagSrc = src.getText(node);
-				const match = /(\s*)\/?>$/.exec(tagSrc);
-				if (containsNewline(match![1])) return;
+				// Look back from the end, because the tag can be long.
+				const { text } = src;
+				let bracketStart = node.range[1] - 1;
+				if (text[bracketStart] !== '>') return;
+				if (text[bracketStart - 1] === '/') bracketStart--;
+				let start = bracketStart;
+				while (/\s/u.test(text[start - 1])) start--;
 
-				if (options[tagType] === 'always' && !match![1]) {
-					report(node, true);
-				} else if (options[tagType] === 'never' && match![1]) {
-					report(node, false);
+				const spaces = text.slice(start, bracketStart);
+				if (spaces.includes('\n')) return;
+
+				if (options[tagType] === 'always' ? !spaces : spaces) {
+					report(node, start, spaces);
 				}
 			}
 		};
