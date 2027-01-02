@@ -1,0 +1,5 @@
+- message: Use an `{:else}` block in the `{#each}` block instead of checking its
+    length in an `{#if}` block.
+  line: 9
+  column: 7
+  suggestions: null
