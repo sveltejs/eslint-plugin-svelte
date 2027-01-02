@@ -18,10 +18,6 @@ export type TSTools = {
  * Get TypeScript tools
  */
 export function getTypeScriptTools(context: RuleContext): TSTools | null {
-	const ts = getTypeScript(context);
-	if (!ts) {
-		return null;
-	}
 	const sourceCode = context.sourceCode;
 	const { program, esTreeNodeToTSNodeMap, tsNodeToESTreeNodeMap } = sourceCode.parserServices;
 	if (!program || !esTreeNodeToTSNodeMap || !tsNodeToESTreeNodeMap) {
@@ -31,6 +27,12 @@ export function getTypeScriptTools(context: RuleContext): TSTools | null {
 
 	if (!hasFullTypeInformation) {
 		// Full type information is required. User must specify parserOptions.project.
+		return null;
+	}
+
+	// Load TypeScript only if there is type information to use it with, because loading it is slow.
+	const ts = getTypeScript(context);
+	if (!ts) {
 		return null;
 	}
 
