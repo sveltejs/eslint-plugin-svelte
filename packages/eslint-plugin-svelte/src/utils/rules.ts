@@ -66,6 +66,7 @@ import noTopLevelBrowserGlobals from '../rules/no-top-level-browser-globals.js';
 import noTrailingSpaces from '../rules/no-trailing-spaces.js';
 import noUnknownStyleDirectiveProperty from '../rules/no-unknown-style-directive-property.js';
 import noUnnecessaryStateWrap from '../rules/no-unnecessary-state-wrap.js';
+import noUnscopedGlobalSelector from '../rules/no-unscoped-global-selector.js';
 import noUnusedClassName from '../rules/no-unused-class-name.js';
 import noUnusedProps from '../rules/no-unused-props.js';
 import noUnusedSvelteIgnore from '../rules/no-unused-svelte-ignore.js';
@@ -163,6 +164,7 @@ export const rules = [
 	noTrailingSpaces,
 	noUnknownStyleDirectiveProperty,
 	noUnnecessaryStateWrap,
+	noUnscopedGlobalSelector,
 	noUnusedClassName,
 	noUnusedProps,
 	noUnusedSvelteIgnore,

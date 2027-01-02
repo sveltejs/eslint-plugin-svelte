@@ -339,6 +339,11 @@ export interface RuleOptions {
    */
   'svelte/no-unnecessary-state-wrap'?: Linter.RuleEntry<SvelteNoUnnecessaryStateWrap>
   /**
+   * disallow `:global` selectors that are not limited to the component
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-unscoped-global-selector/
+   */
+  'svelte/no-unscoped-global-selector'?: Linter.RuleEntry<[]>
+  /**
    * disallow the use of a class in the template without a corresponding style
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-unused-class-name/
    */
