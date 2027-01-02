@@ -60,6 +60,7 @@ import noSpacesAroundEqualSignsInAttribute from '../rules/no-spaces-around-equal
 import noStoreAsync from '../rules/no-store-async.js';
 import noSvelteComponent from '../rules/no-svelte-component.js';
 import noSvelteInternal from '../rules/no-svelte-internal.js';
+import noSvelteModuleWithoutRunes from '../rules/no-svelte-module-without-runes.js';
 import noSvelteSelf from '../rules/no-svelte-self.js';
 import noTargetBlank from '../rules/no-target-blank.js';
 import noTopLevelBrowserGlobals from '../rules/no-top-level-browser-globals.js';
@@ -157,6 +158,7 @@ export const rules = [
 	noStoreAsync,
 	noSvelteComponent,
 	noSvelteInternal,
+	noSvelteModuleWithoutRunes,
 	noSvelteSelf,
 	noTargetBlank,
 	noTopLevelBrowserGlobals,

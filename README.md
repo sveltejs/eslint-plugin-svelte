@@ -368,6 +368,7 @@ These rules relate to better ways of doing things to help you avoid problems:
 | [svelte/no-script-context-module](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-script-context-module/) | disallow `<script context="module">` in favor of `<script module>` | :wrench: |
 | [svelte/no-svelte-component](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-component/) | disallow `<svelte:component>`, since components are dynamic in runes mode | :wrench: |
 | [svelte/no-svelte-internal](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-internal/) | svelte/internal will be removed in Svelte 6. | :star: |
+| [svelte/no-svelte-module-without-runes](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-module-without-runes/) | disallow `.svelte.js` and `.svelte.ts` files that do not use runes |  |
 | [svelte/no-svelte-self](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-self/) | disallow `<svelte:self>` in favor of importing the component itself | :bulb: |
 | [svelte/no-unnecessary-state-wrap](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-unnecessary-state-wrap/) | Disallow unnecessary $state wrapping of reactive classes | :star::bulb: |
 | [svelte/no-unused-class-name](https://sveltejs.github.io/eslint-plugin-svelte/rules/no-unused-class-name/) | disallow the use of a class in the template without a corresponding style |  |

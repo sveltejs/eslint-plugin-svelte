@@ -309,6 +309,11 @@ export interface RuleOptions {
    */
   'svelte/no-svelte-internal'?: Linter.RuleEntry<[]>
   /**
+   * disallow `.svelte.js` and `.svelte.ts` files that do not use runes
+   * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-module-without-runes/
+   */
+  'svelte/no-svelte-module-without-runes'?: Linter.RuleEntry<[]>
+  /**
    * disallow `<svelte:self>` in favor of importing the component itself
    * @see https://sveltejs.github.io/eslint-plugin-svelte/rules/no-svelte-self/
    */
