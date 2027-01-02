@@ -9,9 +9,10 @@ type UserOrderObjectOption = {
 };
 type UserOrderOption = string | string[] | UserOrderObjectOption;
 
-type ParsedOption = {
-	ignore: (keyText: string) => boolean;
-	compare: (a: string, b: string) => number;
+type SortKey = {
+	text: string;
+	/** The first group in the order that matches the attribute, or null if the attribute is ignored. */
+	group: { index: number; sort: CompiledOption['sort'] } | null;
 };
 
 type CompiledOption = {
@@ -62,64 +63,45 @@ const DEFAULT_ORDER: UserOrderOption[] = [
 	{ match: '/^let:/u', sort: 'alphabetical' }
 ];
 
+let defaultOrder: CompiledOption[] | undefined;
+
 /** Parse options */
-function parseOption(option?: { order: UserOrderOption[] }): ParsedOption {
-	const order: UserOrderOption[] = option?.order ?? DEFAULT_ORDER;
+function parseOption(option?: { order: UserOrderOption[] }): (text: string) => SortKey {
+	const order =
+		option?.order.map(compileOption) ?? (defaultOrder ??= DEFAULT_ORDER.map(compileOption));
+	const cache = new Map<string, SortKey>();
 
-	const compiled: CompiledOption[] = order.map(compileOption);
-
-	return {
-		ignore: (key) => {
-			return !compiled.some((c) => c.match(key));
-		},
-		compare: (a, b) => {
-			for (const c of compiled) {
-				const matchA = c.match(a);
-				const matchB = c.match(b);
-				if (matchA && matchB) {
-					if (c.sort === 'alphabetical') {
-						return a === b ? 0 : a < b ? -1 : 1;
-					}
-					return 0;
-				}
-				if (matchA) {
-					return -1;
-				}
-				if (matchB) {
-					return 1;
-				}
-			}
-			throw new Error('Illegal state');
+	return (text) => {
+		let key = cache.get(text);
+		if (!key) {
+			const index = order.findIndex((o) => o.match(text));
+			key = { text, group: index < 0 ? null : { index, sort: order[index].sort } };
+			cache.set(text, key);
 		}
+		return key;
 	};
+}
+
+/** Checks whether the attribute `a` must go after the attribute `b`. */
+function isAfter(a: SortKey, b: SortKey): boolean {
+	if (!a.group || !b.group) {
+		return false;
+	}
+	if (a.group.index !== b.group.index) {
+		return a.group.index > b.group.index;
+	}
+	return a.group.sort === 'alphabetical' && a.text > b.text;
 }
 
 /** Compile order option */
 function compileOption(option: UserOrderOption): CompiledOption {
-	const cache: Record<string, boolean> = {};
-	const compiled = compileOptionWithoutCache(option);
-
-	return {
-		match: (str) => {
-			if (cache[str] != null) return cache[str];
-			return (cache[str] = compiled.match(str));
-		},
-		sort: compiled.sort
-	};
-
-	/** Compile order option without cache */
-	function compileOptionWithoutCache(option: UserOrderOption): CompiledOption {
-		if (typeof option === 'string') {
-			const match = compileMatcher([option]);
-			return { match, sort: 'ignore' };
-		}
-		if (Array.isArray(option)) {
-			const match = compileMatcher(option);
-			return { match, sort: 'ignore' };
-		}
-		const { match } = compileOptionWithoutCache(option.match);
-		return { match, sort: option.sort || 'ignore' };
+	if (typeof option === 'string') {
+		return { match: compileMatcher([option]), sort: 'ignore' };
 	}
+	if (Array.isArray(option)) {
+		return { match: compileMatcher(option), sort: 'ignore' };
+	}
+	return { match: compileOption(option.match).match, sort: option.sort || 'ignore' };
 }
 
 /** Compile matcher */
@@ -219,24 +201,17 @@ export default createRule('sort-attributes', {
 		fixable: 'code'
 	},
 	create(context) {
-		const option = parseOption(context.options[0]);
+		const toSortKey = parseOption(context.options[0]);
 
-		const cacheKeyText = new Map<HasKeyAttr, string>();
-
-		/** Get key text */
-		function getKeyText(node: HasKeyAttr) {
-			const k = cacheKeyText.get(node);
-			if (k != null) return k;
-
-			const result = getAttributeKeyText(node, context);
-			cacheKeyText.set(node, result);
-			return result;
+		/** Get sort key */
+		function getSortKey(node: HasKeyAttr) {
+			return toSortKey(getAttributeKeyText(node, context));
 		}
 
 		/** Report */
 		function report(node: HasKeyAttr, previousNode: HasKeyAttr) {
-			const currentKey = getKeyText(node);
-			const prevKey = getKeyText(previousNode);
+			const currentKey = getAttributeKeyText(node, context);
+			const prevKey = getAttributeKeyText(previousNode, context);
 			context.report({
 				node,
 				messageId: 'shouldBefore',
@@ -286,15 +261,10 @@ export default createRule('sort-attributes', {
 				}
 				previousNodes.unshift(previousNode);
 			}
-			const key = getKeyText(node);
-			const invalidPreviousNode = previousNodes.find((previousNode) => {
-				const prevKey = getKeyText(previousNode);
-				if (option.ignore(prevKey)) {
-					return false;
-				}
-
-				return option.compare(prevKey, key) > 0;
-			});
+			const key = getSortKey(node);
+			const invalidPreviousNode = previousNodes.find((previousNode) =>
+				isAfter(getSortKey(previousNode), key)
+			);
 
 			if (invalidPreviousNode) {
 				report(node, invalidPreviousNode);
@@ -303,18 +273,18 @@ export default createRule('sort-attributes', {
 
 		return {
 			SvelteStartTag(node) {
-				const validPreviousNodes: HasKeyAttr[] = [];
+				const validPreviousNodes: { node: HasKeyAttr; key: SortKey }[] = [];
 				for (const attr of node.attributes) {
 					if (attr.type === 'SvelteSpreadAttribute') {
 						continue;
 					}
-					const key = getKeyText(attr);
-					if (option.ignore(key)) {
+					const key = getSortKey(attr);
+					if (!key.group) {
 						continue;
 					}
-					const invalidPreviousNode = validPreviousNodes.find(
-						(previousNode) => option.compare(getKeyText(previousNode), key) > 0
-					);
+					const invalidPreviousNode = validPreviousNodes.find((previous) =>
+						isAfter(previous.key, key)
+					)?.node;
 					if (invalidPreviousNode) {
 						if (!hasSpreadAttribute(attr, invalidPreviousNode)) {
 							report(attr, invalidPreviousNode);
@@ -325,7 +295,7 @@ export default createRule('sort-attributes', {
 						continue;
 					}
 
-					validPreviousNodes.push(attr);
+					validPreviousNodes.push({ node: attr, key });
 				}
 			}
 		};
