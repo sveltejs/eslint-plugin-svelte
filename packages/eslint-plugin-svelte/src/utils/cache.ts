@@ -17,7 +17,7 @@ type CacheValue<T> = {
  * @returns getter and setter ofr the cache.
  */
 export function createCache<T>(): {
-	get: (key: string) => T | null;
+	get: (key: string) => T | undefined;
 	set: (key: string, value: T) => void;
 } {
 	const map: Map<string, CacheValue<T>> = new Map();
@@ -25,9 +25,9 @@ export function createCache<T>(): {
 	/**
 	 * Get the cached value of the given key.
 	 * @param key The key to get.
-	 * @returns The cached value or null.
+	 * @returns The cached value or undefined. `null` is returned only if it was set.
 	 */
-	function get(key: string): T | null {
+	function get(key: string): T | undefined {
 		const entry = map.get(key);
 		const now = Date.now();
 
@@ -38,7 +38,7 @@ export function createCache<T>(): {
 			}
 			map.delete(key);
 		}
-		return null;
+		return undefined;
 	}
 
 	/**

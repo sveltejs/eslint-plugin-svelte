@@ -113,36 +113,29 @@ function extractMajorVersion(version: string, recognizePrereleaseVersion: boolea
 	return null;
 }
 
-const svelteKitContextCache = createCache<Pick<
-	SvelteContext,
-	'svelteKitFileType' | 'svelteKitVersion'
-> | null>();
-
 function getSvelteKitContext(
 	context: RuleContext
 ): Pick<SvelteContext, 'svelteKitFileType' | 'svelteKitVersion'> {
 	const filePath = context.filename;
 
-	const cached = svelteKitContextCache.get(filePath);
-	if (cached) return cached;
-
 	const svelteKitVersion = getSvelteKitVersion(filePath);
 	if (svelteKitVersion == null) {
-		const result: Pick<SvelteContext, 'svelteKitFileType' | 'svelteKitVersion'> = {
+		return {
 			svelteKitFileType: null,
 			svelteKitVersion: null
 		};
-		svelteKitContextCache.set(filePath, result);
-		return result;
 	}
 	if (isRunInBrowser) {
-		const result: Pick<SvelteContext, 'svelteKitFileType' | 'svelteKitVersion'> = {
+		return {
 			svelteKitVersion,
 			// Judge by only file path if it runs in browser.
 			svelteKitFileType: getSvelteKitFileTypeFromFilePath(filePath)
 		};
-		svelteKitContextCache.set(filePath, result);
-		return result;
+	}
+
+	const svelteKitFileType = getSvelteKitFileTypeFromFilePath(filePath);
+	if (svelteKitFileType == null) {
+		return { svelteKitVersion, svelteKitFileType };
 	}
 
 	const routes =
@@ -150,23 +143,14 @@ function getSvelteKitContext(
 			context.settings?.svelte?.kit?.files?.routes ??
 			context.sourceCode.parserServices.svelteParseContext?.svelteConfig?.kit?.files?.routes
 		)?.replace(/^\//, '') ?? 'src/routes';
-	const projectRootDir = getProjectRootDir(context.filename) ?? '';
+	const projectRootDir = getProjectRootDir(filePath) ?? '';
 
-	if (!filePath.startsWith(path.join(projectRootDir, routes))) {
-		const result: Pick<SvelteContext, 'svelteKitFileType' | 'svelteKitVersion'> = {
-			svelteKitVersion,
-			svelteKitFileType: null
-		};
-		svelteKitContextCache.set(filePath, result);
-		return result;
-	}
-
-	const result: Pick<SvelteContext, 'svelteKitFileType' | 'svelteKitVersion'> = {
+	return {
 		svelteKitVersion,
-		svelteKitFileType: getSvelteKitFileTypeFromFilePath(filePath)
+		svelteKitFileType: filePath.startsWith(path.join(projectRootDir, routes))
+			? svelteKitFileType
+			: null
 	};
-	svelteKitContextCache.set(filePath, result);
-	return result;
 }
 
 function checkAndSetSvelteVersion(version: string): SvelteContext['svelteVersion'] | null {
@@ -189,39 +173,41 @@ export function getSvelteVersion(): SvelteContext['svelteVersion'] {
 	return checkAndSetSvelteVersion(SVELTE_VERSION);
 }
 
+/** The SvelteKit version of the files in each directory. */
 const svelteKitVersionCache = createCache<SvelteContext['svelteKitVersion']>();
 
-function checkAndSetSvelteKitVersion(
-	version: string,
-	filePath: string
-): SvelteContext['svelteKitVersion'] {
+function parseSvelteKitVersion(version: string): SvelteContext['svelteKitVersion'] {
 	// Preserve Kit 1's distinct prerelease version; use the major for later prereleases.
-	const major = (
+	return (
 		extractMajorVersion(version, true) === '1.0.0-next'
 			? '1.0.0-next'
 			: extractMajorVersion(version, false)
 	) as SvelteContext['svelteKitVersion'];
-	svelteKitVersionCache.set(filePath, major);
-	return major;
 }
 
 function getSvelteKitVersion(filePath: string): SvelteContext['svelteKitVersion'] {
-	const cached = svelteKitVersionCache.get(filePath);
-	if (cached) return cached;
-
 	// Hack: if it runs in browser, it regards as SvelteKit project.
 	if (isRunInBrowser) {
-		svelteKitVersionCache.set(filePath, '2');
 		return '2';
 	}
 
+	const dir = path.dirname(filePath);
+	const cached = svelteKitVersionCache.get(dir);
+	if (cached !== undefined) return cached;
+
+	const version = findSvelteKitVersion(filePath);
+	svelteKitVersionCache.set(dir, version);
+	return version;
+}
+
+function findSvelteKitVersion(filePath: string): SvelteContext['svelteKitVersion'] {
 	const nodeModule = getNodeModule('@sveltejs/kit', filePath);
 	if (nodeModule) {
 		try {
 			const packageJson = JSON.parse(
 				fs.readFileSync(path.join(nodeModule, 'package.json'), 'utf8')
 			);
-			const result = checkAndSetSvelteKitVersion(packageJson.version, filePath);
+			const result = parseSvelteKitVersion(packageJson.version);
 			if (result != null) {
 				return result;
 			}
@@ -236,7 +222,6 @@ function getSvelteKitVersion(filePath: string): SvelteContext['svelteKitVersion'
 			if (packageJsons[0].name === 'eslint-plugin-svelte') {
 				// Hack: CI removes `@sveltejs/kit` and it returns false and test failed.
 				// So always it returns 2 if it runs on the package.
-				svelteKitVersionCache.set(filePath, '2');
 				return '2';
 			}
 
@@ -245,7 +230,7 @@ function getSvelteKitVersion(filePath: string): SvelteContext['svelteKitVersion'
 					packageJson.dependencies?.['@sveltejs/kit'] ??
 					packageJson.devDependencies?.['@sveltejs/kit'];
 				if (typeof version === 'string') {
-					const result = checkAndSetSvelteKitVersion(version, filePath);
+					const result = parseSvelteKitVersion(version);
 					if (result != null) {
 						return result;
 					}
@@ -256,11 +241,8 @@ function getSvelteKitVersion(filePath: string): SvelteContext['svelteKitVersion'
 		/** do nothing */
 	}
 
-	svelteKitVersionCache.set(filePath, null);
 	return null;
 }
-
-const projectRootDirCache = createCache<string | null>();
 
 /**
  * Gets a  project root folder path.
@@ -269,83 +251,67 @@ const projectRootDirCache = createCache<string | null>();
  */
 function getProjectRootDir(filePath: string): string | null {
 	if (isRunInBrowser) return null;
-	const cached = projectRootDirCache.get(filePath);
-	if (cached) return cached;
 
-	const packageJsons = getPackageJsons(filePath);
-	if (packageJsons.length === 0) {
-		projectRootDirCache.set(filePath, null);
-		return null;
-	}
-	const packageJsonFilePath = packageJsons[0].filePath;
-	if (!packageJsonFilePath) {
-		projectRootDirCache.set(filePath, null);
-		return null;
-	}
-	const projectRootDir = path.dirname(path.resolve(packageJsonFilePath));
-	projectRootDirCache.set(filePath, projectRootDir);
-	return projectRootDir;
+	const packageJsonFilePath = getPackageJsons(filePath)[0]?.filePath;
+	return packageJsonFilePath ? path.dirname(path.resolve(packageJsonFilePath)) : null;
 }
 
-const svelteContextCache = createCache<SvelteContext | null>();
+/** The context of each file. The entries are released together with the AST. */
+const svelteContextCache = new WeakMap<RuleContext['sourceCode'], SvelteContext>();
 
 export function getSvelteContext(context: RuleContext): SvelteContext | null {
-	const { parserServices } = context.sourceCode;
-	const { svelteParseContext } = parserServices;
-	const filePath = context.filename;
+	const { sourceCode } = context;
+	let svelteContext = svelteContextCache.get(sourceCode);
+	if (!svelteContext) {
+		svelteContext = createSvelteContext(context);
+		svelteContextCache.set(sourceCode, svelteContext);
+	}
+	return svelteContext;
+}
 
-	const cached = svelteContextCache.get(filePath);
-	if (cached) return cached;
-
-	const svelteKitContext = getSvelteKitContext(context);
+function createSvelteContext(context: RuleContext): SvelteContext {
+	const { svelteParseContext } = context.sourceCode.parserServices;
+	const { svelteKitVersion, svelteKitFileType } = getSvelteKitContext(context);
 	const svelteVersion = getSvelteVersion();
-	const svelteFileType = getSvelteFileType(filePath);
+	const svelteFileType = getSvelteFileType(context.filename);
 
 	if (svelteVersion == null) {
-		const result: SvelteContext = {
+		return {
 			svelteVersion: null,
 			svelteFileType: null,
 			runes: null,
-			svelteKitVersion: svelteKitContext.svelteKitVersion,
-			svelteKitFileType: svelteKitContext.svelteKitFileType
+			svelteKitVersion,
+			svelteKitFileType
 		};
-		svelteContextCache.set(filePath, result);
-		return result;
 	}
 
 	if (svelteVersion === '3/4') {
-		const result: SvelteContext = {
+		return {
 			svelteVersion,
 			svelteFileType: svelteFileType === '.svelte' ? '.svelte' : null,
 			runes: null,
-			svelteKitVersion: svelteKitContext.svelteKitVersion,
-			svelteKitFileType: svelteKitContext.svelteKitFileType
+			svelteKitVersion,
+			svelteKitFileType
 		};
-		svelteContextCache.set(filePath, result);
-		return result;
 	}
 
 	if (svelteFileType == null) {
-		const result: SvelteContext = {
+		return {
 			svelteVersion,
 			svelteFileType: null,
 			runes: null,
-			svelteKitVersion: svelteKitContext.svelteKitVersion,
-			svelteKitFileType: svelteKitContext.svelteKitFileType
+			svelteKitVersion,
+			svelteKitFileType
 		};
-		svelteContextCache.set(filePath, result);
-		return result;
 	}
 
-	const result: SvelteContext = {
+	return {
 		svelteVersion,
 		runes: svelteParseContext?.runes ?? 'undetermined',
 		svelteFileType,
-		svelteKitVersion: svelteKitContext.svelteKitVersion,
-		svelteKitFileType: svelteKitContext.svelteKitFileType
+		svelteKitVersion,
+		svelteKitFileType
 	};
-	svelteContextCache.set(filePath, result);
-	return result;
 }
 
 /** Checks `compilerOptions.customElement` of the Svelte config, which can be a function. */
