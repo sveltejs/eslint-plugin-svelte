@@ -40,7 +40,12 @@ type Mode = {
 	isTracked: boolean;
 	/** Whether the function runs after the effect waited for something. */
 	isLate: boolean;
+	/** Whether the caller checked that the result is still needed. */
+	isGuarded: boolean;
 };
+
+/** A variable and the name of its property, or `null` for the whole value. */
+type Path = { variable: Variable; name: string | null };
 
 export default createRule('no-async-race-in-effect', {
 	meta: {
@@ -64,10 +69,8 @@ export default createRule('no-async-race-in-effect', {
 		return {
 			CallExpression(node: TSESTree.CallExpression) {
 				if (!isEffect(node.callee)) return;
-				const [argument] = node.arguments;
-				const variable = argument?.type === 'Identifier' ? getVariable(argument) : null;
-				const callback = variable ? getFunctionOfVariable(variable) : argument;
-				if (!callback || !isFunction(callback)) return;
+				const callback = node.arguments[0] && resolveFunction(node.arguments[0]);
+				if (!callback) return;
 				const write = findRace(callback);
 				if (write) {
 					context.report({ node: write, messageId: 'unexpected', data: { name: write.name } });
@@ -79,13 +82,20 @@ export default createRule('no-async-race-in-effect', {
 			return findVariable(context, node);
 		}
 
+		/** Get the function that the node is or refers to. */
+		function resolveFunction(node: TSESTree.Node): FunctionNode | null {
+			if (isFunction(node)) return node;
+			const variable = node.type === 'Identifier' ? getVariable(node) : null;
+			return variable && getFunctionOfVariable(variable);
+		}
+
 		/** Get the first state that an older run of the effect can overwrite. */
 		function findRace(effect: FunctionNode): TSESTree.Identifier | null {
 			if (!effect.async && returnsTeardown(effect)) return null;
 
-			const reads = new Set<Variable>();
+			const reads: Path[] = [];
 			const writes: TSESTree.Identifier[] = [];
-			const writtenVariables = new Set<Variable>();
+			const written: Path[] = [];
 			const visited = new Map<FunctionNode, Mode[]>();
 			/** Variables that hold the result of a promise, in addition to the ones set from `await`. */
 			const results = new Set<Variable>();
@@ -95,14 +105,14 @@ export default createRule('no-async-race-in-effect', {
 			const checked = new Set<Variable>();
 			let canAbort = false;
 
-			visitFunction(effect, { isTracked: true, isLate: false });
+			visitFunction(effect, { isTracked: true, isLate: false, isGuarded: false });
 
 			if (
 				canAbort ||
 				// The effect does not start a second request, e.g. `if (isLoading) return; isLoading = true;`.
 				[...checked].some((variable) => assigned.has(variable)) ||
 				// If the effect only depends on what it sets itself, nothing else starts it again.
-				![...reads].some((variable) => !writtenVariables.has(variable))
+				reads.every((read) => written.some((write) => isSamePath(read, write)))
 			) {
 				return null;
 			}
@@ -111,7 +121,12 @@ export default createRule('no-async-race-in-effect', {
 			function visitFunction(fn: FunctionNode, mode: Mode, outerWaits: TSESTree.Node[] = []): void {
 				const modes = visited.get(fn) ?? [];
 				if (
-					modes.some((other) => other.isTracked === mode.isTracked && other.isLate === mode.isLate)
+					modes.some(
+						(other) =>
+							other.isTracked === mode.isTracked &&
+							other.isLate === mode.isLate &&
+							other.isGuarded === mode.isGuarded
+					)
 				) {
 					return;
 				}
@@ -132,13 +147,16 @@ export default createRule('no-async-race-in-effect', {
 					);
 					return {
 						isTracked: mode.isTracked && !hasWaited,
-						isLate: mode.isLate || hasWaited
+						isLate: mode.isLate || hasWaited,
+						isGuarded: mode.isGuarded && !hasWaited
 					};
 				}
 
 				function visit(node: TSESTree.Node): void {
 					if (isFunction(node)) {
-						visitNestedFunction(node, getModeAt(node), waits);
+						if (node.parent.type === 'CallExpression') {
+							visitCallback(node, node.parent, getModeAt(node), waits);
+						}
 						return;
 					}
 					if (node.type === 'Identifier') {
@@ -155,22 +173,11 @@ export default createRule('no-async-race-in-effect', {
 					}
 					if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression') {
 						visitAssignment(node, getModeAt(node), waits);
-					} else if (node.type === 'CallExpression' && node.callee.type === 'Identifier') {
-						const variable = getVariable(node.callee);
-						const callee = variable && getFunctionOfVariable(variable);
-						const callMode = getModeAt(node);
-						if (callee && !(callMode.isLate && isGuarded(node, waits))) {
-							const { size } = results;
-							callee.params.forEach((param, index) => {
-								const argument = node.arguments[index];
-								if (argument && hasResult(argument)) addResults(param);
-							});
-							// An earlier call may have had no result as its argument.
-							if (results.size > size) visited.delete(callee);
-							visitFunction(callee, callMode);
-						}
+					} else if (node.type === 'CallExpression') {
+						visitCall(node, getModeAt(node), waits);
 					} else if (node.type === 'ForOfStatement' && node.await) {
-						addResults(node.left);
+						if (node.left.type === 'VariableDeclaration') addResults(node.left);
+						else addWrites(node.left, { ...mode, isLate: true }, !mode.isGuarded);
 					} else if (node.type === 'CatchClause' && node.param && getModeAt(node).isLate) {
 						addResults(node.param);
 					}
@@ -178,23 +185,72 @@ export default createRule('no-async-race-in-effect', {
 				}
 			}
 
-			function visitNestedFunction(fn: FunctionNode, mode: Mode, waits: TSESTree.Node[]): void {
-				const { parent } = fn;
-				if (parent.type !== 'CallExpression') return;
-				if (parent.callee === (fn as TSESTree.Node)) {
+			/** Visits the functions of the same file that the call runs. */
+			function visitCall(
+				node: TSESTree.CallExpression,
+				callMode: Mode,
+				waits: TSESTree.Node[]
+			): void {
+				const callee = isFunction(node.callee) ? null : resolveFunction(node.callee);
+				const callbacks = node.arguments.filter((argument) => !isFunction(argument));
+				if (!callee && !callbacks.some(resolveFunction)) return;
+				const mode = {
+					...callMode,
+					isGuarded: callMode.isGuarded || (callMode.isLate && isGuarded(node, waits))
+				};
+				if (callee) {
+					enterFunction(
+						callee,
+						callee.params.filter((_, index) => {
+							const argument = node.arguments[index];
+							return argument && hasResult(argument);
+						}),
+						mode
+					);
+					return;
+				}
+				for (const callback of callbacks) {
+					const fn = resolveFunction(callback);
+					if (fn) visitCallback(fn, node, mode);
+				}
+			}
+
+			/** Visits a function that is an argument of the call, or that is called where it is written. */
+			function visitCallback(
+				fn: FunctionNode,
+				{ callee }: TSESTree.CallExpression,
+				mode: Mode,
+				waits?: TSESTree.Node[]
+			): void {
+				if (callee === (fn as TSESTree.Node)) {
 					visitFunction(fn, mode, waits);
-				} else if (parent.callee.type === 'MemberExpression') {
-					const name = getPropertyName(parent.callee) ?? '';
+				} else if (callee.type === 'MemberExpression') {
+					const name = getPropertyName(callee) ?? '';
 					if (PROMISE_METHODS.has(name)) {
-						if (!isDynamicImport(parent.callee.object)) fn.params.forEach(addResults);
-						visitFunction(fn, { isTracked: false, isLate: true });
+						enterFunction(fn, isDynamicImport(callee.object) ? [] : fn.params, {
+							isTracked: false,
+							isLate: true,
+							isGuarded: false
+						});
 					} else if (ARRAY_METHODS.has(name)) {
-						if (hasResult(parent.callee.object)) fn.params.forEach(addResults);
-						visitFunction(fn, mode, waits);
+						enterFunction(fn, hasResult(callee.object) ? fn.params : [], mode, waits);
 					}
-				} else if (parent.callee.type === 'Identifier' && parent.callee.name === 'untrack') {
+				} else if (callee.type === 'Identifier' && callee.name === 'untrack') {
 					visitFunction(fn, { ...mode, isTracked: false }, waits);
 				}
+			}
+
+			function enterFunction(
+				fn: FunctionNode,
+				resultParams: TSESTree.Node[],
+				mode: Mode,
+				waits?: TSESTree.Node[]
+			): void {
+				const { size } = results;
+				resultParams.forEach(addResults);
+				// An earlier call may have had no result as its argument.
+				if (results.size > size) visited.delete(fn);
+				visitFunction(fn, mode, waits);
 			}
 
 			function visitIdentifier(node: TSESTree.Identifier, mode: Mode): void {
@@ -207,7 +263,7 @@ export default createRule('no-async-race-in-effect', {
 					) &&
 					isReactiveRead(node, variable)
 				) {
-					reads.add(variable);
+					for (const name of getReadNames(node)) reads.push({ variable, name });
 				}
 			}
 
@@ -218,19 +274,30 @@ export default createRule('no-async-race-in-effect', {
 			): void {
 				const isOverwritten =
 					mode.isLate &&
+					!mode.isGuarded &&
 					node.type === 'AssignmentExpression' &&
 					node.operator === '=' &&
 					hasResult(node.right) &&
-					!(node.right.type === 'ConditionalExpression' && readsOther(node.right.test)) &&
+					!(
+						node.right.type === 'ConditionalExpression' &&
+						!waits.some((wait) => isIn(wait, node.right)) &&
+						readsOther(node.right.test)
+					) &&
 					!isGuarded(node, waits);
-				for (const target of getTargets(
-					node.type === 'AssignmentExpression' ? node.left : node.argument
-				)) {
+				addWrites(
+					node.type === 'AssignmentExpression' ? node.left : node.argument,
+					mode,
+					isOverwritten
+				);
+			}
+
+			function addWrites(pattern: TSESTree.Node, mode: Mode, isOverwritten: boolean): void {
+				for (const target of getTargets(pattern)) {
 					const variable = getVariable(target);
 					if (!variable) continue;
 					if (!mode.isLate && !belongsToRun(variable)) assigned.add(variable);
 					if (!isReactive(variable) || isIn(variable.defs[0].name, effect)) continue;
-					writtenVariables.add(variable);
+					written.push({ variable, name: getMemberName(target) });
 					if (isOverwritten) writes.push(target);
 				}
 			}
@@ -287,25 +354,54 @@ export default createRule('no-async-race-in-effect', {
 			}
 
 			/** Checks whether the test reads something other than the result, such as the current id. */
-			function readsOther(node: TSESTree.Node, test = node): boolean {
-				if (node.type === 'Identifier') {
-					const variable = getVariable(node);
-					const definition = variable?.defs[0];
-					return Boolean(
-						variable &&
-						definition &&
-						!isIn(definition.name, test) &&
-						!isResult(variable) &&
-						// A helper such as `isValid(result)` only checks the result.
-						!(
-							definition.type === 'ImportBinding' &&
-							node.parent.type === 'CallExpression' &&
-							node.parent.callee === node &&
-							node.parent.arguments.length > 0
-						)
-					);
+			function readsOther(
+				node: TSESTree.Node,
+				test = node,
+				seen = new Set<TSESTree.Node>()
+			): boolean {
+				if (node.type !== 'Identifier') {
+					return getReadChildren(node).some((child) => readsOther(child, test, seen));
 				}
-				return getReadChildren(node).some((child) => readsOther(child, test));
+				const variable = getVariable(node);
+				const definition = variable?.defs[0];
+				if (!definition || isIn(definition.name, test)) return false;
+				if (isResult(variable)) {
+					// `const isValid = result.ok && id === currentId;`
+					const check = getCheck(variable);
+					return check != null && readsOther(check);
+				}
+				const fn = getFunctionOfVariable(variable);
+				if (fn) {
+					// A function that only reads its parameters does not know the current run.
+					if (seen.has(fn)) return false;
+					seen.add(fn);
+					return readsOther(fn.body, fn, seen);
+				}
+				return !(
+					// A helper such as `isValid(result)` only checks the result.
+					(
+						definition.type === 'ImportBinding' &&
+						node.parent.type === 'CallExpression' &&
+						node.parent.callee === node &&
+						node.parent.arguments.length > 0
+					)
+				);
+			}
+
+			/** Get the condition that the constant holds. */
+			function getCheck(variable: Variable): TSESTree.Expression | null {
+				const { node, parent } = variable.defs[0];
+				if (
+					node.type !== 'VariableDeclarator' ||
+					parent?.type !== 'VariableDeclaration' ||
+					parent.kind !== 'const' ||
+					!node.init ||
+					!['BinaryExpression', 'LogicalExpression', 'UnaryExpression'].includes(node.init.type) ||
+					hasAwait(node.init)
+				) {
+					return null;
+				}
+				return node.init;
 			}
 
 			function addResults(pattern: TSESTree.Node): void {
@@ -378,6 +474,10 @@ export default createRule('no-async-race-in-effect', {
 			});
 		}
 
+		function hasAwait(node: TSESTree.Node): boolean {
+			return node.type === 'AwaitExpression' || getChildren(node).some(hasAwait);
+		}
+
 		function hasCall(node: TSESTree.Node): boolean {
 			return node.type === 'CallExpression' || getChildren(node).some(hasCall);
 		}
@@ -444,7 +544,9 @@ export default createRule('no-async-race-in-effect', {
 
 		/** Checks whether the effect runs again when the value that is read changes. */
 		function isReactiveRead(node: TSESTree.Identifier, variable: Variable): boolean {
-			const isMember = node.parent.type === 'MemberExpression' && node.parent.object === node;
+			const isMember =
+				(node.parent.type === 'MemberExpression' && node.parent.object === node) ||
+				getPattern(node) != null;
 			if (isMember && isWritten(node.parent)) return false;
 			if (isImport(variable, '$app/state', 'page')) return isMember;
 			if (!isReactive(variable)) return false;
@@ -558,6 +660,40 @@ function isImport(variable: Variable, source: string, name: string): boolean {
 		definition.node.imported.type === 'Identifier' &&
 		definition.node.imported.name === name
 	);
+}
+
+/** Get `{ a }` of `const { a } = node`. */
+function getPattern(node: TSESTree.Node): TSESTree.ObjectPattern | TSESTree.ArrayPattern | null {
+	const { parent } = node;
+	const pattern =
+		parent?.type === 'VariableDeclarator' && parent.init === node
+			? parent.id
+			: parent?.type === 'AssignmentExpression' && parent.right === node
+				? parent.left
+				: null;
+	return pattern?.type === 'ObjectPattern' || pattern?.type === 'ArrayPattern' ? pattern : null;
+}
+
+/** Get `b` of `a.b`. */
+function getMemberName(node: TSESTree.Identifier): string | null {
+	return node.parent.type === 'MemberExpression' && node.parent.object === node
+		? getPropertyName(node.parent)
+		: null;
+}
+
+/** Get the names of the properties that are read from the variable. */
+function getReadNames(node: TSESTree.Identifier): (string | null)[] {
+	const pattern = getPattern(node);
+	return pattern?.type === 'ObjectPattern'
+		? pattern.properties.map((property) =>
+				property.type === 'Property' ? getPropertyName(property) : null
+			)
+		: [getMemberName(node)];
+}
+
+/** Checks whether a write to one path changes the other one. */
+function isSamePath(a: Path, b: Path): boolean {
+	return a.variable === b.variable && (a.name == null || b.name == null || a.name === b.name);
 }
 
 /** Get the variables that the assignment changes, e.g. `a` of `a.b = value`. */
