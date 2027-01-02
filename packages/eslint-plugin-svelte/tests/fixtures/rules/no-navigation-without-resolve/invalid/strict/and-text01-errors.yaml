@@ -1,0 +1,8 @@
+- message: Cannot verify that this URL uses resolve().
+  line: 7
+  column: 4
+  suggestions: null
+- message: Cannot verify that this URL uses resolve().
+  line: 8
+  column: 4
+  suggestions: null

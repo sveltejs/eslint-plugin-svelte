@@ -14,5 +14,4 @@
 	goto(r('/a'));
 	goto(res('/b'));
 	goto(as('/c'));
-	goto(a('/d'));
 </script>

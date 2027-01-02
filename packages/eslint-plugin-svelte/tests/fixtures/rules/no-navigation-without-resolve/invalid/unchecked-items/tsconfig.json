@@ -1,0 +1,5 @@
+{
+	"extends": "../../../tsconfig.json",
+	"compilerOptions": { "noUncheckedIndexedAccess": true },
+	"include": ["./*.svelte", "../../../*.d.ts"]
+}

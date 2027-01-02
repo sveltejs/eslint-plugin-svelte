@@ -1,8 +1,9 @@
-- message: Unexpected replaceState() call without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 5
   column: 15
   suggestions: null
-- message: Unexpected replaceState() call without resolve().
+- message: Unexpected replaceState() call without resolve() from '$app/paths'.
   line: 6
   column: 15
   suggestions: null

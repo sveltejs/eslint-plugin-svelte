@@ -1,244 +1,305 @@
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 25
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 26
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 27
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 28
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 29
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 30
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 31
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 32
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 33
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 34
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 35
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 36
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 37
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 38
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 39
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 40
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 41
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 42
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 43
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 44
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 45
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 46
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 47
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 48
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 49
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 50
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 51
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 52
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 53
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 54
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 55
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 56
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 57
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 58
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 59
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 60
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 61
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 62
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 63
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 64
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 65
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 66
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 67
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 68
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 69
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 70
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 71
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 72
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 73
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 74
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 75
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 76
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 77
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 78
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 79
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 80
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 81
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 82
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 83
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 84
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 85
   column: 4
   suggestions: null

@@ -1,28 +1,14 @@
-- message: Unexpected goto() call without resolve().
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 12
   column: 8
   suggestions: null
-- message: Unexpected goto() call without resolve().
-  line: 13
-  column: 8
-  suggestions: null
-- message: Unexpected goto() call without resolve().
-  line: 26
-  column: 26
-  suggestions: null
-- message: Unexpected href link without resolve().
-  line: 29
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 27
   column: 4
   suggestions: null
-- message: Unexpected href link without resolve().
-  line: 30
-  column: 4
-  suggestions: null
-- message: Unexpected href link without resolve().
-  line: 31
-  column: 4
-  suggestions: null
-- message: Unexpected href link without resolve().
-  line: 32
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
+  line: 28
   column: 4
   suggestions: null

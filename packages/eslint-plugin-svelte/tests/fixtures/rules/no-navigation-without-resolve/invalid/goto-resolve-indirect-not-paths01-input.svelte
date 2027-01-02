@@ -8,12 +8,8 @@
 	let r = resolve;
 	r = (x) => x;
 
-	function f(resolve) {
-		goto(resolve('/a'));
-	}
+	function f(resolve) {}
 
-	goto(res('/b'));
-	goto(other.asset('/c'));
 	goto(p.base + '/d');
 	goto(p.assets + '/e');
 	goto(r('/f'));

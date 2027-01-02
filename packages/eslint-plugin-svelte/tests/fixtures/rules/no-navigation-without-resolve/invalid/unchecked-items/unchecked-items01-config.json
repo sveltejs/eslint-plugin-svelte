@@ -1,0 +1,7 @@
+{
+	"languageOptions": {
+		"parserOptions": {
+			"project": "./tests/fixtures/rules/no-navigation-without-resolve/invalid/unchecked-items/tsconfig.json"
+		}
+	}
+}

@@ -1,8 +1,10 @@
-- message: Unexpected goto() call without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 8
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Unexpected path after resolve(). Pass the whole path to resolve(). Only
+    a query or a hash can follow it.
   line: 9
   column: 7
   suggestions: null

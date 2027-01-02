@@ -1,4 +1,5 @@
-- message: Unexpected href link without resolve().
+- message: Unexpected link without resolve() from '$app/paths'. Use asset() for a
+    static file, or add rel="external" if the URL is not part of this app.
   line: 1
   column: 26
   suggestions: null

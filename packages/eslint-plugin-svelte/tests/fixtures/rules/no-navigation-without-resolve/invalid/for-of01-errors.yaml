@@ -1,0 +1,4 @@
+- message: Unexpected goto() call without resolve() from '$app/paths'.
+  line: 7
+  column: 40
+  suggestions: null

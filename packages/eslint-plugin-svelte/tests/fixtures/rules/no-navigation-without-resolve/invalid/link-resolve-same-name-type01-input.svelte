@@ -10,6 +10,4 @@
 	export let Prop = resolve;
 </script>
 
-<a href={Route('/a')}>A</a>
 <a href={Reassigned('/a')}>A</a>
-<a href={Prop('/a')}>A</a>

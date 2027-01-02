@@ -1,8 +1,8 @@
-- message: Unexpected replaceState() call without resolve().
+- message: Unexpected replaceState() call without resolve() from '$app/paths'.
   line: 6
   column: 15
   suggestions: null
-- message: Unexpected replaceState() call without resolve().
+- message: Unexpected replaceState() call without resolve() from '$app/paths'.
   line: 7
   column: 15
   suggestions: null

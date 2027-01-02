@@ -1,12 +1,12 @@
-- message: Unexpected goto() call without resolve().
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 6
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 7
   column: 7
   suggestions: null
-- message: Unexpected goto() call without resolve().
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 8
   column: 7
   suggestions: null

@@ -1,4 +1,4 @@
-- message: Unexpected goto() call without resolve().
+- message: Unexpected goto() call without resolve() from '$app/paths'.
   line: 4
   column: 8
   suggestions: null

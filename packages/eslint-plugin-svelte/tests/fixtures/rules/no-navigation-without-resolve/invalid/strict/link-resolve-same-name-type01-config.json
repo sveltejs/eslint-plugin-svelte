@@ -1,0 +1,12 @@
+{
+	"options": [
+		{
+			"strict": true
+		}
+	],
+	"languageOptions": {
+		"parserOptions": {
+			"project": false
+		}
+	}
+}

@@ -14,9 +14,6 @@
 
 	function nav(paths = p, resolve = p.resolve) {
 		const { resolve: r2 } = paths;
-		goto(paths.resolve('/a'));
-		goto(r2('/b'));
-		goto(resolve('/c'));
 	}
 
 	const { nested: { resolve: r3 } = p } = other;
@@ -33,7 +30,5 @@
 	goto((Math.random() > 0.5 ? p : other).asset('/h'));
 	goto(fallback.resolve('/i'));
 	goto(r3('/j'));
-	goto(rest.base('/k'));
-	goto(cyclic.resolve('/l'));
 	goto(late.resolve('/m'));
 </script>
