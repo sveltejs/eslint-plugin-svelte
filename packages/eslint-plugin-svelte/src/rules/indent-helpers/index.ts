@@ -14,6 +14,8 @@ import type { AnyToken, IndentOptions } from './commons.js';
 import type { OffsetCalculator } from './offset-context.js';
 import { OffsetContext } from './offset-context.js';
 
+type NodeListener = (node: ASTNode) => void;
+
 type IndentUserOptions = {
 	indent?: number | 'tab';
 	indentScript?: boolean;
@@ -95,6 +97,16 @@ export function defineVisitor(
 		return sourceCode.lines[line - 1].slice(0, column);
 	}
 
+	/** Checks whether the given text consists only of the indent characters. */
+	function isAllIndentChar(text: string): boolean {
+		for (let i = 0; i < text.length; ++i) {
+			if (text[i] !== options.indentChar) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/**
 	 * Validate the given token with the pre-calculated expected indentation.
 	 */
@@ -113,12 +125,6 @@ export function defineVisitor(
 
 		const actualIndent = token.loc.start.column;
 
-		const mismatchCharIndexes: number[] = [];
-		for (let i = 0; i < indentText.length; ++i) {
-			if (indentText[i] !== options.indentChar) {
-				mismatchCharIndexes.push(i);
-			}
-		}
 		if (actualIndent !== expectedIndent && !optionalExpectedIndents?.includes(actualIndent)) {
 			const loc = {
 				start: { line, column: 0 },
@@ -131,7 +137,7 @@ export function defineVisitor(
 					expectedIndent: String(expectedIndent),
 					actualIndent: String(actualIndent),
 					expectedUnit: options.indentChar === '\t' ? 'tab' : 'space',
-					actualUnit: mismatchCharIndexes.length
+					actualUnit: !isAllIndentChar(indentText)
 						? 'whitespace'
 						: options.indentChar === '\t'
 							? 'tab'
@@ -149,7 +155,13 @@ export function defineVisitor(
 			return;
 		}
 
-		for (const i of mismatchCharIndexes) {
+		if (isAllIndentChar(indentText)) {
+			return;
+		}
+		for (let i = 0; i < indentText.length; ++i) {
+			if (indentText[i] === options.indentChar) {
+				continue;
+			}
 			const loc = {
 				start: { line, column: i },
 				end: { line, column: i + 1 }
@@ -222,17 +234,11 @@ export function defineVisitor(
 	): number | null {
 		const firstToken = tokens[0];
 		const actualIndent = firstToken.loc.start.column;
-		const expectedIndent = calculator.getExpectedIndentFromTokens(tokens);
-		if (expectedIndent == null) {
-			calculator.saveExpectedIndent(tokens, actualIndent);
+		const line = calculator.calculateLine(tokens, actualIndent);
+		if (line == null) {
 			return null;
 		}
-		const lineExpectedIndent = Math.min(
-			...tokens
-				.map((t) => calculator.getExpectedIndentFromToken(t))
-				.filter((i): i is number => i != null)
-		);
-		calculator.saveExpectedIndent(tokens, lineExpectedIndent);
+		const { expectedIndent, lineExpectedIndent } = line;
 
 		let prev = prevToken;
 		if (prevComments.length) {
@@ -254,12 +260,31 @@ export function defineVisitor(
 		options,
 		offsets
 	};
-	const nodesVisitor = {
-		...ES.defineVisitor(indentContext),
+	const es = ES.defineVisitor(indentContext);
+	const ts = TS.defineVisitor(indentContext);
+	const nodeListeners = {
+		...es.nodes,
 		...SV.defineVisitor(indentContext),
-		...TS.defineVisitor(indentContext)
-	};
-	const knownNodes = new Set(Object.keys(nodesVisitor));
+		...ts.nodes
+	} as Record<string, NodeListener | undefined>;
+	const commonListeners = [...ts.commons, ...es.commons];
+	const listenersByType = new Map<string, NodeListener[]>();
+
+	/** Get the listeners for the given node type, in the order to call them. */
+	function getListeners(type: string): NodeListener[] {
+		let listeners = listenersByType.get(type);
+		if (!listeners) {
+			listeners = [
+				// Ignore tokens of unknown nodes.
+				nodeListeners[type] ?? ((node) => offsets.ignore(node)),
+				...commonListeners
+					.filter(({ test }) => test(type))
+					.map(({ listener }) => listener as NodeListener)
+			];
+			listenersByType.set(type, listeners);
+		}
+		return listeners;
+	}
 
 	/**
 	 * Build a visitor combined with a visitor to handle the given ignore selector.
@@ -285,13 +310,11 @@ export function defineVisitor(
 	}
 
 	return compositingIgnoresVisitor({
-		...nodesVisitor,
-		'*:exit'(node: ASTNode) {
-			// Ignore tokens of unknown nodes.
-			if (!knownNodes.has(node.type)) {
-				// debugger
-				// console.log(node.type, node.loc!.start.line)
-				offsets.ignore(node);
+		// ESLint has to register and match each selector for each file,
+		// so use only one selector and find the listeners by the node type here.
+		'*'(node: ASTNode) {
+			for (const listener of getListeners(node.type)) {
+				listener(node);
 			}
 		},
 		'Program:exit'(node: AST.SvelteProgram) {

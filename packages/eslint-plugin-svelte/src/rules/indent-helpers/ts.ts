@@ -10,20 +10,80 @@ import {
 	isOpeningParenToken,
 	isSemicolonToken
 } from '@eslint-community/eslint-utils';
-import type { AnyToken, IndentContext } from './commons.js';
+import type { AnyToken, CommonListener, IndentContext } from './commons.js';
 import { isBeginningOfLine } from './commons.js';
 import { getFirstAndLastTokens } from './commons.js';
 import type { TSNodeListener } from '../../types-for-node.js';
 
 type NodeListener = TSNodeListener;
 
+/** The nodes that can end with a semicolon, except statements. */
+const SEMICOLON_NODE_TYPES = new Set([
+	'TSTypeAliasDeclaration',
+	'TSCallSignatureDeclaration',
+	'TSConstructSignatureDeclaration',
+	'TSImportEqualsDeclaration',
+	'TSAbstractMethodDefinition',
+	'TSAbstractPropertyDefinition',
+	'AccessorProperty',
+	'TSAbstractAccessorProperty',
+	'TSEnumMember',
+	'TSPropertySignature',
+	'TSIndexSignature',
+	'TSMethodSignature',
+	'TSAbstractClassProperty',
+	'ClassProperty'
+]);
+
+/** The nodes of types, which can have parentheses. */
+const TYPE_NODE_TYPES = new Set([
+	'TSAnyKeyword',
+	'TSArrayType',
+	'TSBigIntKeyword',
+	'TSBooleanKeyword',
+	'TSConditionalType',
+	'TSConstructorType',
+	'TSFunctionType',
+	'TSImportType',
+	'TSIndexedAccessType',
+	'TSInferType',
+	'TSIntersectionType',
+	'TSIntrinsicKeyword',
+	'TSLiteralType',
+	'TSMappedType',
+	'TSNamedTupleMember',
+	'TSNeverKeyword',
+	'TSNullKeyword',
+	'TSNumberKeyword',
+	'TSObjectKeyword',
+	'TSOptionalType',
+	'TSRestType',
+	'TSStringKeyword',
+	'TSSymbolKeyword',
+	'TSTemplateLiteralType',
+	'TSThisType',
+	'TSTupleType',
+	'TSTypeLiteral',
+	'TSTypeOperator',
+	'TSTypePredicate',
+	'TSTypeQuery',
+	'TSTypeReference',
+	'TSUndefinedKeyword',
+	'TSUnionType',
+	'TSUnknownKeyword',
+	'TSVoidKeyword'
+]);
+
 /**
  * Creates AST event handlers for svelte nodes.
  *
  * @param context The rule context.
- * @returns AST event handlers.
+ * @returns AST event handlers. The common listeners must run after the node listener.
  */
-export function defineVisitor(context: IndentContext): NodeListener {
+export function defineVisitor(context: IndentContext): {
+	nodes: NodeListener;
+	commons: CommonListener[];
+} {
 	const { offsets, sourceCode } = context;
 	const visitor = {
 		TSTypeAnnotation(node: TSESTree.TSTypeAnnotation) {
@@ -1006,122 +1066,89 @@ export function defineVisitor(context: IndentContext): NodeListener {
 		}
 	};
 
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ignore
-	const commonsVisitor: any = {
+	const commons: CommonListener[] = [
 		// Process semicolons.
-		['TSTypeAliasDeclaration, TSCallSignatureDeclaration, TSConstructSignatureDeclaration, TSImportEqualsDeclaration,' +
-			'TSAbstractMethodDefinition, TSAbstractPropertyDefinition, AccessorProperty,  TSAbstractAccessorProperty, TSEnumMember,' +
-			'TSPropertySignature, TSIndexSignature, TSMethodSignature,' +
-			'TSAbstractClassProperty, ClassProperty'](node: TSESTree.Node) {
-			const firstToken = sourceCode.getFirstToken(node);
-			const lastToken = sourceCode.getLastToken(node);
-			if (isSemicolonToken(lastToken) && firstToken !== lastToken) {
-				const next = sourceCode.getTokenAfter(lastToken);
-				if (!next || lastToken.loc.start.line < next.loc.start.line) {
-					// End of line semicolons
-					offsets.setOffsetToken(lastToken, 0, firstToken);
+		{
+			test: (type) => SEMICOLON_NODE_TYPES.has(type),
+			listener(node: TSESTree.Node) {
+				const firstToken = sourceCode.getFirstToken(node);
+				const lastToken = sourceCode.getLastToken(node);
+				if (isSemicolonToken(lastToken) && firstToken !== lastToken) {
+					const next = sourceCode.getTokenAfter(lastToken);
+					if (!next || lastToken.loc.start.line < next.loc.start.line) {
+						// End of line semicolons
+						offsets.setOffsetToken(lastToken, 0, firstToken);
+					}
 				}
 			}
 		},
-		'*[type=/^TS/]'(node: TSESTree.Node) {
-			if (
-				node.type !== 'TSAnyKeyword' &&
-				node.type !== 'TSArrayType' &&
-				node.type !== 'TSBigIntKeyword' &&
-				node.type !== 'TSBooleanKeyword' &&
-				node.type !== 'TSConditionalType' &&
-				node.type !== 'TSConstructorType' &&
-				node.type !== 'TSFunctionType' &&
-				node.type !== 'TSImportType' &&
-				node.type !== 'TSIndexedAccessType' &&
-				node.type !== 'TSInferType' &&
-				node.type !== 'TSIntersectionType' &&
-				node.type !== 'TSIntrinsicKeyword' &&
-				node.type !== 'TSLiteralType' &&
-				node.type !== 'TSMappedType' &&
-				node.type !== 'TSNamedTupleMember' &&
-				node.type !== 'TSNeverKeyword' &&
-				node.type !== 'TSNullKeyword' &&
-				node.type !== 'TSNumberKeyword' &&
-				node.type !== 'TSObjectKeyword' &&
-				node.type !== 'TSOptionalType' &&
-				node.type !== 'TSRestType' &&
-				node.type !== 'TSStringKeyword' &&
-				node.type !== 'TSSymbolKeyword' &&
-				node.type !== 'TSTemplateLiteralType' &&
-				node.type !== 'TSThisType' &&
-				node.type !== 'TSTupleType' &&
-				node.type !== 'TSTypeLiteral' &&
-				node.type !== 'TSTypeOperator' &&
-				node.type !== 'TSTypePredicate' &&
-				node.type !== 'TSTypeQuery' &&
-				node.type !== 'TSTypeReference' &&
-				node.type !== 'TSUndefinedKeyword' &&
-				node.type !== 'TSUnionType' &&
-				node.type !== 'TSUnknownKeyword' &&
-				node.type !== 'TSVoidKeyword'
-			) {
-				return;
-			}
-			const typeNode: TSESTree.TypeNode = node;
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ignore
-			if ((typeNode.parent as any).type === 'TSParenthesizedType') {
-				return;
-			}
-			// Process parentheses.
-			let leftToken = sourceCode.getTokenBefore(typeNode);
-			let rightToken = sourceCode.getTokenAfter(typeNode);
-			let firstToken = sourceCode.getFirstToken(typeNode);
+		// Process the TypeScript syntax of classes.
+		{
+			test: (type) => type === 'ClassDeclaration' || type === 'ClassExpression',
+			listener(node: TSESTree.ClassDeclaration | TSESTree.ClassExpression) {
+				if (
+					node.implements == null &&
+					node.typeParameters == null &&
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Support old typescript-eslint
+					(node as any).superTypeParameters == null
+				) {
+					return;
+				}
+				if (node.typeParameters != null) {
+					offsets.setOffsetToken(
+						sourceCode.getFirstToken(node.typeParameters),
+						1,
+						sourceCode.getFirstToken(node.id || node)
+					);
+				}
+				const superTypeArguments =
+					node.superTypeArguments ??
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Support old typescript-eslint
+					(node as any).superTypeParameters;
+				if (superTypeArguments != null && node.superClass != null) {
+					offsets.setOffsetToken(
+						sourceCode.getFirstToken(superTypeArguments),
+						1,
+						sourceCode.getFirstToken(node.superClass)
+					);
+				}
+				if (node.implements != null && node.implements.length) {
+					const classToken = sourceCode.getFirstToken(node);
+					const implementsToken = sourceCode.getTokenBefore(node.implements[0])!;
+					offsets.setOffsetToken(implementsToken, 1, classToken);
 
-			while (
-				leftToken &&
-				isOpeningParenToken(leftToken) &&
-				rightToken &&
-				isClosingParenToken(rightToken)
-			) {
-				offsets.setOffsetToken(firstToken, 1, leftToken);
-				offsets.setOffsetToken(rightToken, 0, leftToken);
+					offsets.setOffsetElementList(node.implements, implementsToken, null, 1);
+				}
+			}
+		},
+		{
+			test: (type) => TYPE_NODE_TYPES.has(type),
+			listener(typeNode: TSESTree.TypeNode) {
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ignore
+				if ((typeNode.parent as any).type === 'TSParenthesizedType') {
+					return;
+				}
+				// Process parentheses.
+				let leftToken = sourceCode.getTokenBefore(typeNode);
+				let rightToken = sourceCode.getTokenAfter(typeNode);
+				let firstToken = sourceCode.getFirstToken(typeNode);
 
-				firstToken = leftToken;
-				leftToken = sourceCode.getTokenBefore(leftToken);
-				rightToken = sourceCode.getTokenAfter(rightToken);
+				while (
+					leftToken &&
+					isOpeningParenToken(leftToken) &&
+					rightToken &&
+					isClosingParenToken(rightToken)
+				) {
+					offsets.setOffsetToken(firstToken, 1, leftToken);
+					offsets.setOffsetToken(rightToken, 0, leftToken);
+
+					firstToken = leftToken;
+					leftToken = sourceCode.getTokenBefore(leftToken);
+					rightToken = sourceCode.getTokenAfter(rightToken);
+				}
 			}
 		}
-	};
-
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ignore
-	const extendsESVisitor: any = {
-		['ClassDeclaration[implements], ClassDeclaration[typeParameters], ClassDeclaration[superTypeParameters],' +
-			'ClassExpression[implements], ClassExpression[typeParameters], ClassExpression[superTypeParameters]'](
-			node: TSESTree.ClassDeclaration | TSESTree.ClassExpression
-		) {
-			if (node.typeParameters != null) {
-				offsets.setOffsetToken(
-					sourceCode.getFirstToken(node.typeParameters),
-					1,
-					sourceCode.getFirstToken(node.id || node)
-				);
-			}
-			const superTypeArguments =
-				node.superTypeArguments ??
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Support old typescript-eslint
-				(node as any).superTypeParameters;
-			if (superTypeArguments != null && node.superClass != null) {
-				offsets.setOffsetToken(
-					sourceCode.getFirstToken(superTypeArguments),
-					1,
-					sourceCode.getFirstToken(node.superClass)
-				);
-			}
-			if (node.implements != null && node.implements.length) {
-				const classToken = sourceCode.getFirstToken(node);
-				const implementsToken = sourceCode.getTokenBefore(node.implements[0])!;
-				offsets.setOffsetToken(implementsToken, 1, classToken);
-
-				offsets.setOffsetElementList(node.implements, implementsToken, null, 1);
-			}
-		}
-	};
+	];
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ignore
 	const deprecatedVisitor: any = {
@@ -1144,12 +1171,5 @@ export function defineVisitor(context: IndentContext): NodeListener {
 			visitor.TSAbstractMethodDefinition(node);
 		}
 	};
-	const v: NodeListener = visitor;
-
-	return {
-		...v,
-		...commonsVisitor,
-		...extendsESVisitor,
-		...deprecatedVisitor
-	};
+	return { nodes: { ...visitor, ...deprecatedVisitor }, commons };
 }
