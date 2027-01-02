@@ -3,13 +3,12 @@ pageClass: 'rule-details'
 sidebarDepth: 0
 title: 'svelte/require-store-update-return'
 description: 'require store `update` callbacks to return a value'
+since: 'v3.27.0'
 ---
 
 # svelte/require-store-update-return
 
 > require store `update` callbacks to return a value
-
-- :exclamation: <badge text="This rule has not been released yet." vertical="middle" type="error"> **_This rule has not been released yet._** </badge>
 
 ## :book: Rule Details
 
@@ -98,6 +97,10 @@ Nothing.
 ## :books: Further Reading
 
 - [Svelte - Docs > svelte/store > writable](https://svelte.dev/docs/svelte/svelte-store#writable)
+
+## :rocket: Version
+
+This rule was introduced in eslint-plugin-svelte v3.27.0
 
 ## :mag: Implementation
 

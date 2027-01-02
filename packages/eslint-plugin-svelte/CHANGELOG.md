@@ -1,5 +1,23 @@
 # eslint-plugin-svelte
 
+## 3.27.0
+
+### Minor Changes
+
+- [#1732](https://github.com/sveltejs/eslint-plugin-svelte/pull/1732) [`1551b75`](https://github.com/sveltejs/eslint-plugin-svelte/commit/1551b759da35111088b88870cdc480036885792a) Thanks [@officialasishkumar](https://github.com/officialasishkumar)! - feat: add `require-store-update-return` rule
+
+### Patch Changes
+
+- [#1770](https://github.com/sveltejs/eslint-plugin-svelte/pull/1770) [`4868870`](https://github.com/sveltejs/eslint-plugin-svelte/commit/48688703a5ebc474b591ae66269dc4aa8ef1c215) Thanks [@baseballyama](https://github.com/baseballyama)! - fix(no-unused-svelte-ignore, valid-compile): respect `compilerOptions.customElement` from the Svelte config
+
+- [#1764](https://github.com/sveltejs/eslint-plugin-svelte/pull/1764) [`9ac2f6a`](https://github.com/sveltejs/eslint-plugin-svelte/commit/9ac2f6a1f53fd3b4d46e2a705d16ca8a77055520) Thanks [@404rez](https://github.com/404rez)! - fix(no-dupe-style-properties): report duplicate CSS properties written with different capitalization while keeping custom property names case-sensitive
+
+- [#1682](https://github.com/sveltejs/eslint-plugin-svelte/pull/1682) [`7769860`](https://github.com/sveltejs/eslint-plugin-svelte/commit/776986034ccf4aeb2b8f713685a868d56f58d2f9) Thanks [@officialasishkumar](https://github.com/officialasishkumar)! - fix: read the last `svelte-ignore` code when nothing follows it
+
+- [#1772](https://github.com/sveltejs/eslint-plugin-svelte/pull/1772) [`0dd8f32`](https://github.com/sveltejs/eslint-plugin-svelte/commit/0dd8f3270c8ba0ff95d54556e8fc13843d330dfc) Thanks [@Rich-Harris](https://github.com/Rich-Harris)! - fix: require `svelte-eslint-parser` 1.13.0 or later to parse comments before parenthesized template expressions
+
+- [#1774](https://github.com/sveltejs/eslint-plugin-svelte/pull/1774) [`77d5e4e`](https://github.com/sveltejs/eslint-plugin-svelte/commit/77d5e4ee113b7c3d1ebd7d7ce6a29091900b4ec2) Thanks [@bishoe01](https://github.com/bishoe01)! - fix(no-class-directive, prefer-attachments): say in the report messages that `class:` directives and actions are deprecated since Svelte 5.62
+
 ## 3.26.0
 
 ### Minor Changes
