@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { describe, it } from 'node:test';
 import { Linter } from 'eslint';
 import * as parser from 'svelte-eslint-parser';
 import rule from '../../src/rules/require-each-key.js';

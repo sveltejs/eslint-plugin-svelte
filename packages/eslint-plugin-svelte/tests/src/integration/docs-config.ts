@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { describe, it } from 'node:test';
 import fs from 'fs';
 import { ESLint } from 'eslint';
 import globals from 'globals';
@@ -6,8 +7,11 @@ import ts from 'typescript-eslint';
 import svelte from '../../../src/index.js';
 
 describe('TypeScript documentation configuration', () => {
-	it('uses the same project service extensions for TypeScript and Svelte files', async function () {
-		if (Number(ESLint.version.split('.')[0]) < 9) this.skip();
+	it('uses the same project service extensions for TypeScript and Svelte files', async (t) => {
+		if (Number(ESLint.version.split('.')[0]) < 9) {
+			t.skip();
+			return;
+		}
 		const { defineConfig } = await import('eslint/config');
 		// Core recommended rules do not affect the parser settings under test.
 		const js = { configs: { recommended: {} } };

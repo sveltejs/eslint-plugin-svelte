@@ -55,12 +55,12 @@ This sets `UPDATE_FIXTURES=1`. Review the generated changes and rerun `pnpm run 
 To test only one rule (e.g., `indent`), run:
 
 ```sh
-pnpm run test -- -g indent
+pnpm run test indent
 ```
 
-Refer to [this Stack Overflow post](https://stackoverflow.com/questions/10832031/how-to-run-a-single-test-with-mocha) for details.
+This runs the test files whose path contains `indent`.
 
-To test a single file (e.g., `my-test-input.svelte`), add a `my-test-config.json` with `{"only": true}`.
+To test a single file (e.g., `my-test-input.svelte`), add a `my-test-config.json` with `{"only": true}` and run the tests for that rule.
 (Remember to remove `{"only": true}` before submitting a pull request.)
 
 ## Preview Docs

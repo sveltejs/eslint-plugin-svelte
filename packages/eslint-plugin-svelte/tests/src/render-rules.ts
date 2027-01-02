@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { describe, it } from 'node:test';
 import fs from 'fs';
 import renderRulesTableContent from '../../tools/render-rules.js';
 import { rules } from '../../src/utils/rules.js';

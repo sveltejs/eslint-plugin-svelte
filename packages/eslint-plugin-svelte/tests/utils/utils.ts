@@ -6,7 +6,6 @@ import plugin from '../../src/index.js';
 import { applyFixes } from './source-code-fixer.js';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import semver from 'semver';
-import { writeAndFormat } from '../../tools/lib/write.js';
 import { Linter } from 'eslint';
 import * as svelteParser from 'svelte-eslint-parser';
 import * as typescriptParser from '@typescript-eslint/parser';
@@ -187,10 +186,25 @@ export function loadTestCases(
 		}
 	}
 
+	// `node:test` ignores `only` without the `--test-only` flag, so focus the cases here.
+	if ([...valid, ...invalid].some((test) => test.only)) {
+		return {
+			valid: takeFocused(valid),
+			invalid: takeFocused(invalid)
+		};
+	}
+
 	return {
 		valid,
 		invalid
 	};
+}
+
+/**
+ * Get the cases marked with `only`, without the mark
+ */
+function takeFocused<T extends RuleTester.ValidTestCase>(cases: T[]): T[] {
+	return cases.filter((test) => test.only).map((test) => ({ ...test, only: false }));
 }
 
 function listupInput(rootDir: string) {
@@ -275,9 +289,9 @@ function writeFixtures(
 	);
 
 	if (force || !fs.existsSync(errorFile)) {
-		void writeAndFormat(
+		fs.writeFileSync(
 			errorFile,
-			`${stringifyYaml(
+			stringifyYaml(
 				result.map((m) => ({
 					message: m.message,
 					line: m.line,
@@ -291,7 +305,8 @@ function writeFixtures(
 							}))
 						: null
 				}))
-			)}`
+			),
+			'utf8'
 		);
 	}
 

@@ -1,3 +1,4 @@
+import { describe } from 'node:test';
 import type { Rule } from 'eslint';
 import { getCoreRule } from '../../../src/utils/eslint-core.js';
 import { RuleTester } from '../../utils/eslint-compat.js';
