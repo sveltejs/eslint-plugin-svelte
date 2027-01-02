@@ -9,7 +9,8 @@ const MODULE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs',
 
 function isFile(filePath: string): boolean {
 	try {
-		return fs.statSync(filePath).isFile();
+		// Most of the paths do not exist, and creating an error for each of them is slow.
+		return fs.statSync(filePath, { throwIfNoEntry: false })?.isFile() ?? false;
 	} catch {
 		return false;
 	}
