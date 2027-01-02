@@ -88,6 +88,7 @@ import requireStoreCallbacksUseSetParam from '../rules/require-store-callbacks-u
 import requireStoreReactiveAccess from '../rules/require-store-reactive-access.js';
 import requireStoreUpdateReturn from '../rules/require-store-update-return.js';
 import requireStoresInit from '../rules/require-stores-init.js';
+import requireSvelteIgnoreDescription from '../rules/require-svelte-ignore-description.js';
 import shorthandAttribute from '../rules/shorthand-attribute.js';
 import shorthandDirective from '../rules/shorthand-directive.js';
 import sortAttributes from '../rules/sort-attributes.js';
@@ -185,6 +186,7 @@ export const rules = [
 	requireStoreReactiveAccess,
 	requireStoreUpdateReturn,
 	requireStoresInit,
+	requireSvelteIgnoreDescription,
 	shorthandAttribute,
 	shorthandDirective,
 	sortAttributes,

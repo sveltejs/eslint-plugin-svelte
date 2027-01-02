@@ -1,0 +1,10 @@
+- message: Explain why the warning is ignored. Write the reason in parentheses
+    after the last code, e.g. `svelte-ignore code (reason)`.
+  line: 2
+  column: 2
+  suggestions: null
+- message: Explain why the warning is ignored. Write the reason in parentheses
+    after the last code, e.g. `svelte-ignore code (reason)`.
+  line: 4
+  column: 2
+  suggestions: null
