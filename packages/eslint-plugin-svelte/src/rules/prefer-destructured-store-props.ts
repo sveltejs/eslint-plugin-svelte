@@ -1,5 +1,5 @@
 import type { TSESTree } from '@typescript-eslint/types';
-import type { Scope } from '@typescript-eslint/scope-manager';
+import type { Scope, Variable } from '@typescript-eslint/scope-manager';
 import { getPropertyName } from '@eslint-community/eslint-utils';
 import type { AST } from 'svelte-eslint-parser';
 import { keyword } from 'esutils';
@@ -15,6 +15,8 @@ import {
 } from '../utils/ast-utils.js';
 import { getSvelteContext } from '../utils/svelte-context.js';
 import { SVELTE_RUNES } from '../shared/runes.js';
+
+type Identifier = TSESTree.Identifier | TSESTree.JSXIdentifier;
 
 type StoreMemberExpression = TSESTree.MemberExpression & {
 	object: TSESTree.Identifier & { name: string };
@@ -43,11 +45,59 @@ export default createRule('prefer-destructured-store-props', {
 		const svelteContext = getSvelteContext(context);
 		const runes = svelteContext?.runes === true;
 
-		const references = new Map(
-			context.sourceCode.scopeManager.scopes
-				.flatMap((scope) => scope.references)
-				.map((reference) => [reference.identifier as TSESTree.Node, reference])
-		);
+		/** The scope of each reference. It is built only if the file has a store member access. */
+		let referenceScopes: Map<TSESTree.Node, Scope> | undefined,
+			/** The scopes of blocks and functions by the name of their variables. */
+			localScopesByName: Map<string, Scope[]> | undefined;
+		/** The references in reactive assignments, e.g. `$: target = $store.prop` or `$: ({ target } = $store)`. */
+		const reactiveAssignmentIds = new Map<Variable, Identifier[]>();
+
+		function getReferenceScope(id: TSESTree.Identifier): Scope | null {
+			if (!referenceScopes) {
+				referenceScopes = new Map();
+				for (const scope of context.sourceCode.scopeManager.scopes) {
+					for (const reference of scope.references) {
+						referenceScopes.set(reference.identifier, reference.from);
+					}
+				}
+			}
+			return referenceScopes.get(id) ?? null;
+		}
+
+		function getLocalScopes(name: string): Scope[] {
+			if (!localScopesByName) {
+				localScopesByName = new Map();
+				for (const scope of context.sourceCode.scopeManager.scopes) {
+					if (!isLocalScope(scope)) continue;
+					for (const variableName of scope.set.keys()) {
+						const scopes = localScopesByName.get(variableName);
+						if (scopes) {
+							scopes.push(scope);
+						} else {
+							localScopesByName.set(variableName, [scope]);
+						}
+					}
+				}
+			}
+			return localScopesByName.get(name) ?? [];
+		}
+
+		function getReactiveAssignmentIds(variable: Variable): Identifier[] {
+			let ids = reactiveAssignmentIds.get(variable);
+			if (!ids) {
+				ids = variable.references
+					.map((reference) => reference.identifier)
+					.filter((id) => {
+						const value = id.parent?.type === 'MemberExpression' ? id.parent : id;
+						return (
+							value.parent?.type === 'AssignmentExpression' &&
+							value.parent.parent?.type === 'ExpressionStatement'
+						);
+					});
+				reactiveAssignmentIds.set(variable, ids);
+			}
+			return ids;
+		}
 
 		// Store off instances of probably-destructurable statements
 		const reports: StoreMemberExpression[] = [];
@@ -69,8 +119,7 @@ export default createRule('prefer-destructured-store-props', {
 				return;
 			}
 
-			for (const reference of storeVar.references) {
-				const id = reference.identifier;
+			for (const id of getReactiveAssignmentIds(storeVar)) {
 				if (id.name !== object.name) continue;
 				if (isReactiveVariableDefinitionWithMemberExpression(id)) {
 					// $: target = $store.prop
@@ -143,19 +192,15 @@ export default createRule('prefer-destructured-store-props', {
 
 		/** Checks whether a block or a function around the given node has a variable with the given name. */
 		function hasLocalVariable(name: string, node: StoreMemberExpression) {
-			return context.sourceCode.scopeManager.scopes.some(
-				(scope) =>
-					isLocalScope(scope) &&
-					scope.set.has(name) &&
-					scope.block.range[0] <= node.range[0] &&
-					node.range[1] <= scope.block.range[1]
+			return getLocalScopes(name).some(
+				(scope) => scope.block.range[0] <= node.range[0] && node.range[1] <= scope.block.range[1]
 			);
 		}
 
 		/** Finds the scope of the local variable (e.g. an `{#each}` item) that the given name refers to at the given identifier. */
 		function findLocalScopeAt(name: string, id: TSESTree.Identifier): Scope | null {
 			// `{#each $foo.bar as { id }}` is in the range of the `{#each}` scope, but `id` is not defined at `$foo.bar`.
-			let scope = references.get(id)?.from ?? null;
+			let scope = getReferenceScope(id);
 			while (scope && (!scope.set.has(name) || isOutsideLetScope(scope, id))) {
 				scope = scope.upper;
 			}
